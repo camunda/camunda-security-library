@@ -30,6 +30,11 @@ import java.util.Set;
  * pre-filtering, property-scoped bulk retrieval for the property-based authorization check, point
  * scope existence checks for get-by-id operations, and permission discovery for resource detail
  * views.
+ *
+ * <p>Resource types and permission types are matched by {@link ResourceTypeModel#name()} and {@link
+ * PermissionTypeModel#name()} (ADR-0052). A value can come from any enum that implements the
+ * contract: from CSL or from the host. Implementations must match by name, not with {@code ==},
+ * {@code equals}, a {@code switch}, or a cast to a concrete enum.
  */
 public interface AuthorizationScopeRepositoryPort {
 
@@ -102,6 +107,9 @@ public interface AuthorizationScopeRepositoryPort {
   /**
    * Returns the union of all {@link PermissionTypeModel} values the given owners hold on the
    * resources identified by {@code resourceIds}.
+   *
+   * <p>The values can come from the host catalogue, not from CSL. Callers compare them by {@link
+   * PermissionTypeModel#name()}, not with {@code contains} or {@code equals} on a CSL constant.
    *
    * <p>Callers typically pass {@code List.of(AuthorizationScope.WILDCARD.getResourceId(),
    * specificId)} so permissions from wildcard grants are included in the result.

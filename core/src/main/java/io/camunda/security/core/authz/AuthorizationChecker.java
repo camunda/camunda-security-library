@@ -219,6 +219,9 @@ public final class AuthorizationChecker {
    * {@code resourceType}. Checks both the wildcard resource and the specific ID so wildcard grants
    * contribute to the result set.
    *
+   * <p>The values come from the host store and can be host types. Compare them by {@link
+   * PermissionTypeModel#name()}, not with {@code contains} or {@code equals} on a CSL constant.
+   *
    * <p>Returns an empty set when the authentication carries no identifiable principal.
    *
    * @param resourceId the specific resource ID to collect permissions for
