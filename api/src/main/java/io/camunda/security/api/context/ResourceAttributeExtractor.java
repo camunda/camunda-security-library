@@ -7,8 +7,8 @@
  */
 package io.camunda.security.api.context;
 
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.ResourceAttribute;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import java.util.Map;
 import java.util.Set;
 
@@ -32,7 +32,7 @@ import java.util.Set;
 public interface ResourceAttributeExtractor<T> {
 
   /** The resource type of the checks this extractor serves. */
-  AuthorizationResourceType resourceType();
+  ResourceTypeModel resourceType();
 
   /** The class of the resources this extractor reads. A resource matches if it is an instance. */
   Class<T> resourceClass();

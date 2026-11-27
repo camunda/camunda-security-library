@@ -10,7 +10,7 @@ package io.camunda.security.api.model.authz;
 import java.util.*;
 import java.util.stream.Collectors;
 
-public enum AuthorizationResourceType {
+public enum AuthorizationResourceType implements ResourceTypeModel {
   /** Common identity and authorization resources. */
   AUDIT_LOG(PermissionType.READ),
   AUTHORIZATION(

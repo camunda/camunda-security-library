@@ -32,13 +32,11 @@ public sealed interface AuthorizationRejection
   record Tenant(String tenantId) implements AuthorizationRejection {}
 
   record Permission(
-      AuthorizationResourceType resourceType, PermissionType permissionType, String resourceId)
+      ResourceTypeModel resourceType, PermissionTypeModel permissionType, String resourceId)
       implements AuthorizationRejection {}
 
   record Property(
-      AuthorizationResourceType resourceType,
-      PermissionType permissionType,
-      Set<String> propertyNames)
+      ResourceTypeModel resourceType, PermissionTypeModel permissionType, Set<String> propertyNames)
       implements AuthorizationRejection {
 
     public Property {

@@ -16,6 +16,22 @@ import org.junit.jupiter.api.Test;
 
 class AuthorizationRejectionTest {
 
+  private enum HostResourceType implements ResourceTypeModel {
+    WIDGET
+  }
+
+  private enum HostPermission implements PermissionTypeModel {
+    FROB
+  }
+
+  @Test
+  void permissionKeepsAHostResourceType() {
+    final var r =
+        new AuthorizationRejection.Permission(HostResourceType.WIDGET, HostPermission.FROB, "w1");
+    assertThat(r.resourceType()).isSameAs(HostResourceType.WIDGET);
+    assertThat(r.permissionType()).isSameAs(HostPermission.FROB);
+  }
+
   @Test
   void tenantRejectionHoldsTenantId() {
     final var r = new AuthorizationRejection.Tenant("t1");

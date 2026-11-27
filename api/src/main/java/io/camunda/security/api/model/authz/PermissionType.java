@@ -8,7 +8,7 @@
 package io.camunda.security.api.model.authz;
 
 /** Permissions a principal can be granted on a resource. */
-public enum PermissionType {
+public enum PermissionType implements PermissionTypeModel {
   /** Common usage permissions. */
   ACCESS(true),
   ANSWER,
