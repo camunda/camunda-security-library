@@ -26,11 +26,11 @@ public interface WebSessionAttributeConverter {
    * Deserializes the given bytes back into an attribute value. Must not return {@code null} — throw
    * if the value cannot be restored.
    */
-  @Nullable Object deserialize(final byte[] value);
+  Object deserialize(final byte[] value);
 
   /**
    * Serializes the given attribute value to bytes. Must not return {@code null} — throw if the
    * value cannot be serialized.
    */
-  byte @Nullable [] serialize(final @Nullable Object value);
+  byte[] serialize(final @Nullable Object value);
 }

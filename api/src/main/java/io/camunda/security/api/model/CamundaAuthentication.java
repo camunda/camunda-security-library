@@ -58,8 +58,8 @@ public record CamundaAuthentication(
 
   /** Creates an authentication without conditional memberships. */
   public CamundaAuthentication(
-      final String authenticatedUsername,
-      final String authenticatedClientId,
+      final @Nullable String authenticatedUsername,
+      final @Nullable String authenticatedClientId,
       final boolean anonymousUser,
       final List<String> authenticatedGroupIds,
       final List<String> authenticatedRoleIds,

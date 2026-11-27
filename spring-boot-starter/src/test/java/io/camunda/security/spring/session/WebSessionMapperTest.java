@@ -9,6 +9,7 @@ package io.camunda.security.spring.session;
 
 import static io.camunda.security.spring.context.holder.HttpSessionBasedAuthenticationHolder.CAMUNDA_AUTHENTICATION_SESSION_HOLDER_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.session.PersistentSession;
@@ -31,6 +32,32 @@ public class WebSessionMapperTest {
     final var conversionService = new GenericConversionService();
     webSessionAttributeConverter = new SpringBasedWebSessionAttributeConverter(conversionService);
     webSessionMapper = new WebSessionMapper(webSessionAttributeConverter);
+  }
+
+  @Test
+  void springBasedConverterRejectsAnAttributeThatDeserializesToNull() {
+    // given
+    final var conversionService = new GenericConversionService();
+    final var converter = new SpringBasedWebSessionAttributeConverter(conversionService);
+    conversionService.addConverter(byte[].class, Object.class, bytes -> null);
+
+    // when / then
+    assertThatThrownBy(() -> converter.deserialize(new byte[] {1}))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("The session attribute deserialized to null");
+  }
+
+  @Test
+  void springBasedConverterRejectsAnAttributeThatSerializesToNull() {
+    // given
+    final var conversionService = new GenericConversionService();
+    final var converter = new SpringBasedWebSessionAttributeConverter(conversionService);
+    conversionService.addConverter(Object.class, byte[].class, value -> null);
+
+    // when / then
+    assertThatThrownBy(() -> converter.serialize("foo"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("The session attribute serialized to null");
   }
 
   @Test

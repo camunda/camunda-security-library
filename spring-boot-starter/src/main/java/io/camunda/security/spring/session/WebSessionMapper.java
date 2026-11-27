@@ -109,16 +109,28 @@ public final class WebSessionMapper {
     }
 
     @Override
-    public @Nullable Object deserialize(final byte[] value) {
-      return conversionService.convert(
-          value, TypeDescriptor.valueOf(byte[].class), TypeDescriptor.valueOf(Object.class));
+    public Object deserialize(final byte[] value) {
+      final var attribute =
+          conversionService.convert(
+              value, TypeDescriptor.valueOf(byte[].class), TypeDescriptor.valueOf(Object.class));
+      if (attribute == null) {
+        throw new IllegalStateException("The session attribute deserialized to null");
+      }
+      return attribute;
     }
 
     @Override
-    public byte @Nullable [] serialize(final @Nullable Object value) {
-      return (byte[])
-          conversionService.convert(
-              value, TypeDescriptor.valueOf(Object.class), TypeDescriptor.valueOf(byte[].class));
+    public byte[] serialize(final @Nullable Object value) {
+      final var bytes =
+          (byte[])
+              conversionService.convert(
+                  value,
+                  TypeDescriptor.valueOf(Object.class),
+                  TypeDescriptor.valueOf(byte[].class));
+      if (bytes == null) {
+        throw new IllegalStateException("The session attribute serialized to null");
+      }
+      return bytes;
     }
   }
 }

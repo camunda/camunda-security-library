@@ -50,7 +50,7 @@ public record TenantAccess(boolean allowed, boolean wildcard, @Nullable List<Str
    * and a {@link #denied()} verdict never authorize (fail-closed on malformed input).
    */
   public boolean isAuthorizedForTenantIds(
-      final @Nullable List<@Nullable String> requestedTenantIds) {
+      final @Nullable List<? extends @Nullable String> requestedTenantIds) {
     if (requestedTenantIds == null || requestedTenantIds.stream().anyMatch(Objects::isNull)) {
       return false;
     }
