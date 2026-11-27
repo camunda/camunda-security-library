@@ -13,6 +13,8 @@ import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -73,24 +75,24 @@ class AuthorizationScopeRepositoryPortTest {
       @Override
       public List<AuthorizationScope> findAuthorizedScopes(
           final Map<EntityType, Set<String>> ownerIds,
-          final AuthorizationResourceType resourceType,
-          final PermissionType permissionType) {
+          final ResourceTypeModel resourceType,
+          final PermissionTypeModel permissionType) {
         return scopes;
       }
 
       @Override
       public boolean hasAuthorizedScope(
           final Map<EntityType, Set<String>> ownerIds,
-          final AuthorizationResourceType resourceType,
-          final PermissionType permissionType,
+          final ResourceTypeModel resourceType,
+          final PermissionTypeModel permissionType,
           final List<String> resourceIds) {
         throw new UnsupportedOperationException();
       }
 
       @Override
-      public Set<PermissionType> findPermissionTypes(
+      public Set<PermissionTypeModel> findPermissionTypes(
           final Map<EntityType, Set<String>> ownerIds,
-          final AuthorizationResourceType resourceType,
+          final ResourceTypeModel resourceType,
           final List<String> resourceIds) {
         throw new UnsupportedOperationException();
       }

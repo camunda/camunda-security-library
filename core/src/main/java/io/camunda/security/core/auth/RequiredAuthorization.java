@@ -39,8 +39,8 @@ import static io.camunda.security.api.model.authz.PermissionType.READ_USER_TASK;
 import static io.camunda.security.api.model.authz.PermissionType.UPDATE_PROCESS_INSTANCE;
 import static io.camunda.security.api.model.authz.PermissionType.UPDATE_USER_TASK;
 
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
-import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -50,8 +50,8 @@ import java.util.function.Predicate;
 /**
  * The authorization a caller is required to have for an operation to be allowed.
  *
- * <p>A {@code RequiredAuthorization<T>} pairs an {@link AuthorizationResourceType} with a {@link
- * PermissionType}, scopes the requirement to one or more resource IDs (statically via {@link
+ * <p>A {@code RequiredAuthorization<T>} pairs a {@link ResourceTypeModel} with a {@link
+ * PermissionTypeModel}, scopes the requirement to one or more resource IDs (statically via {@link
  * #resourceIds()}, or per-document via {@link #resourceIdSupplier()}), optionally constrains it to
  * documents matching a {@link #condition()}, and flags whether the requirement propagates
  * transitively across resource hierarchies.
@@ -87,8 +87,8 @@ import java.util.function.Predicate;
  *     #resourceIdSupplier()} and {@link #condition()})
  */
 public record RequiredAuthorization<T>(
-    AuthorizationResourceType resourceType,
-    PermissionType permissionType,
+    ResourceTypeModel resourceType,
+    PermissionTypeModel permissionType,
     List<String> resourceIds,
     Function<T, String> resourceIdSupplier,
     Set<String> resourcePropertyNames,
@@ -193,20 +193,20 @@ public record RequiredAuthorization<T>(
   }
 
   public static final class Builder<T> {
-    private AuthorizationResourceType resourceType;
-    private PermissionType permissionType;
+    private ResourceTypeModel resourceType;
+    private PermissionTypeModel permissionType;
     private List<String> resourceIds;
     private Function<T, String> resourceIdSupplier;
     private Set<String> resourcePropertyNames;
     private Predicate<T> condition = null;
     private boolean transitive = false;
 
-    public Builder<T> resourceType(final AuthorizationResourceType resourceType) {
+    public Builder<T> resourceType(final ResourceTypeModel resourceType) {
       this.resourceType = resourceType;
       return this;
     }
 
-    public Builder<T> permissionType(final PermissionType permissionType) {
+    public Builder<T> permissionType(final PermissionTypeModel permissionType) {
       this.permissionType = permissionType;
       return this;
     }

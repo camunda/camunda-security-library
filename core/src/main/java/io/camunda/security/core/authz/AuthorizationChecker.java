@@ -8,10 +8,10 @@
 package io.camunda.security.core.authz;
 
 import io.camunda.security.api.model.CamundaAuthentication;
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.security.api.model.authz.EntityType;
-import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.port.out.AuthorizationScopeRepositoryPort;
 import java.util.HashMap;
@@ -215,8 +215,8 @@ public final class AuthorizationChecker {
   }
 
   /**
-   * Returns all {@link PermissionType} values the principal holds on {@code resourceId} for {@code
-   * resourceType}. Checks both the wildcard resource and the specific ID so wildcard grants
+   * Returns all {@link PermissionTypeModel} values the principal holds on {@code resourceId} for
+   * {@code resourceType}. Checks both the wildcard resource and the specific ID so wildcard grants
    * contribute to the result set.
    *
    * <p>Returns an empty set when the authentication carries no identifiable principal.
@@ -225,9 +225,9 @@ public final class AuthorizationChecker {
    * @param resourceType the type of the resource
    * @param authentication the resolved authentication context of the caller
    */
-  public Set<PermissionType> collectPermissionTypes(
+  public Set<PermissionTypeModel> collectPermissionTypes(
       final String resourceId,
-      final AuthorizationResourceType resourceType,
+      final ResourceTypeModel resourceType,
       final CamundaAuthentication authentication) {
     return getOrElseDefaultResult(
         authentication,

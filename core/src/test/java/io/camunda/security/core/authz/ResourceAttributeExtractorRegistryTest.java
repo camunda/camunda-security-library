@@ -13,14 +13,52 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.security.api.context.ResourceAttributeExtractor;
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.ResourceAttribute;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ResourceAttributeExtractorRegistryTest {
+
+  private enum HostResourceType implements ResourceTypeModel {
+    PROCESS_DEFINITION
+  }
+
+  @Test
+  void findsAHostRegisteredExtractorForACslConstantOfTheSameName() {
+    // given
+    final var forStrings = new FixedExtractor<>(HostResourceType.PROCESS_DEFINITION, String.class);
+    final var registry = new ResourceAttributeExtractorRegistry(List.of(forStrings));
+
+    // when / then
+    assertThat(registry.findMatching(PROCESS_DEFINITION, "resource")).containsSame(forStrings);
+    assertThat(registry.hasExtractorsFor(PROCESS_DEFINITION)).isTrue();
+  }
+
+  @Test
+  void findsNoExtractorForANullResourceType() {
+    // given
+    final var registry =
+        new ResourceAttributeExtractorRegistry(
+            List.of(new FixedExtractor<>(PROCESS_DEFINITION, String.class)));
+
+    // when / then
+    assertThat(registry.hasExtractorsFor(null)).isFalse();
+    assertThat(registry.findMatching(null, "resource")).isEmpty();
+  }
+
+  @Test
+  void treatsSameNamedTypesFromDifferentEnumsAsOverlapping() {
+    // given
+    final var host = new FixedExtractor<>(HostResourceType.PROCESS_DEFINITION, String.class);
+    final var csl = new FixedExtractor<>(PROCESS_DEFINITION, String.class);
+
+    // when / then
+    assertThatThrownBy(() -> new ResourceAttributeExtractorRegistry(List.of(host, csl)))
+        .isInstanceOf(IllegalStateException.class);
+  }
 
   @Test
   void findsTheExtractorWhoseClassAcceptsTheResource() {
@@ -127,7 +165,7 @@ class ResourceAttributeExtractorRegistryTest {
     assertThat(registry.findMatching(PROCESS_DEFINITION, "resource")).isEmpty();
   }
 
-  private record FixedExtractor<T>(AuthorizationResourceType resourceType, Class<T> resourceClass)
+  private record FixedExtractor<T>(ResourceTypeModel resourceType, Class<T> resourceClass)
       implements ResourceAttributeExtractor<T> {
 
     @Override

@@ -9,9 +9,9 @@ package io.camunda.security.core.authz;
 
 import io.camunda.security.api.context.ResourceAttributeExtractor;
 import io.camunda.security.api.model.CamundaAuthentication;
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.ConditionalMembership;
 import io.camunda.security.api.model.authz.ResourceAttribute;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,7 +51,7 @@ final class ConditionalRoleEvaluator {
    */
   <T> Set<String> applicableRoleIds(
       final CamundaAuthentication authentication,
-      final AuthorizationResourceType resourceType,
+      final ResourceTypeModel resourceType,
       final T resource) {
     final List<ConditionalMembership> memberships = authentication.conditionalRoleMemberships();
     if (memberships.isEmpty()) {
@@ -69,7 +69,7 @@ final class ConditionalRoleEvaluator {
 
   private <T> Map<ResourceAttribute, Set<String>> attributesOf(
       final CamundaAuthentication authentication,
-      final AuthorizationResourceType resourceType,
+      final ResourceTypeModel resourceType,
       final T resource) {
     final Optional<ResourceAttributeExtractor<T>> extractor =
         extractorRegistry.findMatching(resourceType, resource);
@@ -92,7 +92,7 @@ final class ConditionalRoleEvaluator {
 
   private void reportExtractorFailure(
       final CamundaAuthentication authentication,
-      final AuthorizationResourceType resourceType,
+      final ResourceTypeModel resourceType,
       final ResourceAttributeExtractor<?> extractor,
       final RuntimeException e) {
     final var extractorClass = extractor.getClass();

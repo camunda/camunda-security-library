@@ -24,8 +24,9 @@ import io.camunda.security.api.model.authz.ConditionalMembership;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.MembershipCondition;
 import io.camunda.security.api.model.authz.Operand;
-import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
 import io.camunda.security.api.model.authz.ResourceAttribute;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.authz.ResourceAccessFilter.All;
 import io.camunda.security.core.authz.ResourceAccessFilter.AnyOf;
@@ -415,8 +416,8 @@ class ConditionalResourceAccessProviderTest {
     @Override
     public List<AuthorizationScope> findAuthorizedScopes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType) {
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType) {
       queries.incrementAndGet();
       return delegate.findAuthorizedScopes(ownerIds, resourceType, permissionType);
     }
@@ -424,16 +425,16 @@ class ConditionalResourceAccessProviderTest {
     @Override
     public boolean hasAuthorizedScope(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType,
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType,
         final List<String> resourceIds) {
       return delegate.hasAuthorizedScope(ownerIds, resourceType, permissionType, resourceIds);
     }
 
     @Override
-    public Set<PermissionType> findPermissionTypes(
+    public Set<PermissionTypeModel> findPermissionTypes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
+        final ResourceTypeModel resourceType,
         final List<String> resourceIds) {
       return delegate.findPermissionTypes(ownerIds, resourceType, resourceIds);
     }

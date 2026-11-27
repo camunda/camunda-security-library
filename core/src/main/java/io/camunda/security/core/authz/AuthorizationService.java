@@ -197,8 +197,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      final boolean isTenantResource =
-          AuthorizationResourceType.TENANT.equals(authorization.resourceType());
+      final boolean isTenantResource = isTenant(authorization);
 
       for (final String resourceId : authorization.resourceIds()) {
         final AuthorizationScope scope = AuthorizationScope.of(resourceId);
@@ -356,8 +355,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         authorization.resourceType(),
         authorization.permissionType(),
         conditionalRoleIds.size());
-    if (checksResourceIds
-        && AuthorizationResourceType.TENANT.equals(authorization.resourceType())) {
+    if (checksResourceIds && isTenant(authorization)) {
       return Either.left(new AuthorizationRejection.Tenant(deniedResourceId));
     }
     if (checksResourceIds) {
@@ -414,6 +412,16 @@ public final class AuthorizationService implements AuthorizationCheckPort {
             e);
       }
     }
+  }
+
+  /**
+   * Returns whether the required resource type is {@link AuthorizationResourceType#TENANT}.
+   * Compares by name, so a host type named {@code TENANT} matches too (ADR-0052).
+   */
+  private static boolean isTenant(final RequiredAuthorization<?> authorization) {
+    final var resourceType = authorization.resourceType();
+    return resourceType != null
+        && AuthorizationResourceType.TENANT.name().equals(resourceType.name());
   }
 
   private static String principalType(final CamundaAuthentication authentication) {

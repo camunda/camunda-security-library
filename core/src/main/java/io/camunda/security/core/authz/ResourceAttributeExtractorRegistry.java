@@ -8,7 +8,7 @@
 package io.camunda.security.core.authz;
 
 import io.camunda.security.api.context.ResourceAttributeExtractor;
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  */
 public final class ResourceAttributeExtractorRegistry {
 
-  private final Map<AuthorizationResourceType, List<ResourceAttributeExtractor<?>>> extractors;
+  private final Map<String, List<ResourceAttributeExtractor<?>>> extractors;
 
   public ResourceAttributeExtractorRegistry(
       final List<? extends ResourceAttributeExtractor<?>> extractors) {
@@ -56,20 +56,20 @@ public final class ResourceAttributeExtractorRegistry {
         extractors.stream()
             .collect(
                 Collectors.groupingBy(
-                    ResourceAttributeExtractor::resourceType,
+                    extractor -> extractor.resourceType().name(),
                     Collectors.<ResourceAttributeExtractor<?>>toUnmodifiableList()));
   }
 
   private static boolean overlap(
       final ResourceAttributeExtractor<?> first, final ResourceAttributeExtractor<?> second) {
-    return first.resourceType() == second.resourceType()
+    return first.resourceType().name().equals(second.resourceType().name())
         && (first.resourceClass().isAssignableFrom(second.resourceClass())
             || second.resourceClass().isAssignableFrom(first.resourceClass()));
   }
 
   /** Returns whether an extractor is registered for {@code resourceType}. */
-  public boolean hasExtractorsFor(final AuthorizationResourceType resourceType) {
-    return extractors.containsKey(resourceType);
+  public boolean hasExtractorsFor(final ResourceTypeModel resourceType) {
+    return resourceType != null && extractors.containsKey(resourceType.name());
   }
 
   /**
@@ -80,9 +80,12 @@ public final class ResourceAttributeExtractorRegistry {
    */
   @SuppressWarnings("unchecked")
   public <T> Optional<ResourceAttributeExtractor<T>> findMatching(
-      final AuthorizationResourceType resourceType, final T resource) {
+      final ResourceTypeModel resourceType, final T resource) {
+    if (resourceType == null) {
+      return Optional.empty();
+    }
     final var matching =
-        extractors.getOrDefault(resourceType, List.of()).stream()
+        extractors.getOrDefault(resourceType.name(), List.of()).stream()
             .filter(extractor -> extractor.resourceClass().isInstance(resource))
             .limit(2)
             .toList();

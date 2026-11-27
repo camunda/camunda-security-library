@@ -8,10 +8,10 @@
 package io.camunda.security.core.port.out;
 
 import io.camunda.security.api.model.authz.AuthorizationResourceMatcher;
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.security.api.model.authz.EntityType;
-import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,8 +46,8 @@ public interface AuthorizationScopeRepositoryPort {
    */
   List<AuthorizationScope> findAuthorizedScopes(
       Map<EntityType, Set<String>> ownerIds,
-      AuthorizationResourceType resourceType,
-      PermissionType permissionType);
+      ResourceTypeModel resourceType,
+      PermissionTypeModel permissionType);
 
   /**
    * Returns the {@link AuthorizationScope} records with matcher {@link
@@ -71,8 +71,8 @@ public interface AuthorizationScopeRepositoryPort {
    */
   default List<AuthorizationScope> findAuthorizedPropertyScopes(
       final Map<EntityType, Set<String>> ownerIds,
-      final AuthorizationResourceType resourceType,
-      final PermissionType permissionType,
+      final ResourceTypeModel resourceType,
+      final PermissionTypeModel permissionType,
       final Set<String> propertyNames) {
     return findAuthorizedScopes(ownerIds, resourceType, permissionType).stream()
         .filter(scope -> scope.getMatcher() == AuthorizationResourceMatcher.PROPERTY)
@@ -95,13 +95,13 @@ public interface AuthorizationScopeRepositoryPort {
    */
   boolean hasAuthorizedScope(
       Map<EntityType, Set<String>> ownerIds,
-      AuthorizationResourceType resourceType,
-      PermissionType permissionType,
+      ResourceTypeModel resourceType,
+      PermissionTypeModel permissionType,
       List<String> resourceIds);
 
   /**
-   * Returns the union of all {@link PermissionType} values the given owners hold on the resources
-   * identified by {@code resourceIds}.
+   * Returns the union of all {@link PermissionTypeModel} values the given owners hold on the
+   * resources identified by {@code resourceIds}.
    *
    * <p>Callers typically pass {@code List.of(AuthorizationScope.WILDCARD.getResourceId(),
    * specificId)} so permissions from wildcard grants are included in the result.
@@ -111,8 +111,8 @@ public interface AuthorizationScopeRepositoryPort {
    * @param resourceIds the resource IDs to collect permissions for (usually wildcard + specific ID)
    * @return the set of permissions held; empty if no matching records exist
    */
-  Set<PermissionType> findPermissionTypes(
+  Set<PermissionTypeModel> findPermissionTypes(
       Map<EntityType, Set<String>> ownerIds,
-      AuthorizationResourceType resourceType,
+      ResourceTypeModel resourceType,
       List<String> resourceIds);
 }
