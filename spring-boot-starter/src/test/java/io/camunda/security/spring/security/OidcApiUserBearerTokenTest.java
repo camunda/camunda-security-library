@@ -15,6 +15,8 @@ import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.authz.AuthorizationChecker;
 import io.camunda.security.core.authz.LazyTokenClaimsConverter;
@@ -293,8 +295,8 @@ class OidcApiUserBearerTokenTest {
     @Override
     public List<AuthorizationScope> findAuthorizedScopes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType) {
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType) {
       return grants(ownerIds, resourceType, permissionType)
           ? List.of(AuthorizationScope.id(GRANTED_RESOURCE_ID))
           : List.of();
@@ -303,17 +305,17 @@ class OidcApiUserBearerTokenTest {
     @Override
     public boolean hasAuthorizedScope(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType,
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType,
         final List<String> resourceIds) {
       return grants(ownerIds, resourceType, permissionType)
           && resourceIds.contains(GRANTED_RESOURCE_ID);
     }
 
     @Override
-    public Set<PermissionType> findPermissionTypes(
+    public Set<PermissionTypeModel> findPermissionTypes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
+        final ResourceTypeModel resourceType,
         final List<String> resourceIds) {
       return hasAuthorizedScope(
               ownerIds, resourceType, PermissionType.READ_PROCESS_DEFINITION, resourceIds)
@@ -323,8 +325,8 @@ class OidcApiUserBearerTokenTest {
 
     private static boolean grants(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType) {
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType) {
       return resourceType == AuthorizationResourceType.PROCESS_DEFINITION
           && permissionType == PermissionType.READ_PROCESS_DEFINITION
           && ownerIds.getOrDefault(EntityType.ROLE, Set.of()).contains("operator");

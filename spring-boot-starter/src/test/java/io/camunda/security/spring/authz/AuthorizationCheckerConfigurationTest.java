@@ -9,10 +9,10 @@ package io.camunda.security.spring.authz;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.security.api.model.authz.EntityType;
-import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import io.camunda.security.core.authz.AuthorizationChecker;
 import io.camunda.security.core.port.out.AuthorizationScopeRepositoryPort;
 import java.util.List;
@@ -70,24 +70,24 @@ class AuthorizationCheckerConfigurationTest {
     @Override
     public List<AuthorizationScope> findAuthorizedScopes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType) {
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType) {
       return List.of();
     }
 
     @Override
     public boolean hasAuthorizedScope(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType,
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType,
         final List<String> resourceIds) {
       return false;
     }
 
     @Override
-    public Set<PermissionType> findPermissionTypes(
+    public Set<PermissionTypeModel> findPermissionTypes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
+        final ResourceTypeModel resourceType,
         final List<String> resourceIds) {
       return Set.of();
     }

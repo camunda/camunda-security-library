@@ -19,8 +19,9 @@ import io.camunda.security.api.model.authz.ConditionalMembership;
 import io.camunda.security.api.model.authz.EntityType;
 import io.camunda.security.api.model.authz.MembershipCondition;
 import io.camunda.security.api.model.authz.Operand;
-import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.authz.PermissionTypeModel;
 import io.camunda.security.api.model.authz.ResourceAttribute;
+import io.camunda.security.api.model.authz.ResourceTypeModel;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.authz.AuthorizationChecker;
 import io.camunda.security.core.authz.AuthorizationService;
@@ -324,24 +325,24 @@ class AuthorizationConfigurationTest {
     @Override
     public List<AuthorizationScope> findAuthorizedScopes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType) {
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType) {
       return List.of();
     }
 
     @Override
     public boolean hasAuthorizedScope(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
-        final PermissionType permissionType,
+        final ResourceTypeModel resourceType,
+        final PermissionTypeModel permissionType,
         final List<String> resourceIds) {
       return false;
     }
 
     @Override
-    public Set<PermissionType> findPermissionTypes(
+    public Set<PermissionTypeModel> findPermissionTypes(
         final Map<EntityType, Set<String>> ownerIds,
-        final AuthorizationResourceType resourceType,
+        final ResourceTypeModel resourceType,
         final List<String> resourceIds) {
       return Set.of();
     }
