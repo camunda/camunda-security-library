@@ -47,13 +47,27 @@ Every permission in CSL is expressed as a `Resource -> Action` pair — a resour
 the operation a principal wants to perform on it. Two building blocks make up each side of the
 pair:
 
+- [`ResourceTypeModel`](../../api/src/main/java/io/camunda/security/api/model/authz/ResourceTypeModel.java)
+  — the resource being acted on.
+- [`PermissionTypeModel`](../../api/src/main/java/io/camunda/security/api/model/authz/PermissionTypeModel.java)
+  — the action being requested.
+
+Both are contracts with one method, `name()`. CSL matches values by name only, so a host enum
+constant and a CSL constant with the same name are the same type for a check
+([ADR-0052](../../docs/adr/0052-hosts-own-the-authorization-type-catalogues.md)). Do not compare
+them with `==`, `equals`, a `switch`, or an enum-keyed map in CSL code: compare `name()`.
+
+The CSL enums implement the contracts:
+
 - [`AuthorizationResourceType`](../../api/src/main/java/io/camunda/security/api/model/authz/AuthorizationResourceType.java)
-  — the resource being acted on (e.g. `PROCESS_DEFINITION`, `USER_TASK`, `BATCH`). Each constant
-  declares the set of `PermissionType`s that are meaningful for it via
-  `getSupportedPermissionTypes()`.
+  (e.g. `PROCESS_DEFINITION`, `USER_TASK`, `BATCH`). Each constant declares the set of
+  `PermissionType`s that are meaningful for it via `getSupportedPermissionTypes()`.
 - [`PermissionType`](../../api/src/main/java/io/camunda/security/api/model/authz/PermissionType.java)
-  — the action being requested (e.g. `READ_PROCESS_INSTANCE`, `UPDATE_USER_TASK`,
+  (e.g. `READ_PROCESS_INSTANCE`, `UPDATE_USER_TASK`,
   `CREATE_BATCH_OPERATION_CANCEL_PROCESS_INSTANCE`).
+
+Under ADR-0052, the host types in these enums move to the hosts (OC first, camunda/camunda#67685).
+CSL keeps only the types it owns.
 
 [`RequiredAuthorization<T>`](../../core/src/main/java/io/camunda/security/core/auth/RequiredAuthorization.java)
 pairs the two into what a caller must have for an operation to be allowed, and can scope that

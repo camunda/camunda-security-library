@@ -35,10 +35,10 @@ import org.slf4j.LoggerFactory;
  *
  * <p><strong>Scope-based checks</strong> ({@link #check(CamundaAuthentication,
  * RequiredAuthorization)}): Delegates to {@link AuthorizationChecker}. Every check routed through
- * this method is an RBAC check gated on {@code authorizationEnabled}. Checks with {@link
- * AuthorizationResourceType#TENANT} resource type are RBAC on tenant <em>entities</em> (create /
- * update / delete a tenant, add / remove members) and produce {@link
- * AuthorizationRejection.Tenant}; all other resource types produce {@link
+ * this method is an RBAC check gated on {@code authorizationEnabled}. Checks with the {@link
+ * AuthorizationResourceType#TENANT} resource type (or a host type named {@code TENANT}) are RBAC on
+ * tenant <em>entities</em> (create / update / delete a tenant, add / remove members) and produce
+ * {@link AuthorizationRejection.Tenant}; all other resource types produce {@link
  * AuthorizationRejection.Permission}. This is <em>not</em> the tenant-membership dimension ("may
  * this principal act within tenant X"), which is handled separately by {@code TenantAccessProvider}
  * / {@code TenantCheck} and does not flow through this port. See ADR-0014 and issue #486.
@@ -58,8 +58,9 @@ import org.slf4j.LoggerFactory;
  * conditional membership that cannot be evaluated does not count. Conditional memberships never
  * count for a resource type without an extractor, in a check without a resource, or for the grants
  * by ID of a check with more than one resource ID, because the conditions describe only {@code
- * resource}. A denied {@link AuthorizationResourceType#TENANT} check by ID produces {@link
- * AuthorizationRejection.Tenant}, as on the scope-based path.
+ * resource}. A denied {@link AuthorizationResourceType#TENANT} check by ID (or a check on a host
+ * type named {@code TENANT}) produces {@link AuthorizationRejection.Tenant}, as on the scope-based
+ * path.
  *
  * <p>{@link #skipChecks()} is a hot-path convenience for callers: it returns {@code true} when both
  * authorization and multi-tenancy checks are globally disabled, so callers can avoid constructing
@@ -176,10 +177,10 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    * the principal's granted scopes via {@link AuthorizationChecker}.
    *
    * <p>This is an RBAC check gated on {@code authorizationEnabled}, for every resource type
-   * including {@link AuthorizationResourceType#TENANT} (which represents RBAC on tenant entities,
-   * not tenant membership). The tenant-membership dimension is handled separately by {@code
-   * TenantAccessProvider} / {@code TenantCheck} and does not flow through this port. See ADR-0014
-   * and issue #486.
+   * including {@link AuthorizationResourceType#TENANT} or a host type of the same name (which
+   * represents RBAC on tenant entities, not tenant membership). The tenant-membership dimension is
+   * handled separately by {@code TenantAccessProvider} / {@code TenantCheck} and does not flow
+   * through this port. See ADR-0014 and issue #486.
    *
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
    *     disabled; {@link Either#left(Object) left(rejection)} when the principal lacks access
@@ -249,8 +250,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
    *     disabled; {@link Either#left(Object) left(rejection)} otherwise. On the conditional role
    *     check, a resource without an ID gives a {@link AuthorizationRejection.Permission} (or
-   *     {@link AuthorizationRejection.Tenant} for {@link AuthorizationResourceType#TENANT}) with a
-   *     {@code null} resource ID.
+   *     {@link AuthorizationRejection.Tenant} for a type named {@code TENANT}) with a {@code null}
+   *     resource ID.
    * @throws IllegalArgumentException on the conditional role check if {@code authorization} has no
    *     resource IDs, no {@code resourceIdSupplier} and no resource property names
    * @throws NullPointerException on the conditional role check if {@code resource} is {@code null}

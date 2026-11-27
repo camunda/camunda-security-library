@@ -14,6 +14,11 @@ package io.camunda.security.api.model.authz;
  */
 public interface PermissionTypeModel {
 
-  /** The name of the permission type. CSL uses it as the match key. */
+  /**
+   * The name of the permission type. CSL uses it as the match key. It must never be null.
+   *
+   * <p>CSL writes the value to its logs with {@code toString()}. A type that is not an enum must
+   * return its name from {@code toString()}.
+   */
   String name();
 }

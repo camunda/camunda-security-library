@@ -50,6 +50,18 @@ class ResourceAttributeExtractorRegistryTest {
   }
 
   @Test
+  void rejectsAResourceTypeWithoutAName() {
+    // given
+    final ResourceTypeModel unnamed = () -> null;
+    final var extractor = new FixedExtractor<>(unnamed, String.class);
+
+    // when / then
+    assertThatThrownBy(() -> new ResourceAttributeExtractorRegistry(List.of(extractor)))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("resourceType.name()");
+  }
+
+  @Test
   void treatsSameNamedTypesFromDifferentEnumsAsOverlapping() {
     // given
     final var host = new FixedExtractor<>(HostResourceType.PROCESS_DEFINITION, String.class);

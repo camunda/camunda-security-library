@@ -17,15 +17,17 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
- * Holds {@link ResourceAttributeExtractor} instances by {@link
- * ResourceAttributeExtractor#resourceType() resource type}. One resource type can have several
- * extractors with different {@link ResourceAttributeExtractor#resourceClass() resource classes}.
+ * Holds {@link ResourceAttributeExtractor} instances by the name of their {@link
+ * ResourceAttributeExtractor#resourceType() resource type} (ADR-0052). Two types with the same name
+ * are one resource type, even when they come from different enums. One resource type can have
+ * several extractors with different {@link ResourceAttributeExtractor#resourceClass() resource
+ * classes}.
  *
- * <p>The constructor rejects two extractors of the same resource type whose classes overlap, that
- * is, one class is the same as, or a subtype of, the other. If more than one extractor still
- * accepts a resource, {@link #findMatching} finds none. The {@link #findMatching} method makes an
- * unchecked cast to the {@code T} of the caller. This is safe for the given resource, because the
- * extractor accepts it only if it is an instance of the extractor's class.
+ * <p>The constructor rejects two extractors of the same resource type (by name) whose classes
+ * overlap, that is, one class is the same as, or a subtype of, the other. If more than one
+ * extractor still accepts a resource, {@link #findMatching} finds none. The {@link #findMatching}
+ * method makes an unchecked cast to the {@code T} of the caller. This is safe for the given
+ * resource, because the extractor accepts it only if it is an instance of the extractor's class.
  */
 public final class ResourceAttributeExtractorRegistry {
 
@@ -36,6 +38,7 @@ public final class ResourceAttributeExtractorRegistry {
     final var registered = new ArrayList<ResourceAttributeExtractor<?>>();
     for (final ResourceAttributeExtractor<?> extractor : extractors) {
       Objects.requireNonNull(extractor.resourceType(), "resourceType");
+      Objects.requireNonNull(extractor.resourceType().name(), "resourceType.name()");
       Objects.requireNonNull(extractor.resourceClass(), "resourceClass");
       registered.stream()
           .filter(other -> overlap(other, extractor))
