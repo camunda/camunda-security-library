@@ -681,6 +681,7 @@ public final class SecurityFilterChainSupport {
       // Prepend the context path so the clear path matches the set path under any deployment.
       // request.getContextPath() is a deployment constant — same value for every request.
       cookie.setPath(request.getContextPath() + cookiePath);
+      cookie.setSecure(request.isSecure());
       cookie.setAttribute(SAME_SITE_ATTRIBUTE, sameSite);
       response.addCookie(cookie);
     };

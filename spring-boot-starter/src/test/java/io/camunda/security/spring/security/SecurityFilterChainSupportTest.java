@@ -562,4 +562,23 @@ final class SecurityFilterChainSupportTest {
     assertThat(response.getCookie("camunda-session-physical-tenants-a").getAttribute("SameSite"))
         .isEqualTo("Lax");
   }
+
+  @ParameterizedTest
+  @CsvSource({"false", "true"})
+  void shouldSetSecureOnPathScopedClearedCookieFromRequest(final boolean secure) {
+    // given
+    final var request = new MockHttpServletRequest("POST", "/physical-tenants/a/logout");
+    request.setSecure(secure);
+    final var response = new MockHttpServletResponse();
+
+    // when
+    SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
+            "camunda-session-physical-tenants-a", "/physical-tenants/a", "None")
+        .logout(request, response, null);
+
+    // then
+    final var cookie = response.getCookie("camunda-session-physical-tenants-a");
+    assertThat(cookie.getSecure()).isEqualTo(secure);
+    assertThat(cookie.getAttribute("SameSite")).isEqualTo("None");
+  }
 }
