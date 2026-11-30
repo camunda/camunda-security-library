@@ -11,6 +11,7 @@ import static io.camunda.security.spring.security.CamundaSecurityFilterChainCons
 import static io.camunda.security.spring.security.CamundaSecurityFilterChainConstants.X_CSRF_TOKEN;
 
 import io.camunda.security.spring.filter.OAuth2RefreshTokenFilter;
+import io.camunda.security.spring.security.CookieAttributes;
 import io.camunda.security.spring.security.SecurityFilterChainSupport;
 import java.util.Objects;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
@@ -53,19 +54,20 @@ public record ApiTokenRefreshSupport(
   public static ApiTokenRefreshSupport forPrimaryChain(
       final OAuth2AuthorizedClientRepository authorizedClientRepository,
       final OAuth2AuthorizedClientManager authorizedClientManager) {
-    return forPrimaryChain(authorizedClientRepository, authorizedClientManager, "Lax");
+    return forPrimaryChain(
+        authorizedClientRepository, authorizedClientManager, CookieAttributes.DEFAULT);
   }
 
   public static ApiTokenRefreshSupport forPrimaryChain(
       final OAuth2AuthorizedClientRepository authorizedClientRepository,
       final OAuth2AuthorizedClientManager authorizedClientManager,
-      final String cookieSameSite) {
+      final CookieAttributes cookieAttributes) {
     return new ApiTokenRefreshSupport(
         authorizedClientRepository,
         authorizedClientManager,
         new CompositeLogoutHandler(
             SecurityFilterChainSupport.cookieClearingLogoutHandler(
-                cookieSameSite, SESSION_COOKIE, X_CSRF_TOKEN),
+                cookieAttributes, SESSION_COOKIE, X_CSRF_TOKEN),
             new SecurityContextLogoutHandler()));
   }
 
@@ -85,7 +87,7 @@ public record ApiTokenRefreshSupport(
         basePath,
         scopedSessionCookieName,
         scopedCsrfCookieName,
-        "Lax");
+        CookieAttributes.DEFAULT);
   }
 
   public static ApiTokenRefreshSupport forScope(
@@ -94,16 +96,16 @@ public record ApiTokenRefreshSupport(
       final String basePath,
       final String scopedSessionCookieName,
       final String scopedCsrfCookieName,
-      final String cookieSameSite) {
+      final CookieAttributes cookieAttributes) {
     final var prefix = BasePaths.normalize(basePath, "basePath");
     return new ApiTokenRefreshSupport(
         authorizedClientRepository,
         authorizedClientManager,
         new CompositeLogoutHandler(
             SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
-                scopedSessionCookieName, prefix, cookieSameSite),
+                scopedSessionCookieName, prefix, cookieAttributes),
             SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
-                scopedCsrfCookieName, prefix, cookieSameSite),
+                scopedCsrfCookieName, prefix, cookieAttributes),
             new SecurityContextLogoutHandler()));
   }
 }

@@ -292,7 +292,7 @@ public final class ScopedWebappSecurityChainBuilder {
                       .logoutUrl(logoutUrl)
                       .addLogoutHandler(
                           SecurityFilterChainSupport.cookieClearingLogoutHandler(
-                              SecurityFilterChainSupport.cookieSameSite(http),
+                              SecurityFilterChainSupport.cookieAttributes(http),
                               SESSION_COOKIE,
                               X_CSRF_TOKEN))
                       .invalidateHttpSession(true)
@@ -319,7 +319,7 @@ public final class ScopedWebappSecurityChainBuilder {
     final var logoutHandler =
         new CompositeLogoutHandler(
             SecurityFilterChainSupport.cookieClearingLogoutHandler(
-                SecurityFilterChainSupport.cookieSameSite(http), SESSION_COOKIE, X_CSRF_TOKEN),
+                SecurityFilterChainSupport.cookieAttributes(http), SESSION_COOKIE, X_CSRF_TOKEN),
             new SecurityContextLogoutHandler());
     filterChainBuilder.addFilterAfter(
         new OAuth2RefreshTokenFilter(
@@ -428,7 +428,7 @@ public final class ScopedWebappSecurityChainBuilder {
                                 response.setStatus(HttpStatus.NO_CONTENT.value()))
                         .addLogoutHandler(
                             SecurityFilterChainSupport.cookieClearingLogoutHandler(
-                                SecurityFilterChainSupport.cookieSameSite(http),
+                                SecurityFilterChainSupport.cookieAttributes(http),
                                 SESSION_COOKIE,
                                 X_CSRF_TOKEN)))
             .exceptionHandling(
@@ -1263,6 +1263,6 @@ public final class ScopedWebappSecurityChainBuilder {
   private static LogoutHandler pathScopedCookieClearingLogoutHandler(
       final String cookieName, final String cookiePath, final HttpSecurity http) {
     return SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
-        cookieName, cookiePath, SecurityFilterChainSupport.cookieSameSite(http));
+        cookieName, cookiePath, SecurityFilterChainSupport.cookieAttributes(http));
   }
 }

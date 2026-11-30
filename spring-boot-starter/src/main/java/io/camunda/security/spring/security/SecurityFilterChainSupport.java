@@ -30,7 +30,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
-import org.springframework.core.env.Environment;
 import org.springframework.http.server.PathContainer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -54,10 +53,6 @@ import org.springframework.web.util.pattern.PathPatternParser;
 
 /** Shared helpers for assembling CSL security filter chains. */
 public final class SecurityFilterChainSupport {
-
-  private static final String COOKIE_SAME_SITE_PROPERTY = "server.servlet.session.cookie.same-site";
-  private static final String DEFAULT_COOKIE_SAME_SITE = "Lax";
-  private static final String SAME_SITE_ATTRIBUTE = "SameSite";
 
   private SecurityFilterChainSupport() {}
 
@@ -233,43 +228,40 @@ public final class SecurityFilterChainSupport {
             && pathsMatcher.matches(request);
   }
 
-  /**
-   * Returns the {@code SameSite} value for all CSL cookies: {@code
-   * server.servlet.session.cookie.same-site}, or {@code Lax} if it is not set.
-   */
-  public static String cookieSameSite(final Environment environment) {
-    return environment.getProperty(COOKIE_SAME_SITE_PROPERTY, DEFAULT_COOKIE_SAME_SITE);
-  }
-
-  static String cookieSameSite(final HttpSecurity http) {
+  static CookieAttributes cookieAttributes(final HttpSecurity http) {
     final var context = http.getSharedObject(ApplicationContext.class);
-    return context != null ? cookieSameSite(context.getEnvironment()) : DEFAULT_COOKIE_SAME_SITE;
+    return context != null
+        ? CookieAttributes.from(context.getEnvironment())
+        : CookieAttributes.DEFAULT;
   }
 
+  /** Uses {@link CookieAttributes#DEFAULT}. */
   public static CookieCsrfTokenRepository cookieCsrfTokenRepository(
       final CamundaSecurityLibraryProperties properties) {
-    return buildCookieCsrfTokenRepository(properties, null, X_CSRF_TOKEN, DEFAULT_COOKIE_SAME_SITE);
+    return buildCookieCsrfTokenRepository(properties, null, X_CSRF_TOKEN, CookieAttributes.DEFAULT);
   }
 
+  /** Uses {@link CookieAttributes#DEFAULT}. */
   public static CookieCsrfTokenRepository cookieCsrfTokenRepository(
       final CamundaSecurityLibraryProperties properties, final String cookiePath) {
     return buildCookieCsrfTokenRepository(
-        properties, resolveCookiePath(cookiePath), X_CSRF_TOKEN, DEFAULT_COOKIE_SAME_SITE);
+        properties, resolveCookiePath(cookiePath), X_CSRF_TOKEN, CookieAttributes.DEFAULT);
   }
 
+  /** Uses {@link CookieAttributes#DEFAULT}. */
   public static CookieCsrfTokenRepository cookieCsrfTokenRepository(
       final CamundaSecurityLibraryProperties properties,
       final String cookiePath,
       final String cookieName) {
     return buildCookieCsrfTokenRepository(
-        properties, resolveCookiePath(cookiePath), cookieName, DEFAULT_COOKIE_SAME_SITE);
+        properties, resolveCookiePath(cookiePath), cookieName, CookieAttributes.DEFAULT);
   }
 
   private static CookieCsrfTokenRepository buildCookieCsrfTokenRepository(
       final CamundaSecurityLibraryProperties properties,
       final String resolvedCookiePath,
       final String cookieName,
-      final String sameSite) {
+      final CookieAttributes cookieAttributes) {
     Objects.requireNonNull(cookieName, "cookieName must not be null");
     if (cookieName.isBlank()) {
       throw new IllegalArgumentException("cookieName must not be blank");
@@ -278,7 +270,13 @@ public final class SecurityFilterChainSupport {
     repository.setHeaderName(X_CSRF_TOKEN);
     repository.setCookieName(cookieName);
     final boolean httpOnly = properties.getCsrf().isCookieHttpOnly();
-    repository.setCookieCustomizer(builder -> builder.httpOnly(httpOnly).sameSite(sameSite));
+    repository.setCookieCustomizer(
+        builder -> {
+          builder.httpOnly(httpOnly).sameSite(cookieAttributes.sameSite());
+          if (cookieAttributes.secure() != null) {
+            builder.secure(cookieAttributes.secure());
+          }
+        });
     if (resolvedCookiePath != null) {
       repository.setCookiePath(resolvedCookiePath);
     }
@@ -373,7 +371,7 @@ public final class SecurityFilterChainSupport {
     final String resolvedCookiePath = resolveCookiePath(cookiePath);
     final CookieCsrfTokenRepository repo =
         buildCookieCsrfTokenRepository(
-            properties, resolvedCookiePath, csrfCookieName, cookieSameSite(http));
+            properties, resolvedCookiePath, csrfCookieName, cookieAttributes(http));
     final CsrfTokenRepository csrfTokenRepository =
         (resolvedCookiePath != null)
             ? new ContextPathScopedCsrfTokenRepository(repo, resolvedCookiePath)
@@ -670,38 +668,35 @@ public final class SecurityFilterChainSupport {
    */
   public static LogoutHandler pathScopedCookieClearingLogoutHandler(
       final String cookieName, final String cookiePath) {
-    return pathScopedCookieClearingLogoutHandler(cookieName, cookiePath, DEFAULT_COOKIE_SAME_SITE);
+    return pathScopedCookieClearingLogoutHandler(cookieName, cookiePath, CookieAttributes.DEFAULT);
   }
 
   public static LogoutHandler pathScopedCookieClearingLogoutHandler(
-      final String cookieName, final String cookiePath, final String sameSite) {
+      final String cookieName, final String cookiePath, final CookieAttributes cookieAttributes) {
     return (request, response, authentication) -> {
       final var cookie = new jakarta.servlet.http.Cookie(cookieName, "");
       cookie.setMaxAge(0);
       // Prepend the context path so the clear path matches the set path under any deployment.
       // request.getContextPath() is a deployment constant — same value for every request.
       cookie.setPath(request.getContextPath() + cookiePath);
-      cookie.setSecure(request.isSecure());
-      cookie.setAttribute(SAME_SITE_ATTRIBUTE, sameSite);
+      cookieAttributes.applyTo(cookie, request);
       response.addCookie(cookie);
     };
   }
 
   /**
-   * Expires the given cookies with the given {@code SameSite} value. Path and {@code Secure} are
-   * the same as in Spring Security's {@code CookieClearingLogoutHandler}. That handler cannot set
-   * {@code SameSite}.
+   * Expires the given cookies with the given attributes. The path is the same as in Spring
+   * Security's {@code CookieClearingLogoutHandler}. That handler cannot set {@code SameSite}.
    */
   public static LogoutHandler cookieClearingLogoutHandler(
-      final String sameSite, final String... cookieNames) {
+      final CookieAttributes cookieAttributes, final String... cookieNames) {
     return (request, response, authentication) -> {
       final var contextPath = request.getContextPath();
       for (final var cookieName : cookieNames) {
         final var cookie = new jakarta.servlet.http.Cookie(cookieName, null);
         cookie.setMaxAge(0);
         cookie.setPath(StringUtils.hasText(contextPath) ? contextPath : "/");
-        cookie.setSecure(request.isSecure());
-        cookie.setAttribute(SAME_SITE_ATTRIBUTE, sameSite);
+        cookieAttributes.applyTo(cookie, request);
         response.addCookie(cookie);
       }
     };
