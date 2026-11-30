@@ -92,7 +92,9 @@ public final class ConditionalResourceAccessProvider implements ResourceAccessPr
     // A global grant on every resource already yields All; conditional grants cannot widen that, so
     // skip their per-role lookups.
     final boolean grantsEveryResource = terms.stream().anyMatch(Term::matchesAll);
-    if (!grantsEveryResource && extractorRegistry.hasExtractorsFor(authorization.resourceType())) {
+    if (!grantsEveryResource
+        && extractorRegistry.hasExtractorsFor(
+            Objects.requireNonNull(authorization.resourceType()))) {
       final Map<String, List<AuthorizationScope>> scopesByRole = new HashMap<>();
       for (final ConditionalMembership membership : authentication.conditionalRoleMemberships()) {
         final var scopes =
@@ -115,7 +117,8 @@ public final class ConditionalResourceAccessProvider implements ResourceAccessPr
     return switch (filter) {
       case ResourceAccessFilter.All all ->
           ResourceAccess.wildcard(
-              authorization.withResourceId(AuthorizationScope.WILDCARD.getResourceId()));
+              authorization.withResourceId(
+                  Objects.requireNonNull(AuthorizationScope.WILDCARD.getResourceId())));
       case ResourceAccessFilter.None none -> ResourceAccess.denied(authorization);
       case ResourceAccessFilter.AnyOf anyOf ->
           ResourceAccess.of(withGrantedResourceIds(authorization, globalScopes), anyOf);
@@ -143,9 +146,12 @@ public final class ConditionalResourceAccessProvider implements ResourceAccessPr
       return ResourceAccess.denied(requiredAuthorization);
     }
     final Set<String> conditionalRoleIds =
-        extractorRegistry.hasExtractorsFor(requiredAuthorization.resourceType())
+        extractorRegistry.hasExtractorsFor(
+                Objects.requireNonNull(requiredAuthorization.resourceType()))
             ? conditionalRoleEvaluator.applicableRoleIds(
-                authentication, requiredAuthorization.resourceType(), resource)
+                authentication,
+                Objects.requireNonNull(requiredAuthorization.resourceType()),
+                resource)
             : Set.of();
     return byResourceId(authentication, requiredAuthorization, resourceId, conditionalRoleIds);
   }
@@ -225,8 +231,9 @@ public final class ConditionalResourceAccessProvider implements ResourceAccessPr
   private static <T> String resourceIdOf(
       final RequiredAuthorization<T> authorization, final T resource) {
     if (authorization.hasAnyResourceIds()) {
-      if (authorization.resourceIds().size() == 1) {
-        return authorization.resourceIds().getFirst();
+      final var resourceIds = Objects.requireNonNull(authorization.resourceIds());
+      if (resourceIds.size() == 1) {
+        return resourceIds.getFirst();
       }
       throw new IllegalArgumentException(
           ("A check on resource type %s needs exactly one resource ID, but has %s")

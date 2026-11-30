@@ -117,8 +117,8 @@ public final class AuthorizationChecker {
     }
     return scopeRepository.findAuthorizedScopes(
         Map.of(EntityType.ROLE, Set.of(roleId)),
-        authorization.resourceType(),
-        authorization.permissionType());
+        Objects.requireNonNull(authorization.resourceType()),
+        Objects.requireNonNull(authorization.permissionType()));
   }
 
   /**
