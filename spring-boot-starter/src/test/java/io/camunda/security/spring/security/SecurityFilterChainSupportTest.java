@@ -534,7 +534,8 @@ final class SecurityFilterChainSupportTest {
     final var actual = new MockHttpServletResponse();
 
     // when
-    SecurityFilterChainSupport.cookieClearingLogoutHandler("Strict", "camunda-session")
+    SecurityFilterChainSupport.cookieClearingLogoutHandler(
+            new CookieAttributes("Strict", null), "camunda-session")
         .logout(request, actual, null);
 
     // then
@@ -573,7 +574,9 @@ final class SecurityFilterChainSupportTest {
 
     // when
     SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
-            "camunda-session-physical-tenants-a", "/physical-tenants/a", "None")
+            "camunda-session-physical-tenants-a",
+            "/physical-tenants/a",
+            new CookieAttributes("None", null))
         .logout(request, response, null);
 
     // then

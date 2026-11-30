@@ -134,6 +134,47 @@ class CookieSameSiteTest {
             });
   }
 
+  @Test
+  void shouldHonorConfiguredSecureOnCookiesBehindTlsTerminatingProxy() {
+    basicRunner()
+        .withPropertyValues(
+            "server.servlet.session.cookie.same-site=None",
+            "server.servlet.session.cookie.secure=true")
+        .run(
+            ctx -> {
+              assertThat(ctx).hasNotFailed();
+              final var proxy =
+                  new FilterChainProxy(
+                      List.of(
+                          ctx.getBean(
+                              "basicAuthWebappSecurityFilterChain", SecurityFilterChain.class),
+                          scopedChain(ctx, "scopedWebappSecurityFilterChain-")));
+
+              // when
+              final var responses =
+                  List.of(
+                      perform(proxy, "GET", "/login"),
+                      perform(proxy, "POST", "/logout"),
+                      perform(proxy, "GET", BASE_PT + "/login"),
+                      perform(proxy, "POST", BASE_PT + "/logout"));
+
+              // then
+              assertThat(responses)
+                  .flatExtracting(response -> Arrays.asList(response.getCookies()))
+                  .filteredOn(cookie -> !cookie.getName().startsWith("camunda-session"))
+                  .isNotEmpty()
+                  .allSatisfy(
+                      cookie -> {
+                        assertThat(cookie.getSecure()).as(cookie.getName()).isTrue();
+                        assertThat(cookie.getAttribute("SameSite"))
+                            .as(cookie.getName())
+                            .isEqualTo("None");
+                      });
+              assertThat(responses.get(1).getCookie(SESSION_COOKIE).getSecure()).isTrue();
+              assertThat(responses.get(3).getCookie(SCOPED_SESSION_COOKIE).getSecure()).isTrue();
+            });
+  }
+
   private static void assertBasicChainCookies(
       final AssertableWebApplicationContext ctx, final String expectedSameSite) throws Exception {
     assertThat(ctx).hasNotFailed();

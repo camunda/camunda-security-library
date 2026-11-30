@@ -70,7 +70,7 @@ public class OidcApiSecurityConfiguration {
         resolveRefreshSupport(
             authorizedClientRepositoryProvider,
             authorizedClientManagerProvider,
-            SecurityFilterChainSupport.cookieSameSite(http)));
+            SecurityFilterChainSupport.cookieAttributes(http)));
   }
 
   /**
@@ -84,7 +84,7 @@ public class OidcApiSecurityConfiguration {
   private static ApiTokenRefreshSupport resolveRefreshSupport(
       final ObjectProvider<OAuth2AuthorizedClientRepository> authorizedClientRepositoryProvider,
       final ObjectProvider<OAuth2AuthorizedClientManager> authorizedClientManagerProvider,
-      final String cookieSameSite) {
+      final CookieAttributes cookieAttributes) {
     final var authorizedClientRepository = authorizedClientRepositoryProvider.getIfAvailable();
     final var authorizedClientManager = authorizedClientManagerProvider.getIfAvailable();
     if (authorizedClientRepository == null || authorizedClientManager == null) {
@@ -94,6 +94,6 @@ public class OidcApiSecurityConfiguration {
       return null;
     }
     return ApiTokenRefreshSupport.forPrimaryChain(
-        authorizedClientRepository, authorizedClientManager, cookieSameSite);
+        authorizedClientRepository, authorizedClientManager, cookieAttributes);
   }
 }

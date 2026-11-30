@@ -27,7 +27,6 @@ final class DefaultWebSessionComponentsFactory {
 
   private static final String COOKIE_NAME_PROPERTY = "server.servlet.session.cookie.name";
   private static final String COOKIE_HTTP_ONLY_PROPERTY = "server.servlet.session.cookie.http-only";
-  private static final String COOKIE_SECURE_PROPERTY = "server.servlet.session.cookie.secure";
 
   private DefaultWebSessionComponentsFactory() {}
 
@@ -43,15 +42,14 @@ final class DefaultWebSessionComponentsFactory {
   static CookieSerializer cookieSerializer(final Environment environment) {
     final var cookieName = environment.getProperty(COOKIE_NAME_PROPERTY, SESSION_COOKIE);
     final var httpOnly = environment.getProperty(COOKIE_HTTP_ONLY_PROPERTY, Boolean.class, true);
-    final var sameSite = SecurityFilterChainSupport.cookieSameSite(environment);
-    final var secure = environment.getProperty(COOKIE_SECURE_PROPERTY, Boolean.class);
+    final var cookieAttributes = CookieAttributes.from(environment);
 
     final var serializer = new DefaultCookieSerializer();
     serializer.setCookieName(cookieName);
     serializer.setUseHttpOnlyCookie(httpOnly);
-    serializer.setSameSite(sameSite);
-    if (secure != null) {
-      serializer.setUseSecureCookie(secure);
+    serializer.setSameSite(cookieAttributes.sameSite());
+    if (cookieAttributes.secure() != null) {
+      serializer.setUseSecureCookie(cookieAttributes.secure());
     }
     return serializer;
   }

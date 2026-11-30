@@ -10,6 +10,7 @@ package io.camunda.security.spring.scope;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import io.camunda.security.spring.security.CookieAttributes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -22,6 +23,8 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
 
 @ExtendWith(MockitoExtension.class)
 class ApiTokenRefreshSupportTest {
+
+  private static final CookieAttributes STRICT = new CookieAttributes("Strict", null);
 
   @Mock private OAuth2AuthorizedClientRepository authorizedClientRepository;
   @Mock private OAuth2AuthorizedClientManager authorizedClientManager;
@@ -45,7 +48,7 @@ class ApiTokenRefreshSupportTest {
   void primaryChainLogoutSetsTheGivenSameSite() {
     final var support =
         ApiTokenRefreshSupport.forPrimaryChain(
-            authorizedClientRepository, authorizedClientManager, "Strict");
+            authorizedClientRepository, authorizedClientManager, STRICT);
 
     final var response = logout(support, "");
 
@@ -62,7 +65,7 @@ class ApiTokenRefreshSupportTest {
             "/physical-tenants/a",
             "camunda-session-physical-tenants-a",
             "X-CSRF-TOKEN-physical-tenants-a",
-            "Strict");
+            STRICT);
 
     final var response = logout(support, "");
 
