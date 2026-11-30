@@ -18,8 +18,11 @@ import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.testsupport.StubSecurityPaths;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 /** Unit tests for {@link SecurityFilterChainSupport}. */
@@ -501,5 +504,62 @@ final class SecurityFilterChainSupportTest {
     assertThat(matcher.matches(new MockHttpServletRequest("POST", "/app/login"))).isTrue();
     assertThat(matcher.matches(new MockHttpServletRequest("GET", "/app/login"))).isFalse();
     assertThat(matcher.matches(new MockHttpServletRequest("POST", "/login"))).isFalse();
+  }
+
+  @Test
+  void shouldSetLaxOnCsrfCookieFromPublicFactory() {
+    // given
+    final var repository =
+        SecurityFilterChainSupport.cookieCsrfTokenRepository(csrfEnabledProperties());
+    final var request = new MockHttpServletRequest();
+    final var response = new MockHttpServletResponse();
+
+    // when
+    repository.saveToken(repository.generateToken(request), request, response);
+
+    // then
+    assertThat(response.getCookie("X-CSRF-TOKEN").getAttribute("SameSite")).isEqualTo("Lax");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"'', false", "'', true", "/operate, false", "/operate, true"})
+  void shouldClearCookiesLikeSpringSecurityWithSameSite(
+      final String contextPath, final boolean secure) {
+    // given
+    final var request = new MockHttpServletRequest("POST", contextPath + "/logout");
+    request.setContextPath(contextPath);
+    request.setSecure(secure);
+    final var expected = new MockHttpServletResponse();
+    new CookieClearingLogoutHandler("camunda-session").logout(request, expected, null);
+    final var actual = new MockHttpServletResponse();
+
+    // when
+    SecurityFilterChainSupport.cookieClearingLogoutHandler("Strict", "camunda-session")
+        .logout(request, actual, null);
+
+    // then
+    final var expectedCookie = expected.getCookie("camunda-session");
+    final var actualCookie = actual.getCookie("camunda-session");
+    assertThat(actualCookie.getValue()).isEqualTo(expectedCookie.getValue());
+    assertThat(actualCookie.getPath()).isEqualTo(expectedCookie.getPath());
+    assertThat(actualCookie.getMaxAge()).isEqualTo(expectedCookie.getMaxAge());
+    assertThat(actualCookie.getSecure()).isEqualTo(expectedCookie.getSecure());
+    assertThat(actualCookie.getAttribute("SameSite")).isEqualTo("Strict");
+  }
+
+  @Test
+  void shouldSetSameSiteOnPathScopedClearedCookie() {
+    // given
+    final var request = new MockHttpServletRequest("POST", "/physical-tenants/a/logout");
+    final var response = new MockHttpServletResponse();
+
+    // when
+    SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
+            "camunda-session-physical-tenants-a", "/physical-tenants/a")
+        .logout(request, response, null);
+
+    // then
+    assertThat(response.getCookie("camunda-session-physical-tenants-a").getAttribute("SameSite"))
+        .isEqualTo("Lax");
   }
 }

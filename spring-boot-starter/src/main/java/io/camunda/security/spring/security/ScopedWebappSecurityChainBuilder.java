@@ -72,7 +72,6 @@ import org.springframework.security.web.authentication.DelegatingAuthenticationE
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
 import org.springframework.security.web.authentication.logout.CompositeLogoutHandler;
-import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
@@ -291,7 +290,11 @@ public final class ScopedWebappSecurityChainBuilder {
                 logout -> {
                   logout
                       .logoutUrl(logoutUrl)
-                      .deleteCookies(SESSION_COOKIE, X_CSRF_TOKEN)
+                      .addLogoutHandler(
+                          SecurityFilterChainSupport.cookieClearingLogoutHandler(
+                              SecurityFilterChainSupport.cookieSameSite(http),
+                              SESSION_COOKIE,
+                              X_CSRF_TOKEN))
                       .invalidateHttpSession(true)
                       // Added, not set as the success handler, so it runs before
                       // LogoutConfigurer's own SecurityContextLogoutHandler invalidates the
@@ -315,7 +318,8 @@ public final class ScopedWebappSecurityChainBuilder {
     // force-logs-out users whose refresh token has also expired.
     final var logoutHandler =
         new CompositeLogoutHandler(
-            new CookieClearingLogoutHandler(SESSION_COOKIE, X_CSRF_TOKEN),
+            SecurityFilterChainSupport.cookieClearingLogoutHandler(
+                SecurityFilterChainSupport.cookieSameSite(http), SESSION_COOKIE, X_CSRF_TOKEN),
             new SecurityContextLogoutHandler());
     filterChainBuilder.addFilterAfter(
         new OAuth2RefreshTokenFilter(
@@ -422,7 +426,11 @@ public final class ScopedWebappSecurityChainBuilder {
                         .logoutSuccessHandler(
                             (request, response, authentication) ->
                                 response.setStatus(HttpStatus.NO_CONTENT.value()))
-                        .deleteCookies(SESSION_COOKIE, X_CSRF_TOKEN))
+                        .addLogoutHandler(
+                            SecurityFilterChainSupport.cookieClearingLogoutHandler(
+                                SecurityFilterChainSupport.cookieSameSite(http),
+                                SESSION_COOKIE,
+                                X_CSRF_TOKEN)))
             .exceptionHandling(
                 eh ->
                     eh.authenticationEntryPoint(authFailureHandler)
@@ -1076,9 +1084,10 @@ public final class ScopedWebappSecurityChainBuilder {
                       .logoutUrl(logoutUrl)
                       .invalidateHttpSession(true)
                       .addLogoutHandler(
-                          pathScopedCookieClearingLogoutHandler(scopedSessionCookieName, prefix))
+                          pathScopedCookieClearingLogoutHandler(
+                              scopedSessionCookieName, prefix, http))
                       .addLogoutHandler(
-                          pathScopedCookieClearingLogoutHandler(scopedCsrfCookieName, prefix))
+                          pathScopedCookieClearingLogoutHandler(scopedCsrfCookieName, prefix, http))
                       // See the primary chain above on why this is a logout handler.
                       .addLogoutHandler(
                           refreshTokenRevocationLogoutHandler(
@@ -1101,8 +1110,8 @@ public final class ScopedWebappSecurityChainBuilder {
     // force-logs-out users whose refresh token has also expired.
     final var logoutHandler =
         new CompositeLogoutHandler(
-            pathScopedCookieClearingLogoutHandler(scopedSessionCookieName, prefix),
-            pathScopedCookieClearingLogoutHandler(scopedCsrfCookieName, prefix),
+            pathScopedCookieClearingLogoutHandler(scopedSessionCookieName, prefix, http),
+            pathScopedCookieClearingLogoutHandler(scopedCsrfCookieName, prefix, http),
             new SecurityContextLogoutHandler());
     filterChainBuilder.addFilterAfter(
         new OAuth2RefreshTokenFilter(
@@ -1214,9 +1223,11 @@ public final class ScopedWebappSecurityChainBuilder {
                             (request, response, authentication) ->
                                 response.setStatus(HttpStatus.NO_CONTENT.value()))
                         .addLogoutHandler(
-                            pathScopedCookieClearingLogoutHandler(scopedSessionCookieName, prefix))
+                            pathScopedCookieClearingLogoutHandler(
+                                scopedSessionCookieName, prefix, http))
                         .addLogoutHandler(
-                            pathScopedCookieClearingLogoutHandler(scopedCsrfCookieName, prefix)))
+                            pathScopedCookieClearingLogoutHandler(
+                                scopedCsrfCookieName, prefix, http)))
             .exceptionHandling(
                 eh ->
                     eh.authenticationEntryPoint(authFailureHandler)
@@ -1250,7 +1261,8 @@ public final class ScopedWebappSecurityChainBuilder {
   }
 
   private static LogoutHandler pathScopedCookieClearingLogoutHandler(
-      final String cookieName, final String cookiePath) {
-    return SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(cookieName, cookiePath);
+      final String cookieName, final String cookiePath, final HttpSecurity http) {
+    return SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
+        cookieName, cookiePath, SecurityFilterChainSupport.cookieSameSite(http));
   }
 }

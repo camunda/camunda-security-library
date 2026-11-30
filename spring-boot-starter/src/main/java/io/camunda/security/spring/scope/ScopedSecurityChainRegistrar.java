@@ -20,6 +20,7 @@ import io.camunda.security.spring.oidc.LazyClientRegistrationRepository;
 import io.camunda.security.spring.oidc.ScopedClientRegistrationFactory;
 import io.camunda.security.spring.oidc.ScopedJwtDecoderFactory;
 import io.camunda.security.spring.security.ScopedWebappSecurityChainBuilder;
+import io.camunda.security.spring.security.SecurityFilterChainSupport;
 import io.camunda.security.spring.session.ScopedWebSessionRepositoryFactory;
 import io.camunda.security.spring.session.WebSessionRepositories;
 import io.camunda.security.spring.session.WebSessionRepository;
@@ -37,6 +38,7 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
 import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.core.env.Environment;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
 import org.springframework.security.web.SecurityFilterChain;
@@ -315,7 +317,8 @@ final class ScopedSecurityChainRegistrar implements BeanDefinitionRegistryPostPr
         authorizedClientManager,
         basePath,
         sessionCookieName(basePath),
-        csrfCookieName(basePath));
+        csrfCookieName(basePath),
+        SecurityFilterChainSupport.cookieSameSite(beanFactory.getBean(Environment.class)));
   }
 
   /**
