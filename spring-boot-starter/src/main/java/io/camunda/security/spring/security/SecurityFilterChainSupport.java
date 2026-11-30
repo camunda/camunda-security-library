@@ -661,7 +661,8 @@ public final class SecurityFilterChainSupport {
    * A {@link LogoutHandler} that expires a single cookie under the given path, so a path-scoped
    * cookie is cleared on exactly the path it was set on. Shared by the scoped webapp chain's logout
    * and by {@link io.camunda.security.spring.scope.ApiTokenRefreshSupport}, whose forced logout on
-   * a failed token refresh has to clear the very same cookies.
+   * a failed token refresh has to clear the very same cookies. Uses {@link
+   * CookieAttributes#DEFAULT}.
    *
    * @param cookieName the cookie to expire
    * @param cookiePath the path the cookie was set on, without the servlet context path

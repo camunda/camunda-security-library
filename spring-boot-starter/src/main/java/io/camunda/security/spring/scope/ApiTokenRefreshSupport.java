@@ -49,7 +49,7 @@ public record ApiTokenRefreshSupport(
 
   /**
    * Support for the primary (non-scoped) API chain, clearing the same unscoped cookies as the
-   * primary webapp chain's logout.
+   * primary webapp chain's logout. Uses {@link CookieAttributes#DEFAULT}.
    */
   public static ApiTokenRefreshSupport forPrimaryChain(
       final OAuth2AuthorizedClientRepository authorizedClientRepository,
@@ -74,6 +74,7 @@ public record ApiTokenRefreshSupport(
   /**
    * Support for a scoped API chain, clearing the scope's own session and CSRF cookies under the
    * scope's path — an unscoped clear would leave the browser holding a cookie it keeps presenting.
+   * Uses {@link CookieAttributes#DEFAULT}.
    */
   public static ApiTokenRefreshSupport forScope(
       final OAuth2AuthorizedClientRepository authorizedClientRepository,
