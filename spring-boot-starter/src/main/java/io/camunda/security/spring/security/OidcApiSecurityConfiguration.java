@@ -67,7 +67,10 @@ public class OidcApiSecurityConfiguration {
         jwtDecoder,
         null,
         defaultSessionRepositoryFilter,
-        resolveRefreshSupport(authorizedClientRepositoryProvider, authorizedClientManagerProvider));
+        resolveRefreshSupport(
+            authorizedClientRepositoryProvider,
+            authorizedClientManagerProvider,
+            SecurityFilterChainSupport.cookieSameSite(http)));
   }
 
   /**
@@ -80,7 +83,8 @@ public class OidcApiSecurityConfiguration {
    */
   private static ApiTokenRefreshSupport resolveRefreshSupport(
       final ObjectProvider<OAuth2AuthorizedClientRepository> authorizedClientRepositoryProvider,
-      final ObjectProvider<OAuth2AuthorizedClientManager> authorizedClientManagerProvider) {
+      final ObjectProvider<OAuth2AuthorizedClientManager> authorizedClientManagerProvider,
+      final String cookieSameSite) {
     final var authorizedClientRepository = authorizedClientRepositoryProvider.getIfAvailable();
     final var authorizedClientManager = authorizedClientManagerProvider.getIfAvailable();
     if (authorizedClientRepository == null || authorizedClientManager == null) {
@@ -90,6 +94,6 @@ public class OidcApiSecurityConfiguration {
       return null;
     }
     return ApiTokenRefreshSupport.forPrimaryChain(
-        authorizedClientRepository, authorizedClientManager);
+        authorizedClientRepository, authorizedClientManager, cookieSameSite);
   }
 }

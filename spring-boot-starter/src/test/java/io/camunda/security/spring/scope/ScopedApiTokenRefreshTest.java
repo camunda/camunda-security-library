@@ -258,6 +258,28 @@ class ScopedApiTokenRefreshTest {
               assertThat(cleared.getPath())
                   .as("the cookie must be cleared on the path the scope set it on")
                   .isEqualTo(BASE_A);
+              assertThat(cleared.getAttribute("SameSite")).isEqualTo("Lax");
+            });
+  }
+
+  @Test
+  void setsTheConfiguredSameSiteOnTheCookiesTheForcedLogoutClears() {
+    runner()
+        .withPropertyValues("server.servlet.session.cookie.same-site=Strict")
+        .run(
+            ctx -> {
+              assertThat(ctx).hasNotFailed();
+
+              // given
+              final var chain = apiChain(ctx);
+              final var sessionId =
+                  seedSession(sessionRepository(chain), expiredAuthorizedClient(false));
+
+              // when
+              final var response = get(chain, sessionId);
+
+              // then
+              assertThat(response.getCookie(COOKIE_A).getAttribute("SameSite")).isEqualTo("Strict");
             });
   }
 

@@ -37,6 +37,39 @@ class ApiTokenRefreshSupportTest {
     assertThat(response.getCookie("camunda-session").getMaxAge()).isZero();
     assertThat(response.getCookie("X-CSRF-TOKEN")).isNotNull();
     assertThat(response.getCookie("X-CSRF-TOKEN").getMaxAge()).isZero();
+    assertThat(response.getCookie("camunda-session").getAttribute("SameSite")).isEqualTo("Lax");
+    assertThat(response.getCookie("X-CSRF-TOKEN").getAttribute("SameSite")).isEqualTo("Lax");
+  }
+
+  @Test
+  void primaryChainLogoutSetsTheGivenSameSite() {
+    final var support =
+        ApiTokenRefreshSupport.forPrimaryChain(
+            authorizedClientRepository, authorizedClientManager, "Strict");
+
+    final var response = logout(support, "");
+
+    assertThat(response.getCookie("camunda-session").getAttribute("SameSite")).isEqualTo("Strict");
+    assertThat(response.getCookie("X-CSRF-TOKEN").getAttribute("SameSite")).isEqualTo("Strict");
+  }
+
+  @Test
+  void scopedLogoutSetsTheGivenSameSite() {
+    final var support =
+        ApiTokenRefreshSupport.forScope(
+            authorizedClientRepository,
+            authorizedClientManager,
+            "/physical-tenants/a",
+            "camunda-session-physical-tenants-a",
+            "X-CSRF-TOKEN-physical-tenants-a",
+            "Strict");
+
+    final var response = logout(support, "");
+
+    assertThat(response.getCookie("camunda-session-physical-tenants-a").getAttribute("SameSite"))
+        .isEqualTo("Strict");
+    assertThat(response.getCookie("X-CSRF-TOKEN-physical-tenants-a").getAttribute("SameSite"))
+        .isEqualTo("Strict");
   }
 
   @Test
