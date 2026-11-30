@@ -4,7 +4,7 @@
 
 **Deciders**: Ben Sheppard (Ben-Sheppard), Bojan Mudric (bmudric), Steve Pascoe (StevePascoe)
 
-**Status**: Proposed. On acceptance, this ADR supersedes [ADR-0008](0008-authz-enum-ownership-and-layered-usage.md).
+**Status**: Accepted (1.4.0). This ADR supersedes [ADR-0008](0008-authz-enum-ownership-and-layered-usage.md).
 
 **Purpose**: Defines which layer owns the resource-type and permission-type catalogues, and how CSL evaluates authorization without knowledge of the concrete types.
 
