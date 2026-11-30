@@ -14,6 +14,7 @@ import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.context.CamundaSecurityScopeProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
+import io.camunda.security.api.model.config.AuthenticationMethod;
 import io.camunda.security.api.model.config.ScopedSecurityDescriptor;
 import io.camunda.security.core.port.out.BasicAuthUserDetailsPort;
 import io.camunda.security.core.port.out.SecurityPathPort;
@@ -131,6 +132,38 @@ class CookieSameSiteTest {
                 assertSameSite(response, SESSION_COOKIE, "Strict");
                 assertSameSite(response, CSRF_COOKIE, "Strict");
               }
+            });
+  }
+
+  @Test
+  void shouldSetConfiguredSameSiteOnScopedOidcWebappLogoutCookies() {
+    oidcRunner()
+        .withConfiguration(AutoConfigurations.of(ScopedSecurityChainConfiguration.class))
+        .withUserConfiguration(SingleOidcScopeProvider.class)
+        .withPropertyValues("server.servlet.session.cookie.same-site=Strict")
+        .run(
+            ctx -> {
+              assertThat(ctx).hasNotFailed();
+              final var scopedWebappChain = scopedChain(ctx, "scopedWebappSecurityFilterChain-");
+              final var refreshFilter =
+                  scopedWebappChain.getFilters().stream()
+                      .filter(OAuth2RefreshTokenFilter.class::isInstance)
+                      .findFirst()
+                      .orElseThrow();
+              final var forcedLogoutHandler =
+                  (LogoutHandler) ReflectionTestUtils.getField(refreshFilter, "logoutHandler");
+              final var forcedLogout = new MockHttpServletResponse();
+
+              // when
+              final var logout =
+                  perform(new FilterChainProxy(scopedWebappChain), "POST", BASE_PT + "/logout");
+              forcedLogoutHandler.logout(new MockHttpServletRequest(), forcedLogout, null);
+
+              // then
+              assertSameSite(logout, SCOPED_SESSION_COOKIE, "Strict");
+              assertSameSite(logout, SCOPED_CSRF_COOKIE, "Strict");
+              assertSameSite(forcedLogout, SCOPED_SESSION_COOKIE, "Strict");
+              assertSameSite(forcedLogout, SCOPED_CSRF_COOKIE, "Strict");
             });
   }
 
@@ -279,6 +312,18 @@ class CookieSameSiteTest {
     CamundaSecurityScopeProvider singleBasicScope() {
       return () ->
           List.of(new ScopedSecurityDescriptor(BASE_PT, new AuthenticationConfiguration()));
+    }
+  }
+
+  @Configuration
+  static class SingleOidcScopeProvider {
+
+    @Bean
+    CamundaSecurityScopeProvider singleOidcScope() {
+      final var authentication = new AuthenticationConfiguration();
+      authentication.setMethod(AuthenticationMethod.OIDC);
+      authentication.setOidc(oidcServer.oidcConfiguration("scoped-client"));
+      return () -> List.of(new ScopedSecurityDescriptor(BASE_PT, authentication));
     }
   }
 
