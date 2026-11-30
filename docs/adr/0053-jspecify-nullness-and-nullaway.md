@@ -1,14 +1,14 @@
----
-status: Accepted
----
-
 # ADR-0053: Declare nullness with JSpecify and check it with NullAway
 
-**Deciders**: Lukas Taake
+**DRI**: Lukas Taake (mrm1st3r)
 
-## Status
+**Deciders**: Lukas Taake (mrm1st3r)
 
-Accepted
+**Status**: Accepted (1.4.0)
+
+**Purpose**: Defines how CSL declares nullness with JSpecify annotations and checks it with NullAway at build time.
+
+**Audience**: CSL maintainers, and host engineers who embed or extend CSL.
 
 ## Context
 
