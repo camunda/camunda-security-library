@@ -271,8 +271,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      if (attributeExtractorRegistry.hasExtractorsFor(
-          Objects.requireNonNull(authorization.resourceType()))) {
+      final var resourceType = authorization.resourceType();
+      if (resourceType != null && attributeExtractorRegistry.hasExtractorsFor(resourceType)) {
         return checkConditionalRoles(authentication, authorization, resource);
       }
 

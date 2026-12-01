@@ -8,7 +8,6 @@
 package io.camunda.security.spring.oidc;
 
 import io.camunda.security.api.model.config.oidc.OidcPrincipalClaims;
-import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -89,11 +88,11 @@ public final class VerifiedJwt extends Jwt {
    *     provider uses the default claim converter, as the default slot of the global configuration
    *     does
    */
+  @SuppressWarnings(
+      "NullAway") // the claims stay flat so the token stays serializable; see the class Javadoc
   public Optional<OidcPrincipalClaims> principalClaims() {
     return hasPrincipalClaims
-        ? Optional.of(
-            new OidcPrincipalClaims(
-                Objects.requireNonNull(usernameClaim), clientIdClaim, preferUsernameClaim))
+        ? Optional.of(new OidcPrincipalClaims(usernameClaim, clientIdClaim, preferUsernameClaim))
         : Optional.empty();
   }
 
