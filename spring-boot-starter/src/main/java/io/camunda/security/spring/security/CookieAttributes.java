@@ -10,6 +10,7 @@ package io.camunda.security.spring.security;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.Environment;
 
 /**
@@ -20,7 +21,7 @@ import org.springframework.core.env.Environment;
  * @param secure the {@code Secure} flag, or {@code null} to use {@link
  *     HttpServletRequest#isSecure()}
  */
-public record CookieAttributes(String sameSite, Boolean secure) {
+public record CookieAttributes(String sameSite, @Nullable Boolean secure) {
 
   /** {@code SameSite=Lax}, and {@code Secure} from the request. */
   public static final CookieAttributes DEFAULT = new CookieAttributes("Lax", null);

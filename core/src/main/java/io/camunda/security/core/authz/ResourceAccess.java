@@ -11,6 +11,7 @@ import io.camunda.security.core.auth.RequiredAuthorization;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The result of evaluating whether a principal has access to a specific resource.
@@ -53,7 +54,7 @@ public record ResourceAccess(
     boolean allowed,
     boolean wildcard,
     RequiredAuthorization<?> authorization,
-    ResourceAccessFilter filter) {
+    @Nullable ResourceAccessFilter filter) {
 
   public ResourceAccess {
     Objects.requireNonNull(authorization, "Authorization must not be null");
@@ -82,7 +83,7 @@ public record ResourceAccess(
     this(allowed, wildcard, authorization, derivedFilter(allowed, wildcard, authorization));
   }
 
-  private static ResourceAccessFilter derivedFilter(
+  private static @Nullable ResourceAccessFilter derivedFilter(
       final boolean allowed, final boolean wildcard, final RequiredAuthorization<?> authorization) {
     if (!allowed) {
       return new ResourceAccessFilter.None();
