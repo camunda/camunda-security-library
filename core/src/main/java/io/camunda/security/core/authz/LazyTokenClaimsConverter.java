@@ -50,13 +50,13 @@ public final class LazyTokenClaimsConverter implements TokenClaimsAuthentication
 
   private final OidcPrincipalLoader oidcPrincipalLoader;
   private final boolean preferUsernameClaim;
-  private final String usernameClaim;
+  private final @Nullable String usernameClaim;
   private final @Nullable String clientIdClaim;
   private final MembershipPort membershipPort;
   private final MembershipResolutionContextPropagator contextPropagator;
 
   public LazyTokenClaimsConverter(
-      final String usernameClaim,
+      final @Nullable String usernameClaim,
       final @Nullable String clientIdClaim,
       final boolean preferUsernameClaim,
       final MembershipPort membershipPort) {
@@ -69,7 +69,7 @@ public final class LazyTokenClaimsConverter implements TokenClaimsAuthentication
   }
 
   public LazyTokenClaimsConverter(
-      final String usernameClaim,
+      final @Nullable String usernameClaim,
       final @Nullable String clientIdClaim,
       final boolean preferUsernameClaim,
       final MembershipPort membershipPort,

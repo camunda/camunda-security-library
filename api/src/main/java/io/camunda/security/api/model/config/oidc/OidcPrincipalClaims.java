@@ -14,12 +14,12 @@ import org.jspecify.annotations.Nullable;
  * The claims that give the principal of a token from one provider. See <a
  * href="https://github.com/camunda/camunda-security-library/blob/main/docs/adr/0034-named-providers-inherit-principal-claims.md">ADR-0034</a>.
  *
- * @param usernameClaim the claim of the user name
+ * @param usernameClaim the claim of the user name, or {@code null} when none is configured
  * @param clientIdClaim the claim of the client ID, or {@code null} for no client ID
  * @param preferUsernameClaim whether the user name wins when a token has both claims
  */
 public record OidcPrincipalClaims(
-    String usernameClaim, @Nullable String clientIdClaim, boolean preferUsernameClaim) {
+    @Nullable String usernameClaim, @Nullable String clientIdClaim, boolean preferUsernameClaim) {
 
   /**
    * Returns the principal claims of a provider. For each claim, this uses the value of the provider
