@@ -15,13 +15,16 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 
 /**
  * Wrapping failure handler that logs {@link AuthenticationServiceException} instances and forwards
- * them as 500 error responses, while delegating all other failures to the wrapped handler.
+ * them as 500 error responses, while delegating all other failures to the wrapped handler. One
+ * exception: an unavailable identity provider ({@link IdentityProviderUnavailableException}) is
+ * answered with 503 and a {@code Retry-After} header.
  */
 public final class LoggingAuthenticationFailureHandler implements AuthenticationFailureHandler {
 
@@ -29,6 +32,9 @@ public final class LoggingAuthenticationFailureHandler implements Authentication
       LoggerFactory.getLogger(LoggingAuthenticationFailureHandler.class);
 
   private static final String IDENTITY_PROVIDER_UNAVAILABLE = "Identity provider is unavailable";
+
+  /** Seconds a client waits before it asks again. */
+  private static final String RETRY_AFTER_SECONDS = "5";
 
   private final AuthenticationFailureHandler delegate;
 
@@ -57,6 +63,7 @@ public final class LoggingAuthenticationFailureHandler implements Authentication
           "{} while authenticating a bearer token: {}",
           IDENTITY_PROVIDER_UNAVAILABLE,
           unavailable.getMessage());
+      response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
       response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, IDENTITY_PROVIDER_UNAVAILABLE);
       return;
     }
