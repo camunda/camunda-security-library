@@ -179,7 +179,8 @@ public final class DeferredOidcResolution {
     return LAST_WARN_NANOS.size();
   }
 
-  private static boolean shouldWarn(final String subject) {
+  /** Whether a warning for {@code subject} is due, and if so, records it as written. */
+  static boolean shouldWarn(final String subject) {
     final long now = System.nanoTime();
     final var lastWarn = trackedSubject(subject, now);
     final long previous = lastWarn.get();

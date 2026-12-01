@@ -225,17 +225,19 @@ public class JWSKeySelectorFactory {
     final var refreshTimeout = getCacheRefreshTimeoutMillis();
     final var refreshAhead = getRefreshAheadTimeMillis();
     requireRefreshToBeScheduled(timeToLive, refreshTimeout, refreshAhead);
-    return JWKSourceBuilder.<SecurityContext>create(jwkSetUri, retriever)
-        .cache(timeToLive, refreshTimeout)
-        .refreshAheadCache(
-            refreshAhead,
-            refreshFailureListener(jwkSetUri),
-            REFRESH_FETCH_EXECUTOR,
-            false,
-            REFRESH_SCHEDULER,
-            false)
-        .rateLimited(false)
-        .build();
+    final var cached =
+        JWKSourceBuilder.<SecurityContext>create(jwkSetUri, retriever)
+            .cache(timeToLive, refreshTimeout)
+            .refreshAheadCache(
+                refreshAhead,
+                refreshFailureListener(jwkSetUri),
+                REFRESH_FETCH_EXECUTOR,
+                false,
+                REFRESH_SCHEDULER,
+                false)
+            .rateLimited(false)
+            .build();
+    return new JwksFailureLoggingSource<>(cached, jwkSetUri);
   }
 
   /**

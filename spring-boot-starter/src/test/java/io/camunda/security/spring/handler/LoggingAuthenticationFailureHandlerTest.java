@@ -15,9 +15,11 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nimbusds.jose.jwk.source.JWKSetRetrievalException;
 import io.camunda.security.spring.oidc.DeferredJwtDecoder;
 import io.camunda.security.spring.oidc.IdentityProviderUnavailableException;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +94,37 @@ class LoggingAuthenticationFailureHandlerTest {
   }
 
   @Test
+  void shouldAnswer503WithRetryAfterWhenTheJwkSetCannotBeRetrieved() throws Exception {
+    // given the failure the decoder reports for a JWK Set fetch that timed out, with a cause whose
+    // message quotes the endpoint with credentials
+    final var cause =
+        new JWKSetRetrievalException(
+            "GET https://user:s3cret@idp.example.com/jwks failed",
+            new SocketTimeoutException("Read timed out"));
+    final var unavailable =
+        new IdentityProviderUnavailableException(
+            "The JWK Set of the identity provider cannot be retrieved", cause);
+    final var failure = new AuthenticationServiceException(unavailable.getMessage(), unavailable);
+    final var response = new MockHttpServletResponse();
+
+    // when the handler answers the failure
+    handler.onAuthenticationFailure(new MockHttpServletRequest(), response, failure);
+
+    // then it is a 503 that a client may retry, with a message that names no endpoint, and no log
+    // line of the handler holds the text of the cause
+    assertThat(response.getStatus()).isEqualTo(503);
+    assertThat(response.getHeader("Retry-After")).isEqualTo("5");
+    assertThat(response.getErrorMessage()).isEqualTo("Identity provider is unavailable");
+    assertThat(logs.list).isNotEmpty();
+    assertThat(logs.list)
+        .allSatisfy(
+            event -> {
+              assertThat(event.getFormattedMessage()).doesNotContain("s3cret");
+              assertThat(event.getThrowableProxy()).isNull();
+            });
+  }
+
+  @Test
   void shouldKeepAnswering500ForOtherTechnicalFailures() throws Exception {
     // given a technical failure that is not an unavailable identity provider
     final var failure =
@@ -101,8 +134,10 @@ class LoggingAuthenticationFailureHandlerTest {
     // when the handler answers the failure
     handler.onAuthenticationFailure(new MockHttpServletRequest(), response, failure);
 
-    // then the answer stays a server error, and the failure is logged at WARN
+    // then the answer stays a server error that a client is not told to retry, and the failure is
+    // logged at WARN
     assertThat(response.getStatus()).isEqualTo(500);
+    assertThat(response.getHeader("Retry-After")).isNull();
     assertThat(logs.list).anyMatch(event -> event.getLevel() == Level.WARN);
     verifyNoInteractions(delegate);
   }

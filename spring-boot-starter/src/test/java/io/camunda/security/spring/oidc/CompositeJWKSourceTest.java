@@ -14,6 +14,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSelector;
@@ -26,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 final class CompositeJWKSourceTest {
@@ -64,6 +69,43 @@ final class CompositeJWKSourceTest {
     final var composite = new CompositeJWKSource<>(List.of(sourceA, sourceB));
 
     assertThat(composite.get(selector, null)).containsExactly(jwk);
+  }
+
+  @Test
+  void shouldLogAFailingSourceAtDebugWithoutItsMessageOrStackTrace() throws KeySourceException {
+    // given a source that fails with a message that quotes its endpoint with credentials, as an
+    // HTTP client's does, and the composite's logging captured
+    final var logger = (Logger) LoggerFactory.getLogger(CompositeJWKSource.class);
+    final var originalLevel = logger.getLevel();
+    final var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    logger.addAppender(logs);
+    logger.setLevel(Level.DEBUG);
+    try {
+      when(sourceA.get(any(), any()))
+          .thenThrow(
+              new KeySourceException(
+                  "Server returned HTTP response code: 500 for URL: http://user:s3cret@idp/jwks"));
+      when(sourceB.get(any(), any())).thenReturn(List.of(jwk));
+      final var composite = new CompositeJWKSource<>(List.of(sourceA, sourceB));
+
+      // when a request is answered by the second source
+      composite.get(selector, null);
+
+      // then the failure is logged at debug level only, with neither the message of the failure
+      // nor a stack trace, so a down endpoint neither floods the log nor leaks its credentials
+      assertThat(logs.list).extracting(ILoggingEvent::getLevel).containsExactly(Level.DEBUG);
+      assertThat(logs.list)
+          .allSatisfy(
+              event -> {
+                assertThat(event.getFormattedMessage()).contains("KeySourceException");
+                assertThat(event.getFormattedMessage()).doesNotContain("s3cret");
+                assertThat(event.getThrowableProxy()).isNull();
+              });
+    } finally {
+      logger.detachAppender(logs);
+      logger.setLevel(originalLevel);
+    }
   }
 
   @Test
