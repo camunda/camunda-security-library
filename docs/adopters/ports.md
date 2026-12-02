@@ -112,7 +112,8 @@ resources (`*`). If the requirement names no resource IDs, the principal needs a
 resource type and permission type. Without that grant, the check is denied. For a check by resource ID, the
 rejection names `*`. A property-based check without resource property names follows the same rule. A
 requirement without a resource type or permission type throws `IllegalArgumentException`. When
-authorization is disabled, every check allows and the port does not read the store.
+authorization is disabled, every check allows and the port does not read the store. See
+[ADR-0054](../adr/0054-checks-without-resource-ids-need-a-wildcard-grant.md).
 
 To allow an operation on any resource, grant the permission on `*`. To check one resource, pass its
 ID.

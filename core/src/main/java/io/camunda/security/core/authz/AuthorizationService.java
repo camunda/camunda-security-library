@@ -64,7 +64,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>A check without resource IDs needs a grant on all resources ({@code *}) for its resource type
  * and permission. A property-based check without resource property names is evaluated by resource
- * ID in the same way. A requirement without a resource type or permission type is an error.
+ * ID in the same way. A requirement without a resource type or permission type is an error. See
+ * ADR-0054.
  *
  * <p>{@link #skipChecks()} is a hot-path convenience for callers: it returns {@code true} when both
  * authorization and multi-tenancy checks are globally disabled, so callers can avoid constructing
