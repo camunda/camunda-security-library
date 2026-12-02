@@ -18,6 +18,7 @@ import io.camunda.security.api.context.CamundaAuthenticationConverter;
 import io.camunda.security.api.context.CamundaAuthenticationHolder;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.exception.CamundaAuthenticationException;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -133,7 +134,7 @@ public class DefaultCamundaAuthenticationProviderTest {
   void shouldThrowAndClearHolderWhenNoAuthenticationIsAvailable() {
     // when / then — no Spring Authentication in the SecurityContext; converter is still invoked
     assertThatThrownBy(() -> authenticationProvider.getCamundaAuthentication())
-        .isInstanceOf(CamundaAuthenticationException.class);
+        .isInstanceOf(MissingCamundaAuthenticationException.class);
 
     verify(authenticationConverter).convert(null);
     verify(holder).clear();
@@ -158,5 +159,19 @@ public class DefaultCamundaAuthenticationProviderTest {
 
     // when / then
     assertThat(authenticationProvider.hasAuthentication()).isTrue();
+  }
+
+  @Test
+  void shouldPropagateConversionFailureInsteadOfReportingNoAuthentication() {
+    // given
+    SecurityContextHolder.getContext().setAuthentication(springAuthentication);
+    when(authenticationConverter.convert(eq(springAuthentication)))
+        .thenThrow(new CamundaAuthenticationException("unsupported authentication"));
+
+    // when / then
+    assertThatThrownBy(() -> authenticationProvider.hasAuthentication())
+        .isExactlyInstanceOf(CamundaAuthenticationException.class);
+    assertThatThrownBy(() -> authenticationProvider.getCamundaAuthentication())
+        .isExactlyInstanceOf(CamundaAuthenticationException.class);
   }
 }
