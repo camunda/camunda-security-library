@@ -12,6 +12,7 @@ import io.camunda.security.api.context.CamundaAuthenticationHolder;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.exception.CamundaAuthenticationException;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,13 +74,16 @@ public class DefaultCamundaAuthenticationProvider implements CamundaAuthenticati
    * </ul>
    *
    * @return the resolved {@link CamundaAuthentication}
-   * @throws CamundaAuthenticationException if neither the holder nor the converter can produce one
+   * @throws MissingCamundaAuthenticationException if neither the holder nor the converter can
+   *     produce one
+   * @throws CamundaAuthenticationException if the converter cannot convert the Spring
+   *     authentication
    */
   @Override
   public CamundaAuthentication getCamundaAuthentication() {
     final var result = resolve();
     if (result == null) {
-      throw new CamundaAuthenticationException(
+      throw new MissingCamundaAuthenticationException(
           "No camunda authentication available for the current request");
     }
     return result;

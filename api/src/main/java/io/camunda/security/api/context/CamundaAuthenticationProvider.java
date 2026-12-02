@@ -9,6 +9,7 @@ package io.camunda.security.api.context;
 
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.exception.CamundaAuthenticationException;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 
 /**
  * Provides the current {@link CamundaAuthentication} representing the authentication context for a
@@ -30,8 +31,9 @@ public interface CamundaAuthenticationProvider {
    * application paths) must check {@link #hasAuthentication()} first.
    *
    * @return the current {@link CamundaAuthentication}, never {@code null}
-   * @throws CamundaAuthenticationException if no authentication is available for the current
+   * @throws MissingCamundaAuthenticationException if no authentication is available for the current
    *     request
+   * @throws CamundaAuthenticationException if an existing authentication cannot be converted
    */
   CamundaAuthentication getCamundaAuthentication();
 
@@ -39,8 +41,10 @@ public interface CamundaAuthenticationProvider {
    * Returns whether {@link #getCamundaAuthentication()} can currently provide an authentication.
    *
    * <p>The default implementation calls {@link #getCamundaAuthentication()} and reports {@code
-   * false} if it throws a {@link CamundaAuthenticationException}. Implementations should override
-   * it to avoid the exception.
+   * false} only if it throws a {@link MissingCamundaAuthenticationException}. Any other {@link
+   * CamundaAuthenticationException}, such as a conversion failure, propagates so that callers do
+   * not treat a broken authentication as an absent one. Implementations should override it to avoid
+   * the exception.
    *
    * @return {@code true} if an authentication is available for the current request
    */
@@ -48,7 +52,7 @@ public interface CamundaAuthenticationProvider {
     try {
       getCamundaAuthentication();
       return true;
-    } catch (final CamundaAuthenticationException e) {
+    } catch (final MissingCamundaAuthenticationException e) {
       return false;
     }
   }

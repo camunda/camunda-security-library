@@ -8,6 +8,7 @@
 package io.camunda.security.spring.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
@@ -16,6 +17,7 @@ import io.camunda.security.api.model.authz.AuthorizationRejection;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
 import io.camunda.security.api.model.exception.CamundaAuthenticationException;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.port.in.AuthorizationCheckPort;
 import io.camunda.security.spring.spi.WebAppAccessDeniedHandlerPort;
@@ -85,6 +87,35 @@ class WebAppAuthorizationCheckFilterTest {
     assertThat(webAppProvider.callCount).isZero();
     assertThat(checkPort.callCount).isZero();
     assertThat(deniedHandler.callCount).isZero();
+  }
+
+  @Test
+  void authenticationConversionFailureIsNotTreatedAsMissingAuthentication() {
+    final var webAppProvider = new RecordingWebAppProvider("operate");
+    final var checkPort = new RecordingCheckPort(false);
+    final var deniedHandler = new RecordingDeniedHandler();
+    final CamundaAuthenticationProvider failingProvider =
+        () -> {
+          throw new CamundaAuthenticationException("unsupported authentication");
+        };
+    final var filter =
+        new WebAppAuthorizationCheckFilter(
+            true,
+            webAppProvider,
+            checkPort,
+            deniedHandler,
+            failingProvider,
+            DEFAULT_STATIC_RESOURCE_SUFFIXES);
+
+    final var chain = new MockFilterChain();
+
+    assertThatThrownBy(
+            () ->
+                filter.doFilter(
+                    request("/operate/processes"), new MockHttpServletResponse(), chain))
+        .isExactlyInstanceOf(CamundaAuthenticationException.class);
+    assertThat(chain.getRequest()).isNull();
+    assertThat(checkPort.callCount).isZero();
   }
 
   @Test
@@ -280,7 +311,7 @@ class WebAppAuthorizationCheckFilterTest {
       final @Nullable CamundaAuthentication authentication) {
     return () -> {
       if (authentication == null) {
-        throw new CamundaAuthenticationException("no authentication");
+        throw new MissingCamundaAuthenticationException("no authentication");
       }
       return authentication;
     };

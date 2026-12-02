@@ -14,7 +14,7 @@ import io.camunda.security.api.context.CamundaAuthenticationHolder;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.context.MembershipResolutionContextPropagator;
 import io.camunda.security.api.model.CamundaAuthentication;
-import io.camunda.security.api.model.exception.CamundaAuthenticationException;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import io.camunda.security.core.authz.LazyTokenClaimsConverter;
 import io.camunda.security.core.port.out.MembershipPort;
 import io.camunda.security.spring.CamundaSecurityConfiguration;
@@ -277,7 +277,7 @@ class CamundaAuthenticationBeansConfigurationTest {
     static final class StubProvider implements CamundaAuthenticationProvider {
       @Override
       public CamundaAuthentication getCamundaAuthentication() {
-        throw new CamundaAuthenticationException("no authentication");
+        throw new MissingCamundaAuthenticationException("no authentication");
       }
 
       @Override
