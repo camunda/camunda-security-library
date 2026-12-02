@@ -13,6 +13,7 @@ import static io.camunda.security.validation.ErrorMessages.ERROR_MESSAGE_TOO_MAN
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public final class TenantValidator {
 
@@ -22,37 +23,40 @@ public final class TenantValidator {
     this.identifierValidator = identifierValidator;
   }
 
-  public List<String> validateCreate(final String tenantId, final String name) {
+  public List<String> validateCreate(final @Nullable String tenantId, final @Nullable String name) {
     final List<String> violations = new ArrayList<>();
     validateTenantId(tenantId, violations);
     validateTenantName(name, violations);
     return violations;
   }
 
-  public List<String> validateUpdate(final String name) {
+  public List<String> validateUpdate(final @Nullable String name) {
     final List<String> violations = new ArrayList<>();
     validateTenantName(name, violations);
     return violations;
   }
 
   public List<String> validateTenantMembers(
-      final List<String> memberIds, final EntityType memberType) {
+      final @Nullable List<String> memberIds, final @Nullable EntityType memberType) {
     return identifierValidator.validateMembers(memberIds, memberType);
   }
 
   public List<String> validateTenantMember(
-      final String tenantId, final String memberId, final EntityType memberType) {
+      final @Nullable String tenantId,
+      final @Nullable String memberId,
+      final @Nullable EntityType memberType) {
     final List<String> violations = new ArrayList<>();
     validateTenantId(tenantId, violations);
     identifierValidator.validateMemberId(memberId, memberType, violations);
     return violations;
   }
 
-  private void validateTenantId(final String id, final List<String> violations) {
+  private void validateTenantId(final @Nullable String id, final List<String> violations) {
     identifierValidator.validateTenantId(id, violations);
   }
 
-  private static void validateTenantName(final String name, final List<String> violations) {
+  private static void validateTenantName(
+      final @Nullable String name, final List<String> violations) {
     if (name == null || name.isBlank()) {
       violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted("name"));
     } else if (name.length() > ValidationConstants.MAX_FIELD_LENGTH) {

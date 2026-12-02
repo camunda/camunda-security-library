@@ -11,6 +11,7 @@ import static io.camunda.security.validation.ErrorMessages.ERROR_MESSAGE_EMPTY_A
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public final class MappingRuleValidator {
 
@@ -21,10 +22,10 @@ public final class MappingRuleValidator {
   }
 
   public List<String> validateCreateRequest(
-      final String mappingRuleId,
-      final String claimName,
-      final String claimValue,
-      final String name) {
+      final @Nullable String mappingRuleId,
+      final @Nullable String claimName,
+      final @Nullable String claimValue,
+      final @Nullable String name) {
     final List<String> violations = new ArrayList<>();
     violations.addAll(validateClaims(claimName, claimValue));
     violations.addAll(validateName(name));
@@ -33,20 +34,22 @@ public final class MappingRuleValidator {
   }
 
   public List<String> validateUpdateRequest(
-      final String claimName, final String claimValue, final String name) {
+      final @Nullable String claimName,
+      final @Nullable String claimValue,
+      final @Nullable String name) {
     final List<String> violations = new ArrayList<>();
     violations.addAll(validateClaims(claimName, claimValue));
     violations.addAll(validateName(name));
     return violations;
   }
 
-  private List<String> validateId(final String mappingRuleId) {
+  private List<String> validateId(final @Nullable String mappingRuleId) {
     final List<String> violations = new ArrayList<>();
     identifierValidator.validateId(mappingRuleId, "mappingRuleId", violations);
     return violations;
   }
 
-  private static List<String> validateName(final String name) {
+  private static List<String> validateName(final @Nullable String name) {
     if (name == null || name.isBlank()) {
       return List.of(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted("name"));
     } else if (name.length() > ValidationConstants.MAX_FIELD_LENGTH) {
@@ -57,7 +60,8 @@ public final class MappingRuleValidator {
     return new ArrayList<>();
   }
 
-  private static List<String> validateClaims(final String claimName, final String claimValue) {
+  private static List<String> validateClaims(
+      final @Nullable String claimName, final @Nullable String claimValue) {
     final List<String> violations = new ArrayList<>();
     if (claimName == null || claimName.isBlank()) {
       violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted("claimName"));
