@@ -23,12 +23,12 @@ public class AuthorizationScope {
   public AuthorizationScope() {}
 
   public AuthorizationScope(
-      final AuthorizationResourceMatcher matcher, final @Nullable String resourceId) {
+      final @Nullable AuthorizationResourceMatcher matcher, final @Nullable String resourceId) {
     this(matcher, resourceId, "");
   }
 
   public AuthorizationScope(
-      final AuthorizationResourceMatcher matcher,
+      final @Nullable AuthorizationResourceMatcher matcher,
       final @Nullable String resourceId,
       final @Nullable String resourcePropertyName) {
     this.matcher = matcher;
