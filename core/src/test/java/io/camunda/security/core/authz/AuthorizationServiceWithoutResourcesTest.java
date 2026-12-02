@@ -24,6 +24,8 @@ import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.port.out.AuthorizationCheckLatencyRecorder;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -272,6 +274,38 @@ class AuthorizationServiceWithoutResourcesTest {
   }
 
   @Test
+  void propertyCheckUsesTheIdFoundByTheResourceIdSupplier() {
+    // given
+    grants.grant(EDITOR, USER_TASK, READ_USER_TASK, AuthorizationScope.id("t1"));
+
+    // when
+    final var result = service.check(alice, readTaskBySupplier(task -> "t1"), "task");
+
+    // then
+    assertThat(result.isRight()).isTrue();
+  }
+
+  @Test
+  void propertyCheckDeniesTheIdFoundByTheResourceIdSupplierWithoutAGrant() {
+    // when
+    final var result = service.check(alice, readTaskBySupplier(task -> "t1"), "task");
+
+    // then
+    assertThat(result.leftValue())
+        .isEqualTo(new AuthorizationRejection.Permission(USER_TASK, READ_USER_TASK, "t1"));
+  }
+
+  @Test
+  void propertyCheckNeedsAWildcardGrantWhenTheResourceIdSupplierFindsNoId() {
+    // when
+    final var result = service.check(alice, readTaskBySupplier(task -> null), "task");
+
+    // then
+    assertThat(result.leftValue())
+        .isEqualTo(new AuthorizationRejection.Permission(USER_TASK, READ_USER_TASK, "*"));
+  }
+
+  @Test
   void propertyCheckWithPropertyNamesIsUnchanged() {
     // given
     final var byAssignee =
@@ -318,6 +352,12 @@ class AuthorizationServiceWithoutResourcesTest {
     assertThat(disabled.check(alice, idless).isRight()).isTrue();
     assertThat(disabled.check(Map.<String, Object>of("sub", "alice"), idless).isRight()).isTrue();
     assertThat(disabled.check(alice, idless, "resource").isRight()).isTrue();
+  }
+
+  private static RequiredAuthorization<String> readTaskBySupplier(
+      final Function<String, @Nullable String> resourceIdSupplier) {
+    return RequiredAuthorization.<String>of(
+        b -> b.userTask().readUserTask().resourceIdSupplier(resourceIdSupplier));
   }
 
   private static RequiredAuthorization<String> emptyIdsRequirement() {

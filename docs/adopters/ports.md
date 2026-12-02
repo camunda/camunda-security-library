@@ -110,7 +110,7 @@ data plane and the webapp authorization filter use this port.
 A requirement can name resource IDs. Then the principal needs a grant on each ID, or a grant on all
 resources (`*`). If the requirement names no resource IDs, the principal needs a grant on `*` for the
 resource type and permission type. Without that grant, the check is denied. For a check by resource ID, the
-rejection names `*`. A property-based check without resource property names follows the same rule. A
+rejection names `*`. A property-based check without resource property names follows the same rule. It also uses the ID that the `resourceIdSupplier` finds for the resource. A
 requirement without a resource type or permission type throws `IllegalArgumentException`. When
 authorization is disabled, every check allows and the port does not read the store. See
 [ADR-0054](../adr/0054-checks-without-resource-ids-need-a-wildcard-grant.md).

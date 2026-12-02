@@ -200,14 +200,22 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      return checkResourceIds(authentication, authorization);
+      return checkByResourceId(
+          authentication,
+          authorization,
+          authorization.hasAnyResourceIds()
+              ? Objects.requireNonNull(authorization.resourceIds())
+              : List.of());
     } finally {
       recordLatencySafely(startNanos);
     }
   }
 
-  private <T> Either<AuthorizationRejection, Void> checkResourceIds(
-      final CamundaAuthentication authentication, final RequiredAuthorization<T> authorization) {
+  /** Checks each ID; an empty list means any resource, so the principal needs a grant on `*`. */
+  private <T> Either<AuthorizationRejection, Void> checkByResourceId(
+      final CamundaAuthentication authentication,
+      final RequiredAuthorization<T> authorization,
+      final List<String> requestedResourceIds) {
     final var resourceType = authorization.resourceType();
     final var permissionType = authorization.permissionType();
     if (resourceType == null || permissionType == null) {
@@ -215,9 +223,9 @@ public final class AuthorizationService implements AuthorizationCheckPort {
           "An authorization check needs a resource type and a permission type");
     }
     final List<String> resourceIds =
-        authorization.hasAnyResourceIds()
-            ? Objects.requireNonNull(authorization.resourceIds())
-            : List.of(AuthorizationScope.WILDCARD_CHAR);
+        requestedResourceIds.isEmpty()
+            ? List.of(AuthorizationScope.WILDCARD_CHAR)
+            : requestedResourceIds;
     final boolean isTenantResource = AuthorizationResourceType.TENANT.equals(resourceType);
 
     for (final String resourceId : resourceIds) {
@@ -262,8 +270,9 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    * authorization}, the conditional role check described in the class documentation runs instead.
    *
    * <p>If {@code authorization} has no resource property names, this method checks the resource IDs
-   * as {@link #check(CamundaAuthentication, RequiredAuthorization)} does. With no resource IDs, the
-   * principal needs a grant on all resources ({@code *}).
+   * as {@link #check(CamundaAuthentication, RequiredAuthorization)} does. It uses the IDs of {@code
+   * authorization}, or the ID that its {@code resourceIdSupplier} finds for {@code resource}. With
+   * no ID, the principal needs a grant on all resources ({@code *}).
    *
    * @param resource the resource instance to evaluate the property against; on the conditional role
    *     check, also the source of the resource attributes and of the resource ID
@@ -294,7 +303,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       }
 
       if (!authorization.hasAnyResourcePropertyNames()) {
-        return checkResourceIds(authentication, authorization);
+        return checkByResourceId(
+            authentication, authorization, resourceIdsOf(authorization, resource));
       }
 
       final List<AuthorizationScope> grantedPropertyScopes =

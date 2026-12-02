@@ -65,7 +65,8 @@ requirement three ways:
 - dynamically, via `resourceIdSupplier()` (a `Function<T, String>` that would derive the ID from
   the runtime document) — settable via the builder and readable through its own accessor (which is
   all the existing `RequiredAuthorizationTest` assertions exercise, along with the `with*` copy
-  methods that carry it forward), but not read by either `AuthorizationService` check path below.
+  methods that carry it forward). Only the property-based `check(authentication,
+  requiredAuthorization, resource)` reads it, and only when it has no resource IDs.
 - by property, via `resourcePropertyNames()` (e.g. `"assignee"`) — evaluated by
   `AuthorizationService`, but through its separate property-based
   `check(authentication, requiredAuthorization, resource)` overload, not the resource-ID path
@@ -90,9 +91,10 @@ job, the default `AuthorizationCheckPort` implementation:
   `resourceType` + `permissionType`. Every ID must be covered; the first uncovered one denies the
   whole check.
 - The property-based path (`AuthorizationCheckPort#check(authentication, requiredAuthorization,
-  resource)`) differs only for a resource type without a `ResourceAttributeExtractor`. If the
-  `RequiredAuthorization` has no `resourcePropertyNames()`, this path checks the resource IDs as
-  above, with `*` when there are none. It never allows without a grant. When it does have declared
+  resource)`): for a resource type without a `ResourceAttributeExtractor`, it differs as follows. If
+  the `RequiredAuthorization` has no `resourcePropertyNames()`, this path checks the resource IDs as
+  above. It uses `resourceIds()`, or the ID that `resourceIdSupplier()` finds for the resource. It
+  uses `*` when there is no ID. It never allows without a grant. When it does have declared
   property names, the check passes only when the principal holds a
   stored `PROPERTY`-matcher `AuthorizationScope` for one of them, *and* a registered
   [`PropertyAuthorizationEvaluator`](../../api/src/main/java/io/camunda/security/api/context/PropertyAuthorizationEvaluator.java)
@@ -127,10 +129,11 @@ live check path works over `AuthorizationScope` records returned by
    ```
 
 3. `BATCH -> CREATE_BATCH_OPERATION_CANCEL_PROCESS_INSTANCE`, with a resource ID supplied via
-   `resourceIdSupplier`. It illustrates the builder's per-document scoping API. For a resource type
-   without a `ResourceAttributeExtractor`, neither check path reads `resourceIdSupplier()`. This
+   `resourceIdSupplier`. It illustrates the builder's per-document scoping API. The property-based
+   `check(authentication, requiredAuthorization, resource)` reads the supplier. The scope-based
+   `check(authentication, requiredAuthorization)` has no resource, so it does not. There, this
    requirement has no `resourceIds()`, so the principal needs a grant on `*` for it. To check
-   specific IDs, populate `resourceIds()`. `ExampleBatchOperationRequest` here is an illustrative
+   specific IDs on that overload, populate `resourceIds()`. `ExampleBatchOperationRequest` here is an illustrative
    caller-defined document type (the generic `T`), not a class that exists in this repository:
 
    ```java
