@@ -76,7 +76,10 @@ class AuthorizationServiceWithoutResourcesTest {
     final var result = service.check(alice, idless);
 
     // then
-    assertThat(result.isLeft()).isTrue();
+    assertThat(result.leftValue())
+        .isEqualTo(
+            new AuthorizationRejection.Permission(
+                PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, "*"));
   }
 
   @Test
@@ -88,7 +91,10 @@ class AuthorizationServiceWithoutResourcesTest {
     final var result = service.check(alice, idless);
 
     // then
-    assertThat(result.isLeft()).isTrue();
+    assertThat(result.leftValue())
+        .isEqualTo(
+            new AuthorizationRejection.Permission(
+                PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, "*"));
   }
 
   @Test
@@ -100,27 +106,37 @@ class AuthorizationServiceWithoutResourcesTest {
     final var result = service.check(alice, idless);
 
     // then
-    assertThat(result.isLeft()).isTrue();
-  }
-
-  @Test
-  void treatsAnEmptyResourceIdListLikeNoResourceIds() {
-    // given
-    final var emptyIds =
-        RequiredAuthorization.<String>of(
-            b -> b.processDefinition().createProcessInstance().resourceIds(List.of()));
-
-    // when
-    final var withoutGrant = service.check(alice, emptyIds);
-    grants.grant(EDITOR, PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, AuthorizationScope.WILDCARD);
-    final var withGrant = service.check(alice, emptyIds);
-
-    // then
-    assertThat(withoutGrant.leftValue())
+    assertThat(result.leftValue())
         .isEqualTo(
             new AuthorizationRejection.Permission(
                 PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, "*"));
-    assertThat(withGrant.isRight()).isTrue();
+  }
+
+  @Test
+  void deniesAnEmptyResourceIdListWithoutGrantsLikeNoResourceIds() {
+    // given
+    final var emptyIds = emptyIdsRequirement();
+
+    // when
+    final var result = service.check(alice, emptyIds);
+
+    // then
+    assertThat(result.leftValue())
+        .isEqualTo(
+            new AuthorizationRejection.Permission(
+                PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, "*"));
+  }
+
+  @Test
+  void allowsAnEmptyResourceIdListWithAWildcardGrantLikeNoResourceIds() {
+    // given
+    grants.grant(EDITOR, PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, AuthorizationScope.WILDCARD);
+
+    // when
+    final var result = service.check(alice, emptyIdsRequirement());
+
+    // then
+    assertThat(result.isRight()).isTrue();
   }
 
   @Test
@@ -148,7 +164,10 @@ class AuthorizationServiceWithoutResourcesTest {
     final var result = service.check(alice, supplierOnly);
 
     // then
-    assertThat(result.isLeft()).isTrue();
+    assertThat(result.leftValue())
+        .isEqualTo(
+            new AuthorizationRejection.Permission(
+                PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, "*"));
   }
 
   @Test
@@ -199,36 +218,57 @@ class AuthorizationServiceWithoutResourcesTest {
   }
 
   @Test
-  void propertyCheckWithoutPropertyNamesOrIdsNeedsAWildcardGrant() {
+  void propertyCheckWithoutPropertyNamesOrIdsDeniesWithoutAWildcardGrant() {
     // given
     final var readTask = RequiredAuthorization.<String>of(b -> b.userTask().readUserTask());
 
     // when
-    final var withoutGrant = service.check(alice, readTask, "task");
-    grants.grant(EDITOR, USER_TASK, READ_USER_TASK, AuthorizationScope.WILDCARD);
-    final var withGrant = service.check(alice, readTask, "task");
+    final var result = service.check(alice, readTask, "task");
 
     // then
-    assertThat(withoutGrant.leftValue())
+    assertThat(result.leftValue())
         .isEqualTo(new AuthorizationRejection.Permission(USER_TASK, READ_USER_TASK, "*"));
-    assertThat(withGrant.isRight()).isTrue();
   }
 
   @Test
-  void propertyCheckWithoutPropertyNamesChecksTheResourceIds() {
+  void propertyCheckWithoutPropertyNamesOrIdsAllowsWithAWildcardGrant() {
+    // given
+    grants.grant(EDITOR, USER_TASK, READ_USER_TASK, AuthorizationScope.WILDCARD);
+    final var readTask = RequiredAuthorization.<String>of(b -> b.userTask().readUserTask());
+
+    // when
+    final var result = service.check(alice, readTask, "task");
+
+    // then
+    assertThat(result.isRight()).isTrue();
+  }
+
+  @Test
+  void propertyCheckWithoutPropertyNamesDeniesTheResourceIdWithoutAGrant() {
     // given
     final var readT1 =
         RequiredAuthorization.<String>of(b -> b.userTask().readUserTask().resourceId("t1"));
 
     // when
-    final var withoutGrant = service.check(alice, readT1, "task");
-    grants.grant(EDITOR, USER_TASK, READ_USER_TASK, AuthorizationScope.id("t1"));
-    final var withGrant = service.check(alice, readT1, "task");
+    final var result = service.check(alice, readT1, "task");
 
     // then
-    assertThat(withoutGrant.leftValue())
+    assertThat(result.leftValue())
         .isEqualTo(new AuthorizationRejection.Permission(USER_TASK, READ_USER_TASK, "t1"));
-    assertThat(withGrant.isRight()).isTrue();
+  }
+
+  @Test
+  void propertyCheckWithoutPropertyNamesAllowsTheResourceIdWithAGrant() {
+    // given
+    grants.grant(EDITOR, USER_TASK, READ_USER_TASK, AuthorizationScope.id("t1"));
+    final var readT1 =
+        RequiredAuthorization.<String>of(b -> b.userTask().readUserTask().resourceId("t1"));
+
+    // when
+    final var result = service.check(alice, readT1, "task");
+
+    // then
+    assertThat(result.isRight()).isTrue();
   }
 
   @Test
@@ -259,6 +299,17 @@ class AuthorizationServiceWithoutResourcesTest {
   }
 
   @Test
+  void failsFastWhenAPermissionTypeIsMissing() {
+    // given
+    final var noPermission = RequiredAuthorization.<String>of(b -> b.processDefinition());
+
+    // when / then
+    assertThatThrownBy(() -> service.check(alice, noPermission))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(MISSING_TYPE_MESSAGE);
+  }
+
+  @Test
   void allowsEveryCheckWithoutResourcesWhenAuthorizationIsDisabled() {
     // given
     final var disabled = service(false);
@@ -267,6 +318,11 @@ class AuthorizationServiceWithoutResourcesTest {
     assertThat(disabled.check(alice, idless).isRight()).isTrue();
     assertThat(disabled.check(Map.<String, Object>of("sub", "alice"), idless).isRight()).isTrue();
     assertThat(disabled.check(alice, idless, "resource").isRight()).isTrue();
+  }
+
+  private static RequiredAuthorization<String> emptyIdsRequirement() {
+    return RequiredAuthorization.<String>of(
+        b -> b.processDefinition().createProcessInstance().resourceIds(List.of()));
   }
 
   private AuthorizationService service(final boolean authorizationEnabled) {
