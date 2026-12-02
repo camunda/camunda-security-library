@@ -61,8 +61,8 @@ public interface AuthorizationCheckPort {
    * @param authorization the authorization requirement declaring resource property names
    * @param resource the resource instance to evaluate declared properties against
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
-   *     disabled; {@link Either#left(Object) left(rejection)} otherwise. A denied check on a
-   *     requirement without resource IDs names {@code *} as the resource ID.
+   *     disabled; {@link Either#left(Object) left(rejection)} otherwise. A check by resource ID
+   *     that has no resource IDs names {@code *} in its rejection.
    */
   <T> Either<AuthorizationRejection, Void> check(
       CamundaAuthentication authentication, RequiredAuthorization<T> authorization, T resource);

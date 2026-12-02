@@ -109,8 +109,8 @@ data plane and the webapp authorization filter use this port.
 
 A requirement can name resource IDs. Then the principal needs a grant on each ID, or a grant on all
 resources (`*`). If the requirement names no resource IDs, the principal needs a grant on `*` for the
-resource type and permission type. Without that grant, the check is denied. The rejection names `*`
-as the resource ID. A property-based check without resource property names follows the same rule. A
+resource type and permission type. Without that grant, the check is denied. For a check by resource ID, the
+rejection names `*`. A property-based check without resource property names follows the same rule. A
 requirement without a resource type or permission type throws `IllegalArgumentException`. When
 authorization is disabled, every check allows and the port does not read the store.
 

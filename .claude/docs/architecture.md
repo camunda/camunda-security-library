@@ -79,7 +79,7 @@ job, the default `AuthorizationCheckPort` implementation:
 - If authorization is disabled globally, every check passes.
 - If the `RequiredAuthorization` has no `resourceIds()` at all (`hasAnyResourceIds()` is `false`),
   the principal needs a grant on all resources (`*`) for the resource type and permission type.
-  Without it, the check is denied with `AuthorizationRejection.Permission(type, permission, "*")`,
+  Without it, the check returns `AuthorizationRejection.Permission(type, permission, "*")`,
   or `AuthorizationRejection.Tenant("*")` for the `TENANT` resource type. Camunda 8.9 also required
   this grant.
 - If it has IDs, for every ID in `resourceIds()`, [`AuthorizationChecker`](../../core/src/main/java/io/camunda/security/core/authz/AuthorizationChecker.java)
