@@ -220,7 +220,9 @@ public final class AuthorizationService implements AuthorizationCheckPort {
     final var permissionType = authorization.permissionType();
     if (resourceType == null || permissionType == null) {
       throw new IllegalArgumentException(
-          "An authorization check needs a resource type and a permission type");
+          ("An authorization check needs a resource type and a permission type"
+                  + " (resourceType=%s, permissionType=%s)")
+              .formatted(resourceType, permissionType));
     }
     final List<String> resourceIds =
         requestedResourceIds.isEmpty()

@@ -9,6 +9,7 @@ package io.camunda.security.core.authz;
 
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.DECISION_DEFINITION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROCESS_DEFINITION;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.TENANT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.USER_TASK;
 import static io.camunda.security.api.model.authz.PermissionType.CREATE_PROCESS_INSTANCE;
 import static io.camunda.security.api.model.authz.PermissionType.READ_PROCESS_DEFINITION;
@@ -24,6 +25,7 @@ import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.port.out.AuthorizationCheckLatencyRecorder;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -36,14 +38,15 @@ class AuthorizationServiceWithoutResourcesTest {
 
   private static final String EDITOR = "editor";
   private static final String MISSING_TYPE_MESSAGE =
-      "An authorization check needs a resource type and a permission type";
+      "An authorization check needs a resource type and a permission type"
+          + " (resourceType=%s, permissionType=%s)";
 
   private final InMemoryGrants grants = new InMemoryGrants();
   private final CamundaAuthentication alice =
       CamundaAuthentication.of(b -> b.user("alice").roleIds(List.of(EDITOR)));
   private final RequiredAuthorization<String> idless =
       RequiredAuthorization.<String>of(b -> b.processDefinition().createProcessInstance());
-  private final AuthorizationService service = service(true);
+  private final AuthorizationService service = service();
 
   @Test
   void deniesWithoutResourceIdsWhenThePrincipalHasNoGrants() {
@@ -155,6 +158,20 @@ class AuthorizationServiceWithoutResourcesTest {
   }
 
   @Test
+  void allowsTenantCheckWithoutResourceIdsWithAWildcardGrant() {
+    // given
+    grants.grant(EDITOR, TENANT, PermissionType.UPDATE, AuthorizationScope.WILDCARD);
+    final var tenantCheck =
+        RequiredAuthorization.<String>of(b -> b.tenant().permissionType(PermissionType.UPDATE));
+
+    // when
+    final var result = service.check(alice, tenantCheck);
+
+    // then
+    assertThat(result.isRight()).isTrue();
+  }
+
+  @Test
   void requiresAWildcardGrantWhenOnlyAResourceIdSupplierIsSet() {
     // given
     grants.grant(EDITOR, PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, AuthorizationScope.id("p1"));
@@ -195,8 +212,9 @@ class AuthorizationServiceWithoutResourcesTest {
                 PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, "p2"));
   }
 
+  // The resolver here returns alice for any claims. AuthorizationServiceTest pins claim resolution.
   @Test
-  void claimsCheckDeniesWithoutResourceIdsWhenThePrincipalHasNoGrants() {
+  void denyThroughTheClaimsOverloadWithoutResourceIdsWhenThePrincipalHasNoGrants() {
     // when
     final var result = service.check(Map.<String, Object>of("sub", "alice"), idless);
 
@@ -208,7 +226,7 @@ class AuthorizationServiceWithoutResourcesTest {
   }
 
   @Test
-  void claimsCheckAllowsWithoutResourceIdsWithAWildcardGrant() {
+  void allowThroughTheClaimsOverloadWithoutResourceIdsWithAWildcardGrant() {
     // given
     grants.grant(EDITOR, PROCESS_DEFINITION, CREATE_PROCESS_INSTANCE, AuthorizationScope.WILDCARD);
 
@@ -308,6 +326,7 @@ class AuthorizationServiceWithoutResourcesTest {
   @Test
   void propertyCheckWithPropertyNamesIsUnchanged() {
     // given
+    grants.grant(EDITOR, USER_TASK, READ_USER_TASK, AuthorizationScope.WILDCARD);
     final var byAssignee =
         RequiredAuthorization.<String>of(b -> b.userTask().readUserTask().authorizedByAssignee());
 
@@ -315,7 +334,9 @@ class AuthorizationServiceWithoutResourcesTest {
     final var result = service.check(alice, byAssignee, "task");
 
     // then
-    assertThat(result.leftValue()).isInstanceOf(AuthorizationRejection.Property.class);
+    assertThat(result.leftValue())
+        .isEqualTo(
+            new AuthorizationRejection.Property(USER_TASK, READ_USER_TASK, Set.of("assignee")));
   }
 
   @Test
@@ -326,10 +347,23 @@ class AuthorizationServiceWithoutResourcesTest {
     // when / then
     assertThatThrownBy(() -> service.check(alice, noType))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage(MISSING_TYPE_MESSAGE);
+        .hasMessage(MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ));
     assertThatThrownBy(() -> service.check(alice, noType, "task"))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage(MISSING_TYPE_MESSAGE);
+        .hasMessage(MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ));
+  }
+
+  @Test
+  void failsFastWhenAResourceTypeIsMissingAndResourceIdsArePresent() {
+    // given
+    final var noType =
+        RequiredAuthorization.<String>of(
+            b -> b.permissionType(PermissionType.READ).resourceId("p1"));
+
+    // when / then
+    assertThatThrownBy(() -> service.check(alice, noType))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ));
   }
 
   @Test
@@ -340,18 +374,18 @@ class AuthorizationServiceWithoutResourcesTest {
     // when / then
     assertThatThrownBy(() -> service.check(alice, noPermission))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage(MISSING_TYPE_MESSAGE);
+        .hasMessage(MISSING_TYPE_MESSAGE.formatted(PROCESS_DEFINITION, null));
   }
 
   @Test
-  void allowsEveryCheckWithoutResourcesWhenAuthorizationIsDisabled() {
+  void propertyCheckFailsFastWhenAPermissionTypeIsMissing() {
     // given
-    final var disabled = service(false);
+    final var noPermission = RequiredAuthorization.<String>of(b -> b.userTask());
 
     // when / then
-    assertThat(disabled.check(alice, idless).isRight()).isTrue();
-    assertThat(disabled.check(Map.<String, Object>of("sub", "alice"), idless).isRight()).isTrue();
-    assertThat(disabled.check(alice, idless, "resource").isRight()).isTrue();
+    assertThatThrownBy(() -> service.check(alice, noPermission, "task"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(MISSING_TYPE_MESSAGE.formatted(USER_TASK, null));
   }
 
   private static RequiredAuthorization<String> readTaskBySupplier(
@@ -365,12 +399,12 @@ class AuthorizationServiceWithoutResourcesTest {
         b -> b.processDefinition().createProcessInstance().resourceIds(List.of()));
   }
 
-  private AuthorizationService service(final boolean authorizationEnabled) {
+  private AuthorizationService service() {
     return new AuthorizationService(
         new AuthorizationChecker(grants),
         new PropertyAuthorizationEvaluatorRegistry(List.of()),
         new ResourceAttributeExtractorRegistry(List.of()),
-        authorizationEnabled,
+        true,
         false,
         claims -> alice,
         AuthorizationCheckLatencyRecorder.noop());
