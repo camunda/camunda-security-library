@@ -107,6 +107,19 @@ and scopes it to resource IDs (and optionally resource property names). The port
 `Either.right(null)` when authorized and `Either.left(rejection)` when denied. Both the Zeebe engine
 data plane and the webapp authorization filter use this port.
 
+A requirement can name resource IDs. Then the principal needs a grant on each ID, or a grant on all
+resources (`*`). If the requirement names no resource IDs, the principal needs a grant on `*` for the
+resource type and permission type. Without that grant, the check is denied. The rejection names `*`
+as the resource ID. A property-based check without resource property names follows the same rule. A
+requirement without a resource type or permission type throws `IllegalArgumentException`. When
+authorization is disabled, every check allows and the port does not read the store.
+
+To allow an operation on any resource, grant the permission on `*`. To check one resource, pass its
+ID.
+
+Before this rule, a check without resource IDs allowed every principal. Camunda 8.9 required a `*`
+grant for these checks. This rule restores that behavior.
+
 **Methods**
 
 ```java

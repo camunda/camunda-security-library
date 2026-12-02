@@ -78,9 +78,11 @@ job, the default `AuthorizationCheckPort` implementation:
 
 - If authorization is disabled globally, every check passes.
 - If the `RequiredAuthorization` has no `resourceIds()` at all (`hasAnyResourceIds()` is `false`),
-  the check passes **without consulting the store** — there is no implicit "matches an `ALL`-level
-  grant" lookup; it is a short-circuit.
-- Otherwise, for every ID in `resourceIds()`, [`AuthorizationChecker`](../../core/src/main/java/io/camunda/security/core/authz/AuthorizationChecker.java)
+  the principal needs a grant on all resources (`*`) for the resource type and permission type.
+  Without it, the check is denied with `AuthorizationRejection.Permission(type, permission, "*")`,
+  or `AuthorizationRejection.Tenant("*")` for the `TENANT` resource type. Camunda 8.9 also required
+  this grant.
+- If it has IDs, for every ID in `resourceIds()`, [`AuthorizationChecker`](../../core/src/main/java/io/camunda/security/core/authz/AuthorizationChecker.java)
   asks the host-implemented
   [`AuthorizationScopeRepositoryPort`](../../core/src/main/java/io/camunda/security/core/port/out/AuthorizationScopeRepositoryPort.java)
   whether the principal (resolved to its user/client/group/role/mapping-rule IDs) holds a granted
@@ -88,9 +90,10 @@ job, the default `AuthorizationCheckPort` implementation:
   `resourceType` + `permissionType`. Every ID must be covered; the first uncovered one denies the
   whole check.
 - The property-based path (`AuthorizationCheckPort#check(authentication, requiredAuthorization,
-  resource)`) is a separate check with its own short-circuit: it passes immediately, without
-  consulting the store, when the `RequiredAuthorization` has no `resourcePropertyNames()` at all.
-  When it does have declared property names, the check passes only when the principal holds a
+  resource)`) differs only for a resource type without a `ResourceAttributeExtractor`. If the
+  `RequiredAuthorization` has no `resourcePropertyNames()`, this path checks the resource IDs as
+  above, with `*` when there are none. It never allows without a grant. When it does have declared
+  property names, the check passes only when the principal holds a
   stored `PROPERTY`-matcher `AuthorizationScope` for one of them, *and* a registered
   [`PropertyAuthorizationEvaluator`](../../api/src/main/java/io/camunda/security/api/context/PropertyAuthorizationEvaluator.java)
   for that property name confirms the concrete resource matches (e.g. the caller is the resource's
@@ -115,19 +118,19 @@ live check path works over `AuthorizationScope` records returned by
 2. `USER_TASK -> READ`, scoped by property rather than by resource ID — `authorizedByAssignee()`
    declares that a stored `PROPERTY`-matcher grant for `"assignee"` satisfies this requirement (see
    `RequiredAuthorizationTest`/`ResourceAccessChecksTest` for the same pattern). With no
-   `resourceIds()` populated, only a caller that invokes the property-based `check(authentication,
-   requiredAuthorization, resource)` overload evaluates the property scoping; the scope-based
-   `check(authentication, requiredAuthorization)` overload would still short-circuit this instance
-   as allowed, since it carries no `resourceIds()`:
+   `resourceIds()`, the property-based `check(authentication, requiredAuthorization, resource)`
+   overload evaluates the property scoping. The scope-based `check(authentication,
+   requiredAuthorization)` overload needs a grant on `*` for `USER_TASK -> READ`:
 
    ```java
    RequiredAuthorization.of(b -> b.userTask().read().authorizedByAssignee());
    ```
 
 3. `BATCH -> CREATE_BATCH_OPERATION_CANCEL_PROCESS_INSTANCE`, with a resource ID supplied via
-   `resourceIdSupplier` — illustrates the builder's per-document scoping API, though as noted
-   above neither check path currently reads `resourceIdSupplier()`; a real access check still needs
-   `resourceIds()` populated to be enforced. `ExampleBatchOperationRequest` here is an illustrative
+   `resourceIdSupplier`. It illustrates the builder's per-document scoping API. For a resource type
+   without a `ResourceAttributeExtractor`, neither check path reads `resourceIdSupplier()`. This
+   requirement has no `resourceIds()`, so the principal needs a grant on `*` for it. To check
+   specific IDs, populate `resourceIds()`. `ExampleBatchOperationRequest` here is an illustrative
    caller-defined document type (the generic `T`), not a class that exists in this repository:
 
    ```java

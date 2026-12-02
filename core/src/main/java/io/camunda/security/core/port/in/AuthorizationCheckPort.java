@@ -18,6 +18,11 @@ import java.util.Map;
  * when the principal is authorized, or {@link Either#left(Object) Either.left(rejection)} when
  * access is denied.
  *
+ * <p>If a requirement has resource IDs, the principal needs a grant on each ID or on all resources
+ * ({@code *}). If it has no resource IDs, the principal needs a grant on {@code *} for the resource
+ * type and permission type. Without that grant, the check is denied. A requirement without a
+ * resource type or permission type is an error. When authorization is disabled, every check allows.
+ *
  * <p>Inc 1 initial surface — batch-check methods deferred to Inc 2+.
  */
 public interface AuthorizationCheckPort {
@@ -48,11 +53,16 @@ public interface AuthorizationCheckPort {
    * that need property checks depend on this interface instead of the implementation type. See
    * ADR-0014.
    *
+   * <p>If {@code authorization} has no resource property names, this method checks the resource IDs
+   * as {@link #check(CamundaAuthentication, RequiredAuthorization)} does. It never allows without a
+   * grant.
+   *
    * @param authentication the resolved authentication context of the caller
    * @param authorization the authorization requirement declaring resource property names
    * @param resource the resource instance to evaluate declared properties against
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
-   *     disabled; {@link Either#left(Object) left(rejection)} otherwise
+   *     disabled; {@link Either#left(Object) left(rejection)} otherwise. A denied check on a
+   *     requirement without resource IDs names {@code *} as the resource ID.
    */
   <T> Either<AuthorizationRejection, Void> check(
       CamundaAuthentication authentication, RequiredAuthorization<T> authorization, T resource);
