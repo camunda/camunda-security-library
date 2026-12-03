@@ -7,7 +7,7 @@
  */
 package io.camunda.security.spring.security;
 
-import io.camunda.security.spring.html.HtmlTemplate;
+import io.camunda.security.spring.internal.html.HtmlTemplate;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -156,31 +156,56 @@ public class CamundaLoginPickerFilter extends OncePerRequestFilter {
    * not prefix it again.
    *
    * <p>If the default templates are missing from the classpath, this default rendering throws an
-   * exception the filter turns into a fall-through to the next filter, as it did before the page
-   * moved into templates. An override that doesn't call {@code super} doesn't need them.
+   * exception that the filter turns into a fall-through to the next filter. An override that
+   * doesn't call {@code super} doesn't need them.
    */
   protected String renderPickerHtml(final Map<String, String> links) {
-    if (!defaultTemplatesAvailable()) {
-      throw new MissingTemplatesException();
-    }
-    final String provider = Templates.PROVIDER.orElseThrow(MissingTemplatesException::new);
+    final PickerTemplates templates =
+        defaultTemplates().orElseThrow(MissingTemplatesException::new);
     final String providers =
         links.entrySet().stream()
             .map(
                 link ->
                     HtmlTemplate.render(
-                        provider, Map.of("href", link.getKey(), "name", link.getValue())))
+                        templates.provider(),
+                        Map.of("href", link.getKey(), "name", link.getValue())))
             .collect(Collectors.joining());
     return HtmlTemplate.render(
-        Templates.PAGE.orElseThrow(MissingTemplatesException::new),
+        templates.page(),
         Map.of("year", String.valueOf(Year.now().getValue())),
         Map.of("providers", providers));
   }
 
-  /** Whether the default picker templates loaded; package-private so tests can simulate a gap. */
-  boolean defaultTemplatesAvailable() {
-    return Templates.PAGE.isPresent() && Templates.PROVIDER.isPresent();
+  /**
+   * The default rendering's templates, or empty when either is missing or unreadable.
+   * Package-private so tests can simulate a missing template.
+   */
+  Optional<PickerTemplates> defaultTemplates() {
+    return Templates.DEFAULT;
   }
+
+  /** Reads one of the picker's templates, logging with this class's logger when it can't. */
+  private static Optional<String> loadTemplate(final String resource) {
+    final String fallback =
+        "the login page falls through to the next filter instead of showing the picker.";
+    return switch (HtmlTemplate.load(CamundaLoginPickerFilter.class, resource)) {
+      case final HtmlTemplate.Loaded loaded -> Optional.of(loaded.template());
+      case final HtmlTemplate.Missing missing -> {
+        LOG.error("Missing resource {}; {}", missing.resource(), fallback);
+        yield Optional.empty();
+      }
+      case final HtmlTemplate.Unreadable unreadable -> {
+        LOG.error(
+            "Failed to read resource {}; {}", unreadable.resource(), fallback, unreadable.cause());
+        yield Optional.empty();
+      }
+    };
+  }
+
+  /**
+   * The page template, with a {@code {{providers}}} slot, and the template for one provider link.
+   */
+  record PickerTemplates(String page, String provider) {}
 
   /** The default rendering's templates are missing; the filter falls through to the next one. */
   private static final class MissingTemplatesException extends IllegalStateException {
@@ -191,20 +216,19 @@ public class CamundaLoginPickerFilter extends OncePerRequestFilter {
 
   /**
    * The page's markup and styling, kept as resources in this class's package so they can be read
-   * and edited as HTML (ADR-0050). The style tokens mirror {@code @camunda/design-system}'s {@code
-   * .c4-ui} scope (light: zinc-50/900, dark: zinc-950/50; brand accent #c2410c / #fb923c; 0.5rem
-   * radius), the design system the webapp is migrating to. The page makes no external font or
-   * stylesheet requests: it must render standalone, without depending on a CSP allowlist or
-   * third-party network access. Loaded on the first rendered picker rather than with the filter, by
-   * the holder idiom.
+   * and edited as HTML. The style tokens mirror {@code @camunda/design-system}'s {@code .c4-ui}
+   * scope (light: zinc-50/900, dark: zinc-950/50; brand accent #c2410c / #fb923c; 0.5rem radius).
+   * The page makes no external font or stylesheet requests: it must render standalone, without
+   * depending on a CSP allowlist or third-party network access. Loaded on the first rendered picker
+   * rather than with the filter, by the holder idiom.
    */
   private static final class Templates {
-    private static final String FALLBACK =
-        "the login page falls through to the next filter instead of showing the picker.";
-    private static final Optional<String> PAGE =
-        HtmlTemplate.load(CamundaLoginPickerFilter.class, PAGE_TEMPLATE_RESOURCE, LOG, FALLBACK);
-    private static final Optional<String> PROVIDER =
-        HtmlTemplate.load(
-            CamundaLoginPickerFilter.class, PROVIDER_TEMPLATE_RESOURCE, LOG, FALLBACK);
+    private static final Optional<PickerTemplates> DEFAULT = load();
+
+    private static Optional<PickerTemplates> load() {
+      final Optional<String> page = loadTemplate(PAGE_TEMPLATE_RESOURCE);
+      final Optional<String> provider = loadTemplate(PROVIDER_TEMPLATE_RESOURCE);
+      return page.flatMap(p -> provider.map(link -> new PickerTemplates(p, link)));
+    }
   }
 }

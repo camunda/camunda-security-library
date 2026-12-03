@@ -9,7 +9,7 @@ package io.camunda.security.spring.handler;
 
 import static io.camunda.security.spring.oidc.UrlRedaction.escapeControlCharacters;
 
-import io.camunda.security.spring.html.HtmlTemplate;
+import io.camunda.security.spring.internal.html.HtmlTemplate;
 import io.camunda.security.spring.spi.OidcLoginFailureNotice;
 import io.camunda.security.spring.spi.OidcLoginFailurePort;
 import jakarta.servlet.ServletException;
@@ -78,6 +78,7 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
   private final AuthenticationFailureHandler delegate;
   private final Supplier<OidcLoginFailurePort> loginFailurePort;
   private final String applicationRoot;
+  private final Supplier<Optional<String>> forwardLinkTemplate;
   private final RedirectStrategy redirectStrategy = new DefaultRedirectStrategy();
 
   public OAuth2AuthenticationExceptionHandler() {
@@ -102,6 +103,18 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
       final AuthenticationFailureHandler delegate,
       final Supplier<OidcLoginFailurePort> loginFailurePort,
       final String applicationRoot) {
+    this(delegate, loginFailurePort, applicationRoot, () -> ForwardLinkTemplate.HTML);
+  }
+
+  /**
+   * @param forwardLinkTemplate supplies the template of the notice's optional link, or empty when
+   *     it is missing; called only when a notice has a link
+   */
+  OAuth2AuthenticationExceptionHandler(
+      final AuthenticationFailureHandler delegate,
+      final Supplier<OidcLoginFailurePort> loginFailurePort,
+      final String applicationRoot,
+      final Supplier<Optional<String>> forwardLinkTemplate) {
     this.delegate = Objects.requireNonNull(delegate, "delegate");
     this.loginFailurePort = Objects.requireNonNull(loginFailurePort, "loginFailurePort");
     Objects.requireNonNull(applicationRoot, "applicationRoot");
@@ -111,6 +124,7 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
               .formatted(escapeControlCharacters(applicationRoot)));
     }
     this.applicationRoot = applicationRoot;
+    this.forwardLinkTemplate = Objects.requireNonNull(forwardLinkTemplate, "forwardLinkTemplate");
   }
 
   @Override
@@ -196,7 +210,8 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
 
   /** The notice's optional link, or nothing when its template is missing (already logged). */
   private String forwardLink(final OidcLoginFailureNotice.Link link) {
-    return PageTemplate.FORWARD_LINK
+    return forwardLinkTemplate
+        .get()
         .map(
             template ->
                 HtmlTemplate.render(
@@ -233,23 +248,33 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
    * startup. Failed logins then get the delegate's plain response instead of the page.
    */
   static Optional<String> loadPageTemplate(final String resource) {
-    return HtmlTemplate.load(
-        OAuth2AuthenticationExceptionHandler.class,
+    return loadTemplate(
         resource,
-        LOG,
         "failed OIDC logins get a plain error response instead of the failed-login page.");
   }
 
   /**
    * Reads the optional forward-link fragment like {@link #loadPageTemplate}, but logs what its
-   * absence actually does: the failed-login page is still shown, only without the link.
+   * absence does: the failed-login page is still shown, only without the link.
    */
   static Optional<String> loadForwardLinkTemplate(final String resource) {
-    return HtmlTemplate.load(
-        OAuth2AuthenticationExceptionHandler.class,
-        resource,
-        LOG,
-        "the failed-login page is shown without its optional forward link.");
+    return loadTemplate(
+        resource, "the failed-login page is shown without its optional forward link.");
+  }
+
+  private static Optional<String> loadTemplate(final String resource, final String fallback) {
+    return switch (HtmlTemplate.load(OAuth2AuthenticationExceptionHandler.class, resource)) {
+      case final HtmlTemplate.Loaded loaded -> Optional.of(loaded.template());
+      case final HtmlTemplate.Missing missing -> {
+        LOG.error("Missing resource {}; {}", missing.resource(), fallback);
+        yield Optional.empty();
+      }
+      case final HtmlTemplate.Unreadable unreadable -> {
+        LOG.error(
+            "Failed to read resource {}; {}", unreadable.resource(), fallback, unreadable.cause());
+        yield Optional.empty();
+      }
+    };
   }
 
   /**
@@ -294,7 +319,14 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
    */
   private static final class PageTemplate {
     private static final Optional<String> HTML = loadPageTemplate(PAGE_TEMPLATE_RESOURCE);
-    private static final Optional<String> FORWARD_LINK =
+  }
+
+  /**
+   * The markup of a notice's optional link. Loaded on the first notice that has a link, by the
+   * holder idiom, so a missing fragment is reported only when a page would have shown it.
+   */
+  private static final class ForwardLinkTemplate {
+    private static final Optional<String> HTML =
         loadForwardLinkTemplate(FORWARD_LINK_TEMPLATE_RESOURCE);
   }
 }

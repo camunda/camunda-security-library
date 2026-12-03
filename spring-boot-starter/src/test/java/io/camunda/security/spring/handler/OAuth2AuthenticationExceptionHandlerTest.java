@@ -260,6 +260,51 @@ class OAuth2AuthenticationExceptionHandlerTest {
   }
 
   @Test
+  void shouldRenderThePageWithoutTheLinkWhenTheLinkTemplateIsMissing() throws Exception {
+    final AuthenticationException exception = invalidIdToken();
+    final MockHttpServletRequest request = browserRequest("/cluster-1");
+    when(loginFailurePort.explain(request, exception))
+        .thenReturn(
+            Optional.of(
+                new OidcLoginFailureNotice(
+                    403,
+                    "No access to this cluster",
+                    "This cluster belongs to another organization.",
+                    new OidcLoginFailureNotice.Link(
+                        "Open Console", URI.create("https://console.example.com/")))));
+
+    new OAuth2AuthenticationExceptionHandler(delegate, () -> loginFailurePort, "/", Optional::empty)
+        .onAuthenticationFailure(request, response, exception);
+
+    assertThat(response.getStatus()).isEqualTo(403);
+    assertThat(response.getContentAsString())
+        .contains("<h1>No access to this cluster</h1>")
+        .contains("<a class=\"button\" href=\"/cluster-1/\">Try again</a>")
+        .doesNotContain("console.example.com")
+        .doesNotContain("Open Console")
+        .doesNotContain("{{");
+    verifyNoInteractions(delegate);
+  }
+
+  @Test
+  void shouldNotLoadTheLinkTemplateWhenTheNoticeHasNoLink() throws Exception {
+    final AtomicInteger loads = new AtomicInteger();
+
+    new OAuth2AuthenticationExceptionHandler(
+            delegate,
+            () -> null,
+            "/",
+            () -> {
+              loads.incrementAndGet();
+              return Optional.empty();
+            })
+        .onAuthenticationFailure(browserRequest(""), response, invalidIdToken());
+
+    assertThat(response.getContentAsString()).contains("<h1>" + GENERIC_TITLE + "</h1>");
+    assertThat(loads).hasValue(0);
+  }
+
+  @Test
   void shouldRenderTheHostsNoticeInItsLanguage() throws Exception {
     when(loginFailurePort.explain(any(), any()))
         .thenReturn(

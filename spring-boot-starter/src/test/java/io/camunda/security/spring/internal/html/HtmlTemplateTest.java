@@ -5,7 +5,7 @@
  * Licensed under the Camunda License 1.0. You may not use this file
  * except in compliance with the Camunda License 1.0.
  */
-package io.camunda.security.spring.html;
+package io.camunda.security.spring.internal.html;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -14,6 +14,9 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import io.camunda.security.spring.security.CamundaLoginPickerFilter;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +25,7 @@ import org.slf4j.LoggerFactory;
 
 class HtmlTemplateTest {
 
-  private final Logger log = (Logger) LoggerFactory.getLogger(HtmlTemplateTest.class);
+  private final Logger log = (Logger) LoggerFactory.getLogger(HtmlTemplate.class);
   private ListAppender<ILoggingEvent> logs;
 
   @BeforeEach
@@ -68,10 +71,16 @@ class HtmlTemplateTest {
   }
 
   @Test
-  void shouldRejectAPlaceholderWithoutAValue() {
-    assertThatIllegalArgumentException()
-        .isThrownBy(() -> HtmlTemplate.render("{{title}} {{year}}", Map.of("title", "t")))
-        .withMessageContaining("{{year}}");
+  void shouldRenderAPlaceholderWithoutAValueAsMissingValueAndWarn() {
+    assertThat(HtmlTemplate.render("{{title}} {{year}}", Map.of("title", "t")))
+        .isEqualTo("t &lt;missing value&gt;");
+    assertThat(logs.list)
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage()).contains("{{year}}");
+            });
   }
 
   @Test
@@ -85,29 +94,33 @@ class HtmlTemplateTest {
 
   @Test
   void shouldLoadATemplateFromTheAnchorsPackage() {
-    assertThat(
-            HtmlTemplate.load(
-                io.camunda.security.spring.security.CamundaLoginPickerFilter.class,
-                "login-picker-page.html",
-                log,
-                "unused"))
-        .hasValueSatisfying(template -> assertThat(template).contains("{{providers}}"));
+    assertThat(HtmlTemplate.load(CamundaLoginPickerFilter.class, "login-picker-page.html"))
+        .isInstanceOfSatisfying(
+            HtmlTemplate.Loaded.class,
+            loaded -> assertThat(loaded.template()).contains("{{providers}}"));
     assertThat(logs.list).isEmpty();
   }
 
   @Test
-  void shouldLogAMissingTemplateWithTheFallbackInsteadOfThrowing() {
-    assertThat(
-            HtmlTemplate.load(
-                HtmlTemplateTest.class, "no-such-template.html", log, "the page is not shown."))
-        .isEmpty();
-    assertThat(logs.list)
-        .singleElement()
-        .satisfies(
-            event -> {
-              assertThat(event.getLevel()).isEqualTo(Level.ERROR);
-              assertThat(event.getFormattedMessage())
-                  .isEqualTo("Missing resource no-such-template.html; the page is not shown.");
-            });
+  void shouldReportAMissingTemplateWithoutThrowingOrLogging() {
+    assertThat(HtmlTemplate.load(HtmlTemplateTest.class, "no-such-template.html"))
+        .isEqualTo(new HtmlTemplate.Missing("no-such-template.html"));
+    assertThat(logs.list).isEmpty();
+  }
+
+  @Test
+  void shouldReportAnUnreadableTemplateWithItsCause() {
+    final IOException failure = new IOException("disk on fire");
+    final InputStream unreadable =
+        new InputStream() {
+          @Override
+          public int read() throws IOException {
+            throw failure;
+          }
+        };
+
+    assertThat(HtmlTemplate.read("broken.html", unreadable))
+        .isEqualTo(new HtmlTemplate.Unreadable("broken.html", failure));
+    assertThat(logs.list).isEmpty();
   }
 }
