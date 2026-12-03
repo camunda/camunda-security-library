@@ -45,13 +45,14 @@ Do not write an ADR for these changes:
 - New ADRs have no YAML frontmatter and no `## Status` section. Older ADRs keep their format.
 - Language: STE Plain mode. See the Writing style section in [AGENTS.md](../../AGENTS.md). Field labels and decision headlines use bold as structure. The prose under them follows STE.
 - Index: add an entry to §9.1 of [09-architecture-decisions.md](../architecture/09-architecture-decisions.md). CSL has no README table.
-- Supersession: when an ADR supersedes another ADR, change the Status of the old ADR to `Superseded by ADR-NNNN`. This is the only substantive edit that you can make to a decided ADR. See [guardrails.md](../../.claude/docs/guardrails.md).
+- Supersession: when an ADR supersedes another ADR, change the Status of the old ADR to `Superseded by ADR-NNNN`. This and the rejection below are the only substantive edits that you can make to a decided ADR. See [guardrails.md](../../.claude/docs/guardrails.md).
+- Rejection: if the team reverses an accepted ADR before its implementation merges, change its Status to `Rejected`, and give the reason in one or two sentences. Do not write a new ADR for this, because no code depends on the decision. If an ADR that the rejected ADR superseded is in effect again, change its Status back to `Accepted`. In the index, add `(rejected)` to the entry.
 - Cross-references: link from the new ADR to related ADRs. Do not add back-links to decided ADRs. The only exception is the `Superseded by` Status above. This replaces the org rule that requires links in both directions.
 - Renumbering: never renumber existing ADRs. The org rule that renumbers later ADRs does not apply, because CSL filenames have no release segment. The consolidation exception below is the only case.
 - PR: link the new ADR from the PR description.
 
 ## ADRs are immutable
 
-Decided ADRs are historical records. Do not change them in substance. If a team must revisit a decision, write a new ADR that supersedes the old one. Then change the Status of the old ADR to `Superseded by ADR-NNNN`. You can make editorial fixes, for example typos, link repair, and terminology normalization. The fix must keep the original decision and rationale exactly.
+Decided ADRs are historical records. Do not change them in substance. If a team must revisit a decision, write a new ADR that supersedes the old one. Then change the Status of the old ADR to `Superseded by ADR-NNNN`. The one exception is an ADR whose implementation did not merge. The team can reject it instead (see Rejection above). You can make editorial fixes, for example typos, link repair, and terminology normalization. The fix must keep the original decision and rationale exactly.
 
 One exception applies to ADR numbers. A periodic consolidation can merge superseded or amended ADRs into one current-truth record. It can also renumber the remaining ADRs to close the gaps. [#622](https://github.com/camunda/camunda-security-library/pull/622) did this first. A consolidation must be rare. It must explicitly suspend this immutability rule and then restore it, as #622 did. Do not renumber outside a declared consolidation.
