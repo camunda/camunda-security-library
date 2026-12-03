@@ -249,13 +249,6 @@ class AuthorizationServiceTest {
   }
 
   @Test
-  void propertyCheckReturnsRightWhenResourceTypeAndPropertyNamesAreNotSet() {
-    final var req = RequiredAuthorization.<String>of(b -> b.resourceId("t1"));
-    assertThat(service(true, false).check(alice, req, "task-1").isRight()).isTrue();
-    verifyNoInteractions(authorizationChecker, propertyEvaluatorRegistry);
-  }
-
-  @Test
   void propertyCheckReturnsRightWhenGrantedPropertyScopeAndEvaluatorApproves() {
     when(authorizationChecker.retrieveAuthorizedPropertyScopes(eq(alice), any(), any()))
         .thenReturn(List.of(AuthorizationScope.property(RequiredAuthorization.PROP_ASSIGNEE)));

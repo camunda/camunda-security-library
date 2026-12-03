@@ -43,6 +43,7 @@ import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -88,7 +89,7 @@ import org.jspecify.annotations.Nullable;
  *     #resourceIdSupplier()} and {@link #condition()})
  */
 public record RequiredAuthorization<T>(
-    @Nullable AuthorizationResourceType resourceType,
+    AuthorizationResourceType resourceType,
     @Nullable PermissionType permissionType,
     @Nullable List<String> resourceIds,
     @Nullable Function<T, String> resourceIdSupplier,
@@ -102,6 +103,7 @@ public record RequiredAuthorization<T>(
   public static final String PROP_CANDIDATE_GROUPS = "candidateGroups";
 
   public RequiredAuthorization {
+    Objects.requireNonNull(resourceType, "resourceType must be set");
     resourceIds = resourceIds == null ? null : List.copyOf(resourceIds);
     resourcePropertyNames =
         resourcePropertyNames == null ? null : Set.copyOf(resourcePropertyNames);
@@ -394,7 +396,7 @@ public record RequiredAuthorization<T>(
 
     public RequiredAuthorization<T> build() {
       return new RequiredAuthorization<>(
-          resourceType,
+          Objects.requireNonNull(resourceType, "resourceType must be set"),
           permissionType,
           resourceIds,
           resourceIdSupplier,

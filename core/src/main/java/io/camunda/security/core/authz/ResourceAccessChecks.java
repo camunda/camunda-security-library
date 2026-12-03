@@ -83,7 +83,6 @@ public record ResourceAccessChecks(
     final var auths = condition.authorizations();
     return auths.stream()
         .filter(Objects::nonNull)
-        .filter(auth -> auth.resourceType() != null)
         .filter(RequiredAuthorization::hasAnyResourceIds)
         .collect(
             Collectors.groupingBy(
@@ -111,7 +110,6 @@ public record ResourceAccessChecks(
     final var auths = condition.authorizations();
     return auths.stream()
         .filter(Objects::nonNull)
-        .filter(auth -> auth.resourceType() != null)
         .filter(RequiredAuthorization::hasAnyResourcePropertyNames)
         .collect(
             Collectors.groupingBy(
