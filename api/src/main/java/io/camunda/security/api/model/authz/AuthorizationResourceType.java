@@ -69,6 +69,12 @@ public enum AuthorizationResourceType {
       PermissionType.DEPLOY,
       PermissionType.EXECUTE,
       PermissionType.SHARE),
+  FILE_VERSION(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.RESTORE),
   GIT_SYNC(PermissionType.READ, PermissionType.UPDATE),
   PROJECT(
       PermissionType.CREATE,
@@ -85,12 +91,6 @@ public enum AuthorizationResourceType {
       PermissionType.RESTORE,
       PermissionType.REQUEST_REVIEW,
       PermissionType.SUBMIT_REVIEW),
-  VERSION(
-      PermissionType.CREATE,
-      PermissionType.READ,
-      PermissionType.UPDATE,
-      PermissionType.DELETE,
-      PermissionType.RESTORE),
   WORKSPACE(
       PermissionType.CREATE,
       PermissionType.READ,
@@ -98,7 +98,8 @@ public enum AuthorizationResourceType {
       PermissionType.DELETE,
       PermissionType.RESTORE,
       PermissionType.PURGE),
-  WORKSPACE_MEMBER(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE),
+  WORKSPACE_MEMBERSHIP(
+      PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
 
   /** Engine-related resources. */
   BATCH(

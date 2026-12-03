@@ -15,12 +15,12 @@ import static io.camunda.security.api.model.authz.AuthorizationResourceType.COMM
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.COMPONENT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.ENVIRONMENT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE_VERSION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.GIT_SYNC;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROJECT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROJECT_SNAPSHOT;
-import static io.camunda.security.api.model.authz.AuthorizationResourceType.VERSION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.WORKSPACE;
-import static io.camunda.security.api.model.authz.AuthorizationResourceType.WORKSPACE_MEMBER;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.WORKSPACE_MEMBERSHIP;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
@@ -50,11 +50,12 @@ import org.junit.jupiter.params.provider.MethodSource;
  *   <li>{@code CATALOG PUBLISH} — Q7 (Shared-resources / Catalog integration).
  * </ul>
  *
- * <p>{@code WORKSPACE_MEMBER} create/read/update is now included (Q4 overlap cleared: it is a
- * dedicated Hub resource, distinct from the orchestration-cluster {@code ROLE}/{@code USER}/{@code
- * AUTHORIZATION} types). Q2 — whether a Commenter should see invitations as well as members — stays
- * a flagged decision; this catalogue follows the #813 matrix, which grants the Commenter {@code
- * READ}. A separate invitation permission can be added later if sign-off decides otherwise.
+ * <p>{@code WORKSPACE_MEMBERSHIP} create/read/update/delete is now included (Q4 overlap cleared: it
+ * is a dedicated Hub resource, distinct from the orchestration-cluster {@code ROLE}/{@code
+ * USER}/{@code AUTHORIZATION} types). Q2 — whether a Commenter should see invitations as well as
+ * members — stays a flagged decision; this catalogue follows the #813 matrix, which grants the
+ * Commenter {@code READ}. A separate invitation permission can be added later if sign-off decides
+ * otherwise.
  */
 class HubRoleCatalogueTest {
 
@@ -127,7 +128,7 @@ class HubRoleCatalogueTest {
                       PermissionType.EXECUTE,
                       PermissionType.SHARE)),
               entry(
-                  VERSION,
+                  FILE_VERSION,
                   Set.of(
                       PermissionType.CREATE,
                       PermissionType.READ,
@@ -138,8 +139,12 @@ class HubRoleCatalogueTest {
               entry(ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.UPDATE)),
               entry(GIT_SYNC, Set.of(PermissionType.READ, PermissionType.UPDATE)),
               entry(
-                  WORKSPACE_MEMBER,
-                  Set.of(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE))));
+                  WORKSPACE_MEMBERSHIP,
+                  Set.of(
+                      PermissionType.CREATE,
+                      PermissionType.READ,
+                      PermissionType.UPDATE,
+                      PermissionType.DELETE))));
 
   // Organization Owner adds billing/ownership transfer (ORGANIZATION-level, deferred); among
   // implemented types its grants equal the Admin's.
@@ -222,7 +227,7 @@ class HubRoleCatalogueTest {
                       PermissionType.DEPLOY,
                       PermissionType.EXECUTE,
                       PermissionType.SHARE),
-              VERSION,
+              FILE_VERSION,
                   Set.of(
                       PermissionType.CREATE,
                       PermissionType.READ,
@@ -233,8 +238,12 @@ class HubRoleCatalogueTest {
               ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.UPDATE),
               GIT_SYNC, Set.of(PermissionType.READ, PermissionType.UPDATE),
               CATALOG_ASSET, Set.of(PermissionType.READ),
-              WORKSPACE_MEMBER,
-                  Set.of(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE)));
+              WORKSPACE_MEMBERSHIP,
+                  Set.of(
+                      PermissionType.CREATE,
+                      PermissionType.READ,
+                      PermissionType.UPDATE,
+                      PermissionType.DELETE)));
 
   private static final Role EDITOR =
       new Role(
@@ -267,7 +276,7 @@ class HubRoleCatalogueTest {
                       PermissionType.DEPLOY,
                       PermissionType.EXECUTE,
                       PermissionType.SHARE),
-              VERSION,
+              FILE_VERSION,
                   Set.of(
                       PermissionType.CREATE,
                       PermissionType.READ,
@@ -278,7 +287,7 @@ class HubRoleCatalogueTest {
               ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.UPDATE),
               GIT_SYNC, Set.of(PermissionType.READ),
               CATALOG_ASSET, Set.of(PermissionType.READ),
-              WORKSPACE_MEMBER, Set.of(PermissionType.READ)));
+              WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ)));
 
   // Commenter and Viewer carry ENVIRONMENT READ: Hub makes workspace environments visible to every
   // workspace member, so a task worker or analyst can reach the runtime applications (e.g.
@@ -295,7 +304,7 @@ class HubRoleCatalogueTest {
               COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
               CATALOG_ASSET, Set.of(PermissionType.READ),
               ENVIRONMENT, Set.of(PermissionType.READ),
-              WORKSPACE_MEMBER, Set.of(PermissionType.READ)));
+              WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ)));
 
   private static final Role VIEWER =
       new Role(
@@ -320,10 +329,11 @@ class HubRoleCatalogueTest {
               entry(PROJECT, Set.of(PermissionType.READ)),
               entry(PROJECT_SNAPSHOT, Set.of(PermissionType.READ)),
               entry(FILE, Set.of(PermissionType.READ)),
-              entry(VERSION, Set.of(PermissionType.READ)),
+              entry(FILE_VERSION, Set.of(PermissionType.READ)),
               entry(COMMENT, Set.of(PermissionType.READ)),
               entry(GIT_SYNC, Set.of(PermissionType.READ)),
-              entry(CATALOG_ASSET, Set.of(PermissionType.READ))));
+              entry(CATALOG_ASSET, Set.of(PermissionType.READ)),
+              entry(WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ))));
 
   private static final Role API_CREATE =
       new Role(
@@ -334,7 +344,7 @@ class HubRoleCatalogueTest {
               WORKSPACE, Set.of(PermissionType.CREATE),
               PROJECT, Set.of(PermissionType.CREATE),
               FILE, Set.of(PermissionType.CREATE),
-              VERSION, Set.of(PermissionType.CREATE),
+              FILE_VERSION, Set.of(PermissionType.CREATE),
               PROJECT_SNAPSHOT,
                   Set.of(
                       PermissionType.CREATE,
@@ -353,8 +363,9 @@ class HubRoleCatalogueTest {
               WORKSPACE, Set.of(PermissionType.UPDATE, PermissionType.RESTORE),
               PROJECT, Set.of(PermissionType.UPDATE, PermissionType.RESTORE),
               FILE, Set.of(PermissionType.UPDATE, PermissionType.RESTORE),
-              VERSION, Set.of(PermissionType.UPDATE, PermissionType.RESTORE),
-              PROJECT_SNAPSHOT, Set.of(PermissionType.UPDATE, PermissionType.RESTORE)));
+              FILE_VERSION, Set.of(PermissionType.UPDATE, PermissionType.RESTORE),
+              PROJECT_SNAPSHOT, Set.of(PermissionType.UPDATE, PermissionType.RESTORE),
+              WORKSPACE_MEMBERSHIP, Set.of(PermissionType.CREATE, PermissionType.UPDATE)));
 
   // The permanent-delete endpoints check the `delete` scope but map to the PURGE permission.
   private static final Role API_DELETE =
@@ -366,8 +377,9 @@ class HubRoleCatalogueTest {
               WORKSPACE, Set.of(PermissionType.DELETE, PermissionType.PURGE),
               PROJECT, Set.of(PermissionType.DELETE, PermissionType.PURGE),
               FILE, Set.of(PermissionType.DELETE, PermissionType.PURGE),
-              VERSION, Set.of(PermissionType.DELETE),
-              PROJECT_SNAPSHOT, Set.of(PermissionType.DELETE)));
+              FILE_VERSION, Set.of(PermissionType.DELETE),
+              PROJECT_SNAPSHOT, Set.of(PermissionType.DELETE),
+              WORKSPACE_MEMBERSHIP, Set.of(PermissionType.DELETE)));
 
   private static List<Named<Role>> roles() {
     return List.of(

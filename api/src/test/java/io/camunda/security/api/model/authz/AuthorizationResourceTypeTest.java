@@ -135,10 +135,13 @@ class AuthorizationResourceTypeTest {
   }
 
   @Test
-  void workspaceMemberSupportsCreateReadUpdate() {
-    assertThat(AuthorizationResourceType.WORKSPACE_MEMBER.getSupportedPermissionTypes())
+  void workspaceMembershipSupportsCrud() {
+    assertThat(AuthorizationResourceType.WORKSPACE_MEMBERSHIP.getSupportedPermissionTypes())
         .containsExactlyInAnyOrder(
-            PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE);
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE);
   }
 
   @Test
@@ -206,8 +209,8 @@ class AuthorizationResourceTypeTest {
             "GIT_SYNC",
             "PROJECT",
             "PROJECT_SNAPSHOT",
-            "VERSION",
-            "WORKSPACE_MEMBER");
+            "FILE_VERSION",
+            "WORKSPACE_MEMBERSHIP");
   }
 
   @Test

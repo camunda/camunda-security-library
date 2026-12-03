@@ -81,7 +81,7 @@ class AuthzResourceEnumParityTest {
                   PermissionType.REQUEST_REVIEW,
                   PermissionType.SUBMIT_REVIEW)),
           entry(
-              "VERSION",
+              "FILE_VERSION",
               Set.of(
                   PermissionType.CREATE,
                   PermissionType.READ,
@@ -98,8 +98,12 @@ class AuthzResourceEnumParityTest {
                   PermissionType.RESTORE,
                   PermissionType.PURGE)),
           entry(
-              "WORKSPACE_MEMBER",
-              Set.of(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE)));
+              "WORKSPACE_MEMBERSHIP",
+              Set.of(
+                  PermissionType.CREATE,
+                  PermissionType.READ,
+                  PermissionType.UPDATE,
+                  PermissionType.DELETE)));
 
   @Test
   void authorizationResourceTypeAndResourceTypeStayInParity() {
