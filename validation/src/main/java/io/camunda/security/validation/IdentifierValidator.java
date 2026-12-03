@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 public final class IdentifierValidator {
 
@@ -37,7 +38,8 @@ public final class IdentifierValidator {
     this.groupIdPattern = groupIdPattern;
   }
 
-  public List<String> validateMembers(final List<String> memberIds, final EntityType memberType) {
+  public List<String> validateMembers(
+      final @Nullable List<String> memberIds, final @Nullable EntityType memberType) {
     if (memberIds == null) {
       return emptyList();
     }
@@ -47,7 +49,9 @@ public final class IdentifierValidator {
   }
 
   public void validateMemberId(
-      final String entityId, final EntityType entityType, final List<String> violations) {
+      final @Nullable String entityId,
+      final @Nullable EntityType entityType,
+      final List<String> violations) {
     if (entityType == null) {
       validateId(entityId, "entityId", violations);
       return;
@@ -68,12 +72,12 @@ public final class IdentifierValidator {
   }
 
   public void validateId(
-      final String id, final String propertyName, final List<String> violations) {
+      final @Nullable String id, final String propertyName, final List<String> violations) {
     validateId(id, propertyName, violations, s -> false);
   }
 
   public void validateId(
-      final String id,
+      final @Nullable String id,
       final String propertyName,
       final List<String> violations,
       final Predicate<String> alternativeCheck) {
@@ -86,12 +90,12 @@ public final class IdentifierValidator {
         ValidationConstants.MAX_FIELD_LENGTH);
   }
 
-  public void validateTenantId(final String id, final List<String> violations) {
+  public void validateTenantId(final @Nullable String id, final List<String> violations) {
     validateTenantId(id, "tenantId", violations);
   }
 
   public void validateTenantId(
-      final String id, final String propertyName, final List<String> violations) {
+      final @Nullable String id, final String propertyName, final List<String> violations) {
     validateIdInternal(
         id,
         propertyName,
@@ -101,12 +105,12 @@ public final class IdentifierValidator {
         TENANT_ID_MAX_LENGTH);
   }
 
-  public void validateGroupId(final String id, final List<String> violations) {
+  public void validateGroupId(final @Nullable String id, final List<String> violations) {
     validateGroupId(id, "groupId", violations);
   }
 
   public void validateGroupId(
-      final String id, final String propertyName, final List<String> violations) {
+      final @Nullable String id, final String propertyName, final List<String> violations) {
     validateIdInternal(
         id,
         propertyName,
@@ -117,7 +121,7 @@ public final class IdentifierValidator {
   }
 
   private static void validateIdInternal(
-      final String id,
+      final @Nullable String id,
       final String propertyName,
       final List<String> violations,
       final Pattern idPattern,

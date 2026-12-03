@@ -63,11 +63,11 @@ public class OidcCamundaUserService implements CamundaUserPort {
 
   @Override
   public @Nullable CamundaUserDTO getCurrentUser() {
+    if (!authenticationProvider.hasAuthentication()) {
+      return null;
+    }
     final var authentication = authenticationProvider.getCamundaAuthentication();
-    return Optional.ofNullable(authentication)
-        .filter(a -> !a.isAnonymous())
-        .map(this::toUserDto)
-        .orElse(null);
+    return authentication.isAnonymous() ? null : toUserDto(authentication);
   }
 
   @Override

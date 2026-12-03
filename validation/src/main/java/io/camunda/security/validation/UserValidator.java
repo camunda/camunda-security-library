@@ -14,6 +14,7 @@ import static io.camunda.security.validation.ErrorMessages.ERROR_MESSAGE_TOO_MAN
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.commons.validator.routines.EmailValidator;
+import org.jspecify.annotations.Nullable;
 
 public final class UserValidator {
 
@@ -24,7 +25,10 @@ public final class UserValidator {
   }
 
   public List<String> validateCreateRequest(
-      final String username, final String password, final String name, final String email) {
+      final @Nullable String username,
+      final @Nullable String password,
+      final @Nullable String name,
+      final @Nullable String email) {
     final List<String> violations = new ArrayList<>();
     identifierValidator.validateId(username, "username", violations);
     if (password == null || password.isBlank()) {
@@ -35,14 +39,16 @@ public final class UserValidator {
     return violations;
   }
 
-  public List<String> validateUpdateRequest(final String name, final String email) {
+  public List<String> validateUpdateRequest(
+      final @Nullable String name, final @Nullable String email) {
     final List<String> violations = new ArrayList<>();
     validateName(name, violations);
     validateUserEmail(email, violations);
     return violations;
   }
 
-  private static void validateUserEmail(final String email, final List<String> violations) {
+  private static void validateUserEmail(
+      final @Nullable String email, final List<String> violations) {
     if (email != null && !email.isBlank()) {
       if (email.length() > ValidationConstants.MAX_FIELD_LENGTH) {
         violations.add(
@@ -54,7 +60,7 @@ public final class UserValidator {
     }
   }
 
-  private static void validateName(final String name, final List<String> violations) {
+  private static void validateName(final @Nullable String name, final List<String> violations) {
     if (name != null && !name.isBlank() && name.length() > ValidationConstants.MAX_FIELD_LENGTH) {
       violations.add(
           ERROR_MESSAGE_TOO_MANY_CHARACTERS.formatted(

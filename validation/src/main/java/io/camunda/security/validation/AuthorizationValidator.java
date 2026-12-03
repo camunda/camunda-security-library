@@ -14,6 +14,7 @@ import io.camunda.security.api.model.authz.AuthorizationScope;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 public final class AuthorizationValidator {
 
@@ -44,12 +45,12 @@ public final class AuthorizationValidator {
    * @return a list of validation violations, empty if validation passes
    */
   public List<String> validate(
-      final String ownerId,
-      final Enum<?> ownerType,
-      final Enum<?> resourceType,
-      final String resourceId,
-      final String resourcePropertyName,
-      final Set<? extends Enum<?>> permissions) {
+      final @Nullable String ownerId,
+      final @Nullable Enum<?> ownerType,
+      final @Nullable Enum<?> resourceType,
+      final @Nullable String resourceId,
+      final @Nullable String resourcePropertyName,
+      final @Nullable Set<? extends Enum<?>> permissions) {
 
     final var violations = new ArrayList<String>();
 

@@ -216,7 +216,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
           }
           return Either.left(
               new AuthorizationRejection.Permission(
-                  Objects.requireNonNull(authorization.resourceType()),
+                  authorization.resourceType(),
                   Objects.requireNonNull(authorization.permissionType()),
                   resourceId));
         }
@@ -272,7 +272,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       }
 
       final var resourceType = authorization.resourceType();
-      if (resourceType != null && attributeExtractorRegistry.hasExtractorsFor(resourceType)) {
+      if (attributeExtractorRegistry.hasExtractorsFor(resourceType)) {
         return checkConditionalRoles(authentication, authorization, resource);
       }
 
@@ -300,7 +300,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
           authorization.resourceType());
       return Either.left(
           new AuthorizationRejection.Property(
-              Objects.requireNonNull(authorization.resourceType()),
+              authorization.resourceType(),
               Objects.requireNonNull(authorization.permissionType()),
               sortedDeclaredPropertyNames));
     } finally {
@@ -321,7 +321,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
                   + " a resourceIdSupplier or resource property names")
               .formatted(authorization.resourceType()));
     }
-    final var resourceType = Objects.requireNonNull(authorization.resourceType());
+    final var resourceType = authorization.resourceType();
     final Set<String> conditionalRoleIds =
         conditionalRoleEvaluator.applicableRoleIds(authentication, resourceType, resource);
 
