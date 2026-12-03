@@ -85,7 +85,7 @@ class HubRoleCatalogueTest {
                       PermissionType.UPDATE,
                       PermissionType.DELETE)),
               entry(CATALOG_ASSET, Set.of(PermissionType.READ, PermissionType.UPDATE)),
-              entry(BUSINESS_VALUE, Set.of(PermissionType.READ, PermissionType.UPDATE)),
+              entry(BUSINESS_VALUE, Set.of(PermissionType.READ)),
               entry(COMPONENT, Set.of(PermissionType.ACCESS)),
               entry(
                   WORKSPACE,
@@ -174,7 +174,7 @@ class HubRoleCatalogueTest {
               WORKSPACE, Set.of(PermissionType.CREATE),
               CLUSTER, Set.of(PermissionType.READ),
               CATALOG, Set.of(PermissionType.READ, PermissionType.READ_USAGE_METRIC),
-              BUSINESS_VALUE, Set.of(PermissionType.READ, PermissionType.UPDATE),
+              BUSINESS_VALUE, Set.of(PermissionType.READ),
               COMPONENT, Set.of(PermissionType.ACCESS)));
 
   private static final Role MEMBER =
@@ -284,7 +284,7 @@ class HubRoleCatalogueTest {
                       PermissionType.DELETE,
                       PermissionType.RESTORE),
               COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
-              ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.UPDATE),
+              ENVIRONMENT, Set.of(PermissionType.READ),
               GIT_SYNC, Set.of(PermissionType.READ),
               CATALOG_ASSET, Set.of(PermissionType.READ),
               WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ)));

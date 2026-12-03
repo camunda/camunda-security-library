@@ -43,7 +43,7 @@ public enum AuthorizationResourceType {
   USER(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
 
   /** Hub resources. */
-  BUSINESS_VALUE(PermissionType.READ, PermissionType.UPDATE),
+  BUSINESS_VALUE(PermissionType.READ),
   CATALOG(
       PermissionType.READ,
       PermissionType.READ_USAGE_METRIC,

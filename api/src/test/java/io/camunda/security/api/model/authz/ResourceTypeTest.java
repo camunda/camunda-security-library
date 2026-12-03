@@ -184,9 +184,9 @@ class ResourceTypeTest {
   }
 
   @Test
-  void businessValueSupportsReadUpdate() {
+  void businessValueSupportsReadOnly() {
     assertThat(ResourceType.BUSINESS_VALUE.getSupportedPermissionTypes())
-        .containsExactlyInAnyOrder(PermissionType.READ, PermissionType.UPDATE);
+        .containsExactly(PermissionType.READ);
   }
 
   @Test
