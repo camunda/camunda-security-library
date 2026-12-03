@@ -38,25 +38,26 @@ runs:
           secret/data/github.com/organizations/camunda NEXUS_USR;
           secret/data/github.com/organizations/camunda NEXUS_PSW;
 
-    # Build the servers list, conditionally including Maven Central credentials
+    # Build the servers list, conditionally including Maven Central credentials.
+    # The secrets come in as env and go through jq, so the shell never parses them and jq escapes them for JSON.
     - name: 'Build servers list'
       id: build-servers
       shell: bash
+      env:
+        NEXUS_USR: ${{ steps.nexus-secrets.outputs.NEXUS_USR }}
+        NEXUS_PSW: ${{ steps.nexus-secrets.outputs.NEXUS_PSW }}
+        CENTRAL_USR: ${{ inputs.MAVEN_CENTRAL_DEPLOYMENT_USR }}
+        CENTRAL_PSW: ${{ inputs.MAVEN_CENTRAL_DEPLOYMENT_PSW }}
       run: |
-        SERVERS='[
-          {"id":"camunda-nexus","username":"${{ steps.nexus-secrets.outputs.NEXUS_USR }}","password":"${{ steps.nexus-secrets.outputs.NEXUS_PSW }}"},
-          {"id":"nexus-snapshots","username":"${{ steps.nexus-secrets.outputs.NEXUS_USR }}","password":"${{ steps.nexus-secrets.outputs.NEXUS_PSW }}"},
-          {"id":"nexus","username":"${{ steps.nexus-secrets.outputs.NEXUS_USR }}","password":"${{ steps.nexus-secrets.outputs.NEXUS_PSW }}"}'
+        servers=$(jq -cn --arg usr "$NEXUS_USR" --arg psw "$NEXUS_PSW" \
+          '["camunda-nexus", "nexus-snapshots", "nexus" | {id: ., username: $usr, password: $psw}]')
 
-        if [ -n "${{ inputs.MAVEN_CENTRAL_DEPLOYMENT_USR }}" ]; then
-          SERVERS="${SERVERS}"',
-          {"id":"central","username":"${{ inputs.MAVEN_CENTRAL_DEPLOYMENT_USR }}","password":"${{ inputs.MAVEN_CENTRAL_DEPLOYMENT_PSW }}"}'
+        if [[ -n "$CENTRAL_USR" ]]; then
+          servers=$(jq -c --arg usr "$CENTRAL_USR" --arg psw "$CENTRAL_PSW" \
+            '. + [{id: "central", username: $usr, password: $psw}]' <<< "$servers")
         fi
 
-        SERVERS="${SERVERS}]"
-        echo "servers<<EOF" >> "$GITHUB_OUTPUT"
-        echo "$SERVERS" >> "$GITHUB_OUTPUT"
-        echo "EOF" >> "$GITHUB_OUTPUT"
+        echo "servers=${servers}" >> "$GITHUB_OUTPUT"
 
     # Use CI Nexus as co-located pull-through cache for Maven artifacts via ~/.m2/settings.xml
     - name: 'Create settings.xml'

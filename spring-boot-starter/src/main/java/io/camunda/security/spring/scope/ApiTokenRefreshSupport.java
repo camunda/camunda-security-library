@@ -11,12 +11,12 @@ import static io.camunda.security.spring.security.CamundaSecurityFilterChainCons
 import static io.camunda.security.spring.security.CamundaSecurityFilterChainConstants.X_CSRF_TOKEN;
 
 import io.camunda.security.spring.filter.OAuth2RefreshTokenFilter;
+import io.camunda.security.spring.security.CookieAttributes;
 import io.camunda.security.spring.security.SecurityFilterChainSupport;
 import java.util.Objects;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.web.authentication.logout.CompositeLogoutHandler;
-import org.springframework.security.web.authentication.logout.CookieClearingLogoutHandler;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 
@@ -49,22 +49,32 @@ public record ApiTokenRefreshSupport(
 
   /**
    * Support for the primary (non-scoped) API chain, clearing the same unscoped cookies as the
-   * primary webapp chain's logout.
+   * primary webapp chain's logout. Uses {@link CookieAttributes#DEFAULT}.
    */
   public static ApiTokenRefreshSupport forPrimaryChain(
       final OAuth2AuthorizedClientRepository authorizedClientRepository,
       final OAuth2AuthorizedClientManager authorizedClientManager) {
+    return forPrimaryChain(
+        authorizedClientRepository, authorizedClientManager, CookieAttributes.DEFAULT);
+  }
+
+  public static ApiTokenRefreshSupport forPrimaryChain(
+      final OAuth2AuthorizedClientRepository authorizedClientRepository,
+      final OAuth2AuthorizedClientManager authorizedClientManager,
+      final CookieAttributes cookieAttributes) {
     return new ApiTokenRefreshSupport(
         authorizedClientRepository,
         authorizedClientManager,
         new CompositeLogoutHandler(
-            new CookieClearingLogoutHandler(SESSION_COOKIE, X_CSRF_TOKEN),
+            SecurityFilterChainSupport.cookieClearingLogoutHandler(
+                cookieAttributes, SESSION_COOKIE, X_CSRF_TOKEN),
             new SecurityContextLogoutHandler()));
   }
 
   /**
    * Support for a scoped API chain, clearing the scope's own session and CSRF cookies under the
    * scope's path — an unscoped clear would leave the browser holding a cookie it keeps presenting.
+   * Uses {@link CookieAttributes#DEFAULT}.
    */
   public static ApiTokenRefreshSupport forScope(
       final OAuth2AuthorizedClientRepository authorizedClientRepository,
@@ -72,15 +82,31 @@ public record ApiTokenRefreshSupport(
       final String basePath,
       final String scopedSessionCookieName,
       final String scopedCsrfCookieName) {
+    return forScope(
+        authorizedClientRepository,
+        authorizedClientManager,
+        basePath,
+        scopedSessionCookieName,
+        scopedCsrfCookieName,
+        CookieAttributes.DEFAULT);
+  }
+
+  public static ApiTokenRefreshSupport forScope(
+      final OAuth2AuthorizedClientRepository authorizedClientRepository,
+      final OAuth2AuthorizedClientManager authorizedClientManager,
+      final String basePath,
+      final String scopedSessionCookieName,
+      final String scopedCsrfCookieName,
+      final CookieAttributes cookieAttributes) {
     final var prefix = BasePaths.normalize(basePath, "basePath");
     return new ApiTokenRefreshSupport(
         authorizedClientRepository,
         authorizedClientManager,
         new CompositeLogoutHandler(
             SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
-                scopedSessionCookieName, prefix),
+                scopedSessionCookieName, prefix, cookieAttributes),
             SecurityFilterChainSupport.pathScopedCookieClearingLogoutHandler(
-                scopedCsrfCookieName, prefix),
+                scopedCsrfCookieName, prefix, cookieAttributes),
             new SecurityContextLogoutHandler()));
   }
 }

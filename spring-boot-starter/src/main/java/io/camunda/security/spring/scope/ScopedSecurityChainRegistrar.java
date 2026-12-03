@@ -19,6 +19,7 @@ import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.oidc.LazyClientRegistrationRepository;
 import io.camunda.security.spring.oidc.ScopedClientRegistrationFactory;
 import io.camunda.security.spring.oidc.ScopedJwtDecoderFactory;
+import io.camunda.security.spring.security.CookieAttributes;
 import io.camunda.security.spring.security.ScopedWebappSecurityChainBuilder;
 import io.camunda.security.spring.session.ScopedWebSessionRepositoryFactory;
 import io.camunda.security.spring.session.WebSessionRepositories;
@@ -29,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
@@ -37,6 +39,7 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.BeanDefinitionRegistryPostProcessor;
 import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.core.env.Environment;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
 import org.springframework.security.web.SecurityFilterChain;
@@ -262,7 +265,7 @@ final class ScopedSecurityChainRegistrar implements BeanDefinitionRegistryPostPr
    * no refresh filter: a BASIC scope holds no OAuth2 token, and an OIDC scope with no provider is
    * reported by the decoder supplier with a better message. See ADR-0039.
    */
-  private ApiTokenRefreshSupport getOrBuildRefreshSupport(
+  private @Nullable ApiTokenRefreshSupport getOrBuildRefreshSupport(
       final ConfigurableListableBeanFactory beanFactory,
       final ScopedSecurityDescriptor descriptor) {
     if (descriptor.authentication() == null
@@ -315,7 +318,8 @@ final class ScopedSecurityChainRegistrar implements BeanDefinitionRegistryPostPr
         authorizedClientManager,
         basePath,
         sessionCookieName(basePath),
-        csrfCookieName(basePath));
+        csrfCookieName(basePath),
+        CookieAttributes.from(beanFactory.getBean(Environment.class)));
   }
 
   /**

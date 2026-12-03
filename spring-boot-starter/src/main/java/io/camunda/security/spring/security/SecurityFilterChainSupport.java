@@ -28,6 +28,7 @@ import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.server.PathContainer;
@@ -46,6 +47,7 @@ import org.springframework.security.web.header.writers.CrossOriginResourcePolicy
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.pattern.PathPatternParser;
@@ -71,7 +73,7 @@ public final class SecurityFilterChainSupport {
   static Set<String> csrfAllowedPaths(
       final CamundaSecurityLibraryProperties properties,
       final SecurityPathPort pathPort,
-      final String cookiePath) {
+      final @Nullable String cookiePath) {
     final var allowedPaths = new HashSet<String>();
     allowedPaths.addAll(pathPort.unprotectedPaths());
     allowedPaths.addAll(pathPort.unprotectedApiPaths());
@@ -87,7 +89,7 @@ public final class SecurityFilterChainSupport {
    *
    * <p>Package-private for unit testing.
    */
-  static Set<String> csrfLogoutPaths(final String cookiePath) {
+  static Set<String> csrfLogoutPaths(final @Nullable String cookiePath) {
     final var logoutPaths = new HashSet<String>();
     addScopedPath(logoutPaths, LOGOUT_URL, cookiePath);
     return logoutPaths;
@@ -100,7 +102,7 @@ public final class SecurityFilterChainSupport {
    * paths.
    */
   private static void addScopedPath(
-      final Set<String> target, final String suffix, final String cookiePath) {
+      final Set<String> target, final String suffix, final @Nullable String cookiePath) {
     target.add(suffix);
     if (cookiePath != null && !cookiePath.isBlank()) {
       final var base = BasePaths.normalize(cookiePath, "cookiePath");
@@ -126,7 +128,7 @@ public final class SecurityFilterChainSupport {
    *
    * <p>Package-private for unit testing.
    */
-  static Set<String> csrfEnforcedPaths(final String cookiePath) {
+  static Set<String> csrfEnforcedPaths(final @Nullable String cookiePath) {
     final var enforcedPaths = new HashSet<String>();
     addScopedPath(enforcedPaths, LOGIN_URL, cookiePath);
     return enforcedPaths;
@@ -177,7 +179,8 @@ public final class SecurityFilterChainSupport {
   }
 
   /** Returns the first pattern matching {@code enforcedPath}, or {@code null}. */
-  static String firstMatchingPattern(final Set<String> patterns, final String enforcedPath) {
+  static @Nullable String firstMatchingPattern(
+      final Set<String> patterns, final String enforcedPath) {
     final var pathContainer = PathContainer.parsePath(enforcedPath);
     return patterns.stream()
         .filter(pattern -> PathPatternParser.defaultInstance.parse(pattern).matches(pathContainer))
@@ -227,27 +230,40 @@ public final class SecurityFilterChainSupport {
             && pathsMatcher.matches(request);
   }
 
+  static CookieAttributes cookieAttributes(final HttpSecurity http) {
+    final var context = http.getSharedObject(ApplicationContext.class);
+    return context != null
+        ? CookieAttributes.from(context.getEnvironment())
+        : CookieAttributes.DEFAULT;
+  }
+
+  /** Uses {@link CookieAttributes#DEFAULT}. */
   public static CookieCsrfTokenRepository cookieCsrfTokenRepository(
       final CamundaSecurityLibraryProperties properties) {
-    return buildCookieCsrfTokenRepository(properties, null, X_CSRF_TOKEN);
+    return buildCookieCsrfTokenRepository(properties, null, X_CSRF_TOKEN, CookieAttributes.DEFAULT);
   }
 
+  /** Uses {@link CookieAttributes#DEFAULT}. */
   public static CookieCsrfTokenRepository cookieCsrfTokenRepository(
-      final CamundaSecurityLibraryProperties properties, final String cookiePath) {
-    return buildCookieCsrfTokenRepository(properties, resolveCookiePath(cookiePath), X_CSRF_TOKEN);
+      final CamundaSecurityLibraryProperties properties, final @Nullable String cookiePath) {
+    return buildCookieCsrfTokenRepository(
+        properties, resolveCookiePath(cookiePath), X_CSRF_TOKEN, CookieAttributes.DEFAULT);
   }
 
+  /** Uses {@link CookieAttributes#DEFAULT}. */
   public static CookieCsrfTokenRepository cookieCsrfTokenRepository(
       final CamundaSecurityLibraryProperties properties,
-      final String cookiePath,
+      final @Nullable String cookiePath,
       final String cookieName) {
-    return buildCookieCsrfTokenRepository(properties, resolveCookiePath(cookiePath), cookieName);
+    return buildCookieCsrfTokenRepository(
+        properties, resolveCookiePath(cookiePath), cookieName, CookieAttributes.DEFAULT);
   }
 
   private static CookieCsrfTokenRepository buildCookieCsrfTokenRepository(
       final CamundaSecurityLibraryProperties properties,
-      final String resolvedCookiePath,
-      final String cookieName) {
+      final @Nullable String resolvedCookiePath,
+      final String cookieName,
+      final CookieAttributes cookieAttributes) {
     Objects.requireNonNull(cookieName, "cookieName must not be null");
     if (cookieName.isBlank()) {
       throw new IllegalArgumentException("cookieName must not be blank");
@@ -256,7 +272,13 @@ public final class SecurityFilterChainSupport {
     repository.setHeaderName(X_CSRF_TOKEN);
     repository.setCookieName(cookieName);
     final boolean httpOnly = properties.getCsrf().isCookieHttpOnly();
-    repository.setCookieCustomizer(builder -> builder.httpOnly(httpOnly));
+    repository.setCookieCustomizer(
+        builder -> {
+          builder.httpOnly(httpOnly).sameSite(cookieAttributes.sameSite());
+          if (cookieAttributes.secure() != null) {
+            builder.secure(cookieAttributes.secure());
+          }
+        });
     if (resolvedCookiePath != null) {
       repository.setCookiePath(resolvedCookiePath);
     }
@@ -268,7 +290,7 @@ public final class SecurityFilterChainSupport {
    * input is null or blank. A root base path that normalizes to {@code ""} is mapped to {@code "/"}
    * because a cookie {@code Path} attribute cannot be the empty string.
    */
-  private static String resolveCookiePath(final String cookiePath) {
+  private static @Nullable String resolveCookiePath(final @Nullable String cookiePath) {
     if (cookiePath == null || cookiePath.isBlank()) {
       return null;
     }
@@ -301,7 +323,7 @@ public final class SecurityFilterChainSupport {
       final HttpSecurity http,
       final CamundaSecurityLibraryProperties properties,
       final SecurityPathPort pathPort,
-      final String cookiePath)
+      final @Nullable String cookiePath)
       throws Exception {
     applyCsrfConfiguration(http, properties, pathPort, cookiePath, X_CSRF_TOKEN);
   }
@@ -310,7 +332,7 @@ public final class SecurityFilterChainSupport {
       final HttpSecurity http,
       final CamundaSecurityLibraryProperties properties,
       final SecurityPathPort pathPort,
-      final String cookiePath,
+      final @Nullable String cookiePath,
       final String csrfCookieName)
       throws Exception {
     if (!properties.getCsrf().isEnabled()) {
@@ -339,7 +361,7 @@ public final class SecurityFilterChainSupport {
   static void applyCsrfConfiguration(
       final HttpSecurity http,
       final CamundaSecurityLibraryProperties properties,
-      final String cookiePath,
+      final @Nullable String cookiePath,
       final String csrfCookieName,
       final RequestMatcher protectionMatcher,
       final OncePerRequestFilter tokenResponseFilter)
@@ -350,7 +372,8 @@ public final class SecurityFilterChainSupport {
     }
     final String resolvedCookiePath = resolveCookiePath(cookiePath);
     final CookieCsrfTokenRepository repo =
-        buildCookieCsrfTokenRepository(properties, resolvedCookiePath, csrfCookieName);
+        buildCookieCsrfTokenRepository(
+            properties, resolvedCookiePath, csrfCookieName, cookieAttributes(http));
     final CsrfTokenRepository csrfTokenRepository =
         (resolvedCookiePath != null)
             ? new ContextPathScopedCsrfTokenRepository(repo, resolvedCookiePath)
@@ -473,12 +496,13 @@ public final class SecurityFilterChainSupport {
     return csrfTokenResponseHeaderFilter(null);
   }
 
-  public static OncePerRequestFilter csrfTokenResponseHeaderFilter(final String cookiePath) {
+  public static OncePerRequestFilter csrfTokenResponseHeaderFilter(
+      final @Nullable String cookiePath) {
     return csrfTokenResponseHeaderFilter(PathPatternRequestMatcher.withDefaults(), cookiePath);
   }
 
   static OncePerRequestFilter csrfTokenResponseHeaderFilter(
-      final PathPatternRequestMatcher.Builder builder, final String cookiePath) {
+      final PathPatternRequestMatcher.Builder builder, final @Nullable String cookiePath) {
     final RequestMatcher loginMatcher =
         CsrfProtectionRequestMatcher.buildPathsMatcher(builder, csrfEnforcedPaths(cookiePath));
     final RequestMatcher logoutMatcher =
@@ -640,20 +664,45 @@ public final class SecurityFilterChainSupport {
    * A {@link LogoutHandler} that expires a single cookie under the given path, so a path-scoped
    * cookie is cleared on exactly the path it was set on. Shared by the scoped webapp chain's logout
    * and by {@link io.camunda.security.spring.scope.ApiTokenRefreshSupport}, whose forced logout on
-   * a failed token refresh has to clear the very same cookies.
+   * a failed token refresh has to clear the very same cookies. Uses {@link
+   * CookieAttributes#DEFAULT}.
    *
    * @param cookieName the cookie to expire
    * @param cookiePath the path the cookie was set on, without the servlet context path
    */
   public static LogoutHandler pathScopedCookieClearingLogoutHandler(
       final String cookieName, final String cookiePath) {
+    return pathScopedCookieClearingLogoutHandler(cookieName, cookiePath, CookieAttributes.DEFAULT);
+  }
+
+  public static LogoutHandler pathScopedCookieClearingLogoutHandler(
+      final String cookieName, final String cookiePath, final CookieAttributes cookieAttributes) {
     return (request, response, authentication) -> {
       final var cookie = new jakarta.servlet.http.Cookie(cookieName, "");
       cookie.setMaxAge(0);
       // Prepend the context path so the clear path matches the set path under any deployment.
       // request.getContextPath() is a deployment constant — same value for every request.
       cookie.setPath(request.getContextPath() + cookiePath);
+      cookieAttributes.applyTo(cookie, request);
       response.addCookie(cookie);
+    };
+  }
+
+  /**
+   * Expires the given cookies with the given attributes. The path is the same as in Spring
+   * Security's {@code CookieClearingLogoutHandler}. That handler cannot set {@code SameSite}.
+   */
+  public static LogoutHandler cookieClearingLogoutHandler(
+      final CookieAttributes cookieAttributes, final String... cookieNames) {
+    return (request, response, authentication) -> {
+      final var contextPath = request.getContextPath();
+      for (final var cookieName : cookieNames) {
+        final var cookie = new jakarta.servlet.http.Cookie(cookieName, null);
+        cookie.setMaxAge(0);
+        cookie.setPath(StringUtils.hasText(contextPath) ? contextPath : "/");
+        cookieAttributes.applyTo(cookie, request);
+        response.addCookie(cookie);
+      }
     };
   }
 }

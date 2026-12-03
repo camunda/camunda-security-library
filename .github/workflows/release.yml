@@ -207,11 +207,15 @@ jobs:
           fi
 
       - name: Install Maven Central GPG Key
+        env:
+          # Pass the keys as data. Inlined into the script, the shell would parse them.
+          GPG_SIGNING_KEY_SEC: ${{ steps.secrets.outputs.MAVEN_CENTRAL_GPG_SIGNING_KEY_SEC }}
+          GPG_SIGNING_KEY_PUB: ${{ steps.secrets.outputs.MAVEN_CENTRAL_GPG_SIGNING_KEY_PUB }}
         run: |
-          echo -n "${{ steps.secrets.outputs.MAVEN_CENTRAL_GPG_SIGNING_KEY_SEC }}" \
+          printf '%s' "${GPG_SIGNING_KEY_SEC}" \
             | base64 --decode \
             | gpg -q --allow-secret-key-import --import --no-tty --batch --yes
-          echo -n "${{ steps.secrets.outputs.MAVEN_CENTRAL_GPG_SIGNING_KEY_PUB }}" \
+          printf '%s' "${GPG_SIGNING_KEY_PUB}" \
             | base64 --decode \
             | gpg -q --import --no-tty --batch --yes
 

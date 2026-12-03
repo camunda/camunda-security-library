@@ -1,5 +1,5 @@
 ---
-status: Accepted
+status: Superseded by ADR-0052
 ---
 
 # ADR-0008: CSL authz enums as the canonical source for Service, Search, Exporter, and Persistence layers
@@ -8,7 +8,7 @@ status: Accepted
 
 ## Status
 
-Accepted
+Superseded by ADR-0052
 
 ## Context
 

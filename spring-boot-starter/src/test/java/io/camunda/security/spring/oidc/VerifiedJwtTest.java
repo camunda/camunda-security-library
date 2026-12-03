@@ -42,6 +42,13 @@ class VerifiedJwtTest {
     assertThat(new VerifiedJwt(jwt(), null).principalClaims()).isEmpty();
   }
 
+  @Test
+  void shouldCarryTheClaimsWhenTheUsernameClaimIsNotConfigured() {
+    final var claims = new OidcPrincipalClaims(null, "azp", false);
+
+    assertThat(new VerifiedJwt(jwt(), claims).principalClaims()).contains(claims);
+  }
+
   /** A session can hold the token, so the claims must survive serialization. */
   @Test
   void shouldKeepThePrincipalClaimsThroughSerialization() throws Exception {

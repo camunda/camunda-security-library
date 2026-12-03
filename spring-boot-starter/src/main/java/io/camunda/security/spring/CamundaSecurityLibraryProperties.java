@@ -8,14 +8,18 @@
 package io.camunda.security.spring;
 
 import io.camunda.security.api.model.config.*;
+import io.camunda.security.api.model.config.client.OutboundClientConfiguration;
 import io.camunda.security.api.model.config.headers.HeaderConfiguration;
 import io.camunda.security.api.model.config.initialization.InitializationConfiguration;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import io.camunda.security.spring.oidc.ScopedClientRegistrationFactory;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -55,6 +59,7 @@ public class CamundaSecurityLibraryProperties {
   private HeaderConfiguration httpHeaders = new HeaderConfiguration();
   private SaasConfiguration saas = new SaasConfiguration();
   private SessionConfiguration session = new SessionConfiguration();
+  private Map<String, OutboundClientConfiguration> client = new LinkedHashMap<>();
 
   /**
    * The ID validation pattern is configurable with the intention to:
@@ -66,7 +71,7 @@ public class CamundaSecurityLibraryProperties {
    */
   private String idValidationPattern = DEFAULT_ID_REGEX;
 
-  private Pattern compiledIdValidationPattern;
+  private @Nullable Pattern compiledIdValidationPattern;
 
   public AuthenticationConfiguration getAuthentication() {
     return authentication;
@@ -98,6 +103,15 @@ public class CamundaSecurityLibraryProperties {
 
   public void setMultiTenancy(final MultiTenancyConfiguration multiTenancy) {
     this.multiTenancy = multiTenancy;
+  }
+
+  /** Named outbound clients, bound from {@code camunda.security.client.<name>}. */
+  public Map<String, OutboundClientConfiguration> getClient() {
+    return client;
+  }
+
+  public void setClient(final Map<String, OutboundClientConfiguration> client) {
+    this.client = client != null ? client : new LinkedHashMap<>();
   }
 
   public boolean isApiProtected() {
@@ -140,7 +154,7 @@ public class CamundaSecurityLibraryProperties {
    * The OIDC {@code max_age} to send on authorization requests: the session idle timeout when
    * running in SaaS, {@code null} (send none) otherwise. See ADR-0031.
    */
-  public Duration oidcAuthorizeMaxAge() {
+  public @Nullable Duration oidcAuthorizeMaxAge() {
     return saas.isConfigured() ? session.getMaxInactiveInterval() : null;
   }
 
@@ -158,10 +172,8 @@ public class CamundaSecurityLibraryProperties {
   }
 
   public Pattern getCompiledIdValidationPattern() {
-    if (compiledIdValidationPattern == null) {
-      validateIdValidationPattern();
-    }
-    return compiledIdValidationPattern;
+    final var compiled = compiledIdValidationPattern;
+    return compiled != null ? compiled : validateIdValidationPattern();
   }
 
   public Pattern getCompiledGroupIdValidationPattern() {
@@ -218,13 +230,15 @@ public class CamundaSecurityLibraryProperties {
     }
   }
 
-  private void validateIdValidationPattern() {
+  private Pattern validateIdValidationPattern() {
     if (idValidationPattern == null) {
       throw new IllegalStateException("camunda.security.id-validation-pattern must not be null");
     }
 
     try {
-      compiledIdValidationPattern = Pattern.compile(idValidationPattern);
+      final var compiled = Pattern.compile(idValidationPattern);
+      compiledIdValidationPattern = compiled;
+      return compiled;
     } catch (final PatternSyntaxException exception) {
       throw new IllegalStateException(
           "Invalid regex for camunda.security.id-validation-pattern: " + idValidationPattern,

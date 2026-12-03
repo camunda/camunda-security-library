@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.camunda</groupId>
         <artifactId>camunda-security-library</artifactId>
-        <version>1.4.0-SNAPSHOT</version>
+        <version>1.5.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>camunda-security-library-spring-boot-starter</artifactId>
@@ -16,6 +16,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.camunda</groupId>
             <artifactId>camunda-security-library-api</artifactId>
             <version>${project.version}</version>
@@ -23,6 +27,11 @@
         <dependency>
             <groupId>io.camunda</groupId>
             <artifactId>camunda-security-library-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.camunda</groupId>
+            <artifactId>camunda-security-library-client</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
@@ -141,6 +150,21 @@
         </dependency>
 
         <!-- Test only. -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-test</artifactId>
