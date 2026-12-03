@@ -9,11 +9,13 @@ package io.camunda.security.spring.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
 import io.camunda.security.api.model.Either;
 import io.camunda.security.api.model.authz.AuthorizationRejection;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.PermissionType;
+import io.camunda.security.api.model.exception.CamundaAuthenticationException;
 import io.camunda.security.core.auth.RequiredAuthorization;
 import io.camunda.security.core.port.in.AuthorizationCheckPort;
 import io.camunda.security.spring.spi.WebAppAccessDeniedHandlerPort;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -262,14 +265,25 @@ class WebAppAuthorizationCheckFilterTest {
       final WebAppProviderPort webAppProvider,
       final AuthorizationCheckPort checkPort,
       final WebAppAccessDeniedHandlerPort deniedHandler,
-      final CamundaAuthentication authentication) {
+      final @Nullable CamundaAuthentication authentication) {
     return new WebAppAuthorizationCheckFilter(
         true,
         webAppProvider,
         checkPort,
         deniedHandler,
-        () -> authentication,
+        providerOf(authentication),
         DEFAULT_STATIC_RESOURCE_SUFFIXES);
+  }
+
+  /** A provider without an authentication throws, as the contract requires. */
+  private static CamundaAuthenticationProvider providerOf(
+      final @Nullable CamundaAuthentication authentication) {
+    return () -> {
+      if (authentication == null) {
+        throw new CamundaAuthenticationException("no authentication");
+      }
+      return authentication;
+    };
   }
 
   private static WebAppAuthorizationCheckFilter filterAsking(
@@ -281,7 +295,7 @@ class WebAppAuthorizationCheckFilterTest {
         new RecordingWebAppProvider(webApp),
         new RecordingCheckPort(false),
         new RecordingDeniedHandler(),
-        () -> authentication,
+        providerOf(authentication),
         DEFAULT_STATIC_RESOURCE_SUFFIXES);
   }
 
