@@ -14,6 +14,7 @@ import io.camunda.security.api.context.CamundaAuthenticationHolder;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.context.MembershipResolutionContextPropagator;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.CamundaAuthenticationException;
 import io.camunda.security.core.authz.LazyTokenClaimsConverter;
 import io.camunda.security.core.port.out.MembershipPort;
 import io.camunda.security.spring.CamundaSecurityConfiguration;
@@ -101,10 +102,11 @@ class CamundaAuthenticationBeansConfigurationTest {
   }
 
   @Test
-  void authenticationProviderReturnsNullForNullSpringAuthenticationWhenApiIsProtected() {
+  void
+      authenticationProviderReportsNoAuthenticationForNullSpringAuthenticationWhenApiIsProtected() {
     // regression test for #175: a permit-all webapp path leaves SecurityContextHolder's
     // Authentication null; with no converter registered to handle null (unprotected-api=false,
-    // the default), resolution must return null rather than throw CamundaAuthenticationException.
+    // the default), hasAuthentication() must report false rather than throw.
     final var mockRequest = new MockHttpServletRequest();
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(mockRequest));
     try {
@@ -114,7 +116,7 @@ class CamundaAuthenticationBeansConfigurationTest {
               ctx -> {
                 SecurityContextHolder.clearContext();
                 final var provider = ctx.getBean(CamundaAuthenticationProvider.class);
-                assertThat(provider.getCamundaAuthentication()).isNull();
+                assertThat(provider.hasAuthentication()).isFalse();
               });
     } finally {
       RequestContextHolder.resetRequestAttributes();
@@ -275,7 +277,12 @@ class CamundaAuthenticationBeansConfigurationTest {
     static final class StubProvider implements CamundaAuthenticationProvider {
       @Override
       public CamundaAuthentication getCamundaAuthentication() {
-        return null;
+        throw new CamundaAuthenticationException("no authentication");
+      }
+
+      @Override
+      public boolean hasAuthentication() {
+        return false;
       }
     }
   }

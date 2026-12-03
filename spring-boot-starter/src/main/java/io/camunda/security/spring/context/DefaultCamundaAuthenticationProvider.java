@@ -11,6 +11,7 @@ import io.camunda.security.api.context.CamundaAuthenticationConverter;
 import io.camunda.security.api.context.CamundaAuthenticationHolder;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.CamundaAuthenticationException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,11 +72,25 @@ public class DefaultCamundaAuthenticationProvider implements CamundaAuthenticati
    *       {@code null} result clears the holder.
    * </ul>
    *
-   * @return the resolved {@link CamundaAuthentication}, or {@code null} if neither the holder nor
-   *     the converter can produce one
+   * @return the resolved {@link CamundaAuthentication}
+   * @throws CamundaAuthenticationException if neither the holder nor the converter can produce one
    */
   @Override
-  public @Nullable CamundaAuthentication getCamundaAuthentication() {
+  public CamundaAuthentication getCamundaAuthentication() {
+    final var result = resolve();
+    if (result == null) {
+      throw new CamundaAuthenticationException(
+          "No camunda authentication available for the current request");
+    }
+    return result;
+  }
+
+  @Override
+  public boolean hasAuthentication() {
+    return resolve() != null;
+  }
+
+  private @Nullable CamundaAuthentication resolve() {
     final var springBasedAuthentication = SecurityContextHolder.getContext().getAuthentication();
 
     final var fromHolder = holder.get();
