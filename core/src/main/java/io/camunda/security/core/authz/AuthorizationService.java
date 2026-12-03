@@ -216,14 +216,9 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       final CamundaAuthentication authentication,
       final RequiredAuthorization<T> authorization,
       final List<String> requestedResourceIds) {
-    final var resourceType = authorization.resourceType();
-    final var permissionType = authorization.permissionType();
-    if (resourceType == null || permissionType == null) {
-      throw new IllegalArgumentException(
-          ("An authorization check needs a resource type and a permission type"
-                  + " (resourceType=%s, permissionType=%s)")
-              .formatted(resourceType, permissionType));
-    }
+    requireResourceAndPermissionType(authorization);
+    final var resourceType = Objects.requireNonNull(authorization.resourceType());
+    final var permissionType = Objects.requireNonNull(authorization.permissionType());
     final List<String> resourceIds =
         requestedResourceIds.isEmpty()
             ? List.of(AuthorizationScope.WILDCARD_CHAR)
@@ -276,6 +271,11 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    * authorization}, or the ID that its {@code resourceIdSupplier} finds for {@code resource}. With
    * no ID, the principal needs a grant on all resources ({@code *}).
    *
+   * <p>If {@code authorization} has no resource IDs, no {@code resourceIdSupplier} and no resource
+   * property names, the principal needs a grant on all resources ({@code *}). This is also true for
+   * a resource type with a {@link ResourceAttributeExtractor}. Only global roles count for that
+   * grant.
+   *
    * @param resource the resource instance to evaluate the property against; on the conditional role
    *     check, also the source of the resource attributes and of the resource ID
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
@@ -283,9 +283,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    *     check, a resource without an ID gives a {@link AuthorizationRejection.Permission} (or
    *     {@link AuthorizationRejection.Tenant} for {@link AuthorizationResourceType#TENANT}) with a
    *     {@code null} resource ID.
-   * @throws IllegalArgumentException on the conditional role check if {@code authorization} has no
-   *     resource IDs, no {@code resourceIdSupplier} and no resource property names; also if {@code
-   *     authorization} has no resource property names and no resource type or permission type
+   * @throws IllegalArgumentException if {@code authorization} has no resource type or no permission
+   *     type
    * @throws NullPointerException on the conditional role check if {@code resource} is {@code null}
    */
   @Override
@@ -299,8 +298,10 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      final var resourceType = authorization.resourceType();
-      if (resourceType != null && attributeExtractorRegistry.hasExtractorsFor(resourceType)) {
+      requireResourceAndPermissionType(authorization);
+      final var resourceType = Objects.requireNonNull(authorization.resourceType());
+      if (attributeExtractorRegistry.hasExtractorsFor(resourceType)
+          && hasConditionalTarget(authorization)) {
         return checkConditionalRoles(authentication, authorization, resource);
       }
 
@@ -342,14 +343,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       final RequiredAuthorization<T> authorization,
       final T resource) {
     Objects.requireNonNull(resource, "resource");
-    final boolean checksResourceIds =
-        authorization.hasAnyResourceIds() || authorization.resourceIdSupplier() != null;
-    if (!checksResourceIds && !authorization.hasAnyResourcePropertyNames()) {
-      throw new IllegalArgumentException(
-          ("A check on resource type %s, which has a ResourceAttributeExtractor, needs resource IDs,"
-                  + " a resourceIdSupplier or resource property names")
-              .formatted(authorization.resourceType()));
-    }
+    final boolean checksResourceIds = checksResourceIds(authorization);
     final var resourceType = Objects.requireNonNull(authorization.resourceType());
     final Set<String> conditionalRoleIds =
         conditionalRoleEvaluator.applicableRoleIds(authentication, resourceType, resource);
@@ -407,6 +401,28 @@ public final class AuthorizationService implements AuthorizationCheckPort {
             resourceType,
             Objects.requireNonNull(authorization.permissionType()),
             new TreeSet<>(Objects.requireNonNull(authorization.resourcePropertyNames()))));
+  }
+
+  private static void requireResourceAndPermissionType(
+      final RequiredAuthorization<?> authorization) {
+    if (authorization.resourceType() == null || authorization.permissionType() == null) {
+      throw new IllegalArgumentException(
+          ("An authorization check needs a resource type and a permission type"
+                  + " (resourceType=%s, permissionType=%s)")
+              .formatted(authorization.resourceType(), authorization.permissionType()));
+    }
+  }
+
+  private static boolean checksResourceIds(final RequiredAuthorization<?> authorization) {
+    return authorization.hasAnyResourceIds() || authorization.resourceIdSupplier() != null;
+  }
+
+  /**
+   * A requirement with no IDs, no supplier and no property names asks about any resource. The
+   * conditions of a membership say nothing about that, so the check by resource ID handles it.
+   */
+  private static boolean hasConditionalTarget(final RequiredAuthorization<?> authorization) {
+    return checksResourceIds(authorization) || authorization.hasAnyResourcePropertyNames();
   }
 
   private static <T> List<String> resourceIdsOf(

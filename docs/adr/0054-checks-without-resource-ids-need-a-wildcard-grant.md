@@ -22,10 +22,10 @@ In Camunda 8.9, the engine used a different rule. A request without resource IDs
 A requirement with no IDs, or an empty ID list, means "this operation on any resource of this type". Thus the principal must hold a grant on `*`. A grant on one resource ID is not sufficient. This restores the Camunda 8.9 rule.
 
 **D2. A property-based check without resource property names is evaluated by resource ID.**
-It uses the resource IDs of the requirement, or the ID its `resourceIdSupplier` finds for the resource. If there are none, it uses `*`, as in D1. A check never allows without a grant while authorization is enabled. A property-based check with property names does not change.
+It uses the resource IDs of the requirement, or the ID its `resourceIdSupplier` finds for the resource. If there are none, it uses `*`, as in D1. This is also true for a resource type with a `ResourceAttributeExtractor` ([ADR-0041](0041-conditional-memberships.md)) when the requirement has no IDs, no supplier and no property names. There, only global roles count, because the conditions of a membership say nothing about all resources. A check never allows without a grant while authorization is enabled. A property-based check with property names does not change.
 
 **D3. A requirement that cannot be evaluated fails fast.**
-A requirement without a resource type or a permission type throws `IllegalArgumentException`. The check does not allow or deny it silently. The conditional role path already fails in the same way for a requirement it cannot evaluate.
+A requirement without a resource type or a permission type throws `IllegalArgumentException`, on every overload and every path. The check does not allow or deny it silently.
 
 **D4. A denied check without resource IDs names `*` as the resource.**
 The rejection is `AuthorizationRejection.Permission(type, permission, "*")`, or `AuthorizationRejection.Tenant("*")` for the `TENANT` resource type. Hosts map it as they map a denied `*` check today. A `null` resource ID would break host rejection mappers that read the ID.

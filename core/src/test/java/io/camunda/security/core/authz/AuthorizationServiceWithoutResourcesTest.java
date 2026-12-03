@@ -388,6 +388,31 @@ class AuthorizationServiceWithoutResourcesTest {
         .hasMessage(MISSING_TYPE_MESSAGE.formatted(USER_TASK, null));
   }
 
+  @Test
+  void propertyCheckWithPropertyNamesFailsFastWhenAPermissionTypeIsMissing() {
+    // given
+    final var noPermission =
+        RequiredAuthorization.<String>of(b -> b.userTask().authorizedByAssignee());
+
+    // when / then
+    assertThatThrownBy(() -> service.check(alice, noPermission, "task"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(MISSING_TYPE_MESSAGE.formatted(USER_TASK, null));
+  }
+
+  @Test
+  void propertyCheckWithPropertyNamesFailsFastWhenAResourceTypeIsMissing() {
+    // given
+    final var noType =
+        RequiredAuthorization.<String>of(
+            b -> b.permissionType(PermissionType.READ_USER_TASK).authorizedByAssignee());
+
+    // when / then
+    assertThatThrownBy(() -> service.check(alice, noType, "task"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ_USER_TASK));
+  }
+
   private static RequiredAuthorization<String> readTaskBySupplier(
       final Function<String, @Nullable String> resourceIdSupplier) {
     return RequiredAuthorization.<String>of(
