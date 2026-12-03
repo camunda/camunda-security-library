@@ -214,8 +214,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       final CamundaAuthentication authentication,
       final RequiredAuthorization<T> authorization,
       final List<String> requestedResourceIds) {
-    requireResourceAndPermissionType(authorization);
-    final var resourceType = Objects.requireNonNull(authorization.resourceType());
+    requirePermissionType(authorization);
+    final var resourceType = authorization.resourceType();
     final var permissionType = Objects.requireNonNull(authorization.permissionType());
     final List<String> resourceIds =
         requestedResourceIds.isEmpty()
@@ -296,8 +296,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      requireResourceAndPermissionType(authorization);
-      final var resourceType = Objects.requireNonNull(authorization.resourceType());
+      requirePermissionType(authorization);
+      final var resourceType = authorization.resourceType();
       if (attributeExtractorRegistry.hasExtractorsFor(resourceType)
           && hasConditionalTarget(authorization)) {
         return checkConditionalRoles(authentication, authorization, resource);
@@ -328,7 +328,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
           authorization.resourceType());
       return Either.left(
           new AuthorizationRejection.Property(
-              Objects.requireNonNull(authorization.resourceType()),
+              authorization.resourceType(),
               Objects.requireNonNull(authorization.permissionType()),
               sortedDeclaredPropertyNames));
     } finally {
@@ -342,7 +342,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       final T resource) {
     Objects.requireNonNull(resource, "resource");
     final boolean checksResourceIds = checksResourceIds(authorization);
-    final var resourceType = Objects.requireNonNull(authorization.resourceType());
+    final var resourceType = authorization.resourceType();
     final Set<String> conditionalRoleIds =
         conditionalRoleEvaluator.applicableRoleIds(authentication, resourceType, resource);
 
@@ -401,13 +401,11 @@ public final class AuthorizationService implements AuthorizationCheckPort {
             new TreeSet<>(Objects.requireNonNull(authorization.resourcePropertyNames()))));
   }
 
-  private static void requireResourceAndPermissionType(
-      final RequiredAuthorization<?> authorization) {
-    if (authorization.resourceType() == null || authorization.permissionType() == null) {
+  private static void requirePermissionType(final RequiredAuthorization<?> authorization) {
+    if (authorization.permissionType() == null) {
       throw new IllegalArgumentException(
-          ("An authorization check needs a resource type and a permission type"
-                  + " (resourceType=%s, permissionType=%s)")
-              .formatted(authorization.resourceType(), authorization.permissionType()));
+          "An authorization check on resource type %s needs a permission type"
+              .formatted(authorization.resourceType()));
     }
   }
 
