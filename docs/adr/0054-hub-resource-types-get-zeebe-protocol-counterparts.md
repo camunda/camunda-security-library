@@ -35,7 +35,7 @@ types that have no Zeebe counterpart, which would amend ADR-0008.
   type category. ADR-0008 stands.
 - **D2.** The Zeebe-protocol enum value, its SBE schema change and the `AuthzModelMapper` entry are
   host work in `camunda/camunda`. They are out of CSL's own scope and are tracked by
-  [camunda/camunda#66943](https://github.com/camunda/camunda/issues/66943). This CSL change adds
+  [camunda/camunda#72245](https://github.com/camunda/camunda/issues/72245). This CSL change adds
   only the enum values.
 - **D3.** This ADR records the choice. It does not supersede ADR-0008.
 
@@ -60,5 +60,5 @@ types that have no Zeebe counterpart, which would amend ADR-0008.
 
 - Issue [#813](https://github.com/camunda/camunda-security-library/issues/813), question 1.
 - [ADR-0008](0008-authz-enum-ownership-and-layered-usage.md).
-- [camunda/camunda#66943](https://github.com/camunda/camunda/issues/66943) (Orchestration Cluster
+- [camunda/camunda#72245](https://github.com/camunda/camunda/issues/72245) (Orchestration Cluster
   work).
