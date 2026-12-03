@@ -47,7 +47,9 @@ class AuthzResourceEnumParityTest {
                   PermissionType.UPDATE,
                   PermissionType.DELETE)),
           entry("COMMENT", Set.of(PermissionType.CREATE, PermissionType.READ)),
-          entry("ENVIRONMENT", Set.of(PermissionType.READ, PermissionType.UPDATE)),
+          entry(
+              "ENVIRONMENT",
+              Set.of(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY)),
           entry(
               "FILE",
               Set.of(
@@ -61,6 +63,7 @@ class AuthzResourceEnumParityTest {
                   PermissionType.EXECUTE,
                   PermissionType.SHARE)),
           entry("GIT_SYNC", Set.of(PermissionType.READ, PermissionType.UPDATE)),
+          entry("ORGANIZATION", Set.of(PermissionType.READ, PermissionType.UPDATE)),
           entry(
               "PROJECT",
               Set.of(

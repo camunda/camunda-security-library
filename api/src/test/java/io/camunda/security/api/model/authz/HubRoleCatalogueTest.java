@@ -17,6 +17,7 @@ import static io.camunda.security.api.model.authz.AuthorizationResourceType.ENVI
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE_VERSION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.GIT_SYNC;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.ORGANIZATION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROJECT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROJECT_SNAPSHOT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.WORKSPACE;
@@ -43,8 +44,6 @@ import org.junit.jupiter.params.provider.MethodSource;
  * change. The deferred grants, for the record:
  *
  * <ul>
- *   <li>{@code ORGANIZATION} read/update — every organization role (issue Q4 overlap with {@code
- *       SYSTEM}, Q5 billing/ownership transfer).
  *   <li>{@code IDP_APPLICATION} — workspace roles and the API create role's document uploads (Q8;
  *       may fold into {@code FILE}/{@code PROJECT}).
  *   <li>{@code CATALOG PUBLISH} — Q7 (Shared-resources / Catalog integration).
@@ -136,7 +135,10 @@ class HubRoleCatalogueTest {
                       PermissionType.DELETE,
                       PermissionType.RESTORE)),
               entry(COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ)),
-              entry(ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.UPDATE)),
+              entry(
+                  ENVIRONMENT,
+                  Set.of(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY)),
+              entry(ORGANIZATION, Set.of(PermissionType.READ, PermissionType.UPDATE)),
               entry(GIT_SYNC, Set.of(PermissionType.READ, PermissionType.UPDATE)),
               entry(
                   WORKSPACE_MEMBERSHIP,
@@ -146,8 +148,8 @@ class HubRoleCatalogueTest {
                       PermissionType.UPDATE,
                       PermissionType.DELETE))));
 
-  // Organization Owner adds billing/ownership transfer (ORGANIZATION-level, deferred); among
-  // implemented types its grants equal the Admin's.
+  // Organization Owner adds billing and ownership transfer (#813 Q5, not in the catalogue yet).
+  // Among the catalogue types, its grants equal the Admin's.
   private static final Role ORGANIZATION_OWNER =
       new Role("Organization Owner", ORGANIZATION_ADMIN.grants());
 
@@ -155,6 +157,7 @@ class HubRoleCatalogueTest {
       new Role(
           "DevOps",
           Map.of(
+              ORGANIZATION, Set.of(PermissionType.READ),
               WORKSPACE, Set.of(PermissionType.CREATE),
               CLUSTER,
                   Set.of(
@@ -171,6 +174,7 @@ class HubRoleCatalogueTest {
       new Role(
           "Analyst",
           Map.of(
+              ORGANIZATION, Set.of(PermissionType.READ),
               WORKSPACE, Set.of(PermissionType.CREATE),
               CLUSTER, Set.of(PermissionType.READ),
               CATALOG, Set.of(PermissionType.READ, PermissionType.READ_USAGE_METRIC),
@@ -181,6 +185,7 @@ class HubRoleCatalogueTest {
       new Role(
           "Member",
           Map.of(
+              ORGANIZATION, Set.of(PermissionType.READ),
               WORKSPACE, Set.of(PermissionType.CREATE),
               CLUSTER, Set.of(PermissionType.READ),
               CATALOG, Set.of(PermissionType.READ),
@@ -235,7 +240,8 @@ class HubRoleCatalogueTest {
                       PermissionType.DELETE,
                       PermissionType.RESTORE),
               COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
-              ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.UPDATE),
+              ENVIRONMENT,
+                  Set.of(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY),
               GIT_SYNC, Set.of(PermissionType.READ, PermissionType.UPDATE),
               CATALOG_ASSET, Set.of(PermissionType.READ),
               WORKSPACE_MEMBERSHIP,
@@ -284,7 +290,7 @@ class HubRoleCatalogueTest {
                       PermissionType.DELETE,
                       PermissionType.RESTORE),
               COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
-              ENVIRONMENT, Set.of(PermissionType.READ),
+              ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.DEPLOY),
               GIT_SYNC, Set.of(PermissionType.READ),
               CATALOG_ASSET, Set.of(PermissionType.READ),
               WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ)));

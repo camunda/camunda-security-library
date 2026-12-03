@@ -184,6 +184,19 @@ class ResourceTypeTest {
   }
 
   @Test
+  void organizationSupportsReadUpdate() {
+    assertThat(ResourceType.ORGANIZATION.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(PermissionType.READ, PermissionType.UPDATE);
+  }
+
+  @Test
+  void environmentSupportsReadUpdateDeploy() {
+    assertThat(ResourceType.ENVIRONMENT.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY);
+  }
+
+  @Test
   void businessValueSupportsReadOnly() {
     assertThat(ResourceType.BUSINESS_VALUE.getSupportedPermissionTypes())
         .containsExactly(PermissionType.READ);
@@ -207,6 +220,7 @@ class ResourceTypeTest {
             "COMMENT",
             "ENVIRONMENT",
             "GIT_SYNC",
+            "ORGANIZATION",
             "PROJECT",
             "PROJECT_SNAPSHOT",
             "FILE_VERSION",
