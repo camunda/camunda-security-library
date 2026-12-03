@@ -4,7 +4,7 @@
 
 **Deciders**: Ben Sheppard (Ben-Sheppard)
 
-**Status**: Accepted (1.2.3)
+**Status**: Accepted (1.5.0)
 
 **Purpose**: Record that Hub-only authorization resource types are added to the CSL enums with
 matching Zeebe-protocol counterparts, under the existing ADR-0008 model, rather than by introducing
