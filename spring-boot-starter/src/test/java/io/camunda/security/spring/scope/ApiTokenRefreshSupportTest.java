@@ -10,6 +10,7 @@ package io.camunda.security.spring.scope;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import io.camunda.security.spring.security.CookieAttributes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -22,6 +23,8 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepo
 
 @ExtendWith(MockitoExtension.class)
 class ApiTokenRefreshSupportTest {
+
+  private static final CookieAttributes STRICT = new CookieAttributes("Strict", null);
 
   @Mock private OAuth2AuthorizedClientRepository authorizedClientRepository;
   @Mock private OAuth2AuthorizedClientManager authorizedClientManager;
@@ -37,6 +40,39 @@ class ApiTokenRefreshSupportTest {
     assertThat(response.getCookie("camunda-session").getMaxAge()).isZero();
     assertThat(response.getCookie("X-CSRF-TOKEN")).isNotNull();
     assertThat(response.getCookie("X-CSRF-TOKEN").getMaxAge()).isZero();
+    assertThat(response.getCookie("camunda-session").getAttribute("SameSite")).isEqualTo("Lax");
+    assertThat(response.getCookie("X-CSRF-TOKEN").getAttribute("SameSite")).isEqualTo("Lax");
+  }
+
+  @Test
+  void primaryChainLogoutSetsTheGivenSameSite() {
+    final var support =
+        ApiTokenRefreshSupport.forPrimaryChain(
+            authorizedClientRepository, authorizedClientManager, STRICT);
+
+    final var response = logout(support, "");
+
+    assertThat(response.getCookie("camunda-session").getAttribute("SameSite")).isEqualTo("Strict");
+    assertThat(response.getCookie("X-CSRF-TOKEN").getAttribute("SameSite")).isEqualTo("Strict");
+  }
+
+  @Test
+  void scopedLogoutSetsTheGivenSameSite() {
+    final var support =
+        ApiTokenRefreshSupport.forScope(
+            authorizedClientRepository,
+            authorizedClientManager,
+            "/physical-tenants/a",
+            "camunda-session-physical-tenants-a",
+            "X-CSRF-TOKEN-physical-tenants-a",
+            STRICT);
+
+    final var response = logout(support, "");
+
+    assertThat(response.getCookie("camunda-session-physical-tenants-a").getAttribute("SameSite"))
+        .isEqualTo("Strict");
+    assertThat(response.getCookie("X-CSRF-TOKEN-physical-tenants-a").getAttribute("SameSite"))
+        .isEqualTo("Strict");
   }
 
   @Test

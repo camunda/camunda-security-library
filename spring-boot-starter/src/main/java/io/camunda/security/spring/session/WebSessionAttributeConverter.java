@@ -7,6 +7,8 @@
  */
 package io.camunda.security.spring.session;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Converts session attribute values to and from their serialized byte representation. Hosts may
  * provide their own implementation to control the (de)serialization strategy.
@@ -30,5 +32,5 @@ public interface WebSessionAttributeConverter {
    * Serializes the given attribute value to bytes. Must not return {@code null} — throw if the
    * value cannot be serialized.
    */
-  byte[] serialize(final Object value);
+  byte[] serialize(final @Nullable Object value);
 }
