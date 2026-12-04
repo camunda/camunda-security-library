@@ -340,6 +340,38 @@ class JWSKeySelectorFactoryTest {
   }
 
   @Test
+  void shouldWarnAboutAnUnparsablePrimaryWhenAnAdditionalSourceStillSuppliesTheKey()
+      throws Exception {
+    // given a primary endpoint that answers with a body that is no JWK Set, and an additional one
+    // that holds the key
+    final var logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
+    final var appender = new ThreadSafeAppender();
+    appender.start();
+    logger.addAppender(appender);
+    final var keyPair = generateRsaKeyPair();
+    try (var primary = startJwksServer("not a JWK Set", new AtomicInteger());
+        var additional = startJwksServer(publicJwkSetJson(keyPair), new AtomicInteger())) {
+      final var selector =
+          shortTimingFactory()
+              .createJWSKeySelector(primary.jwksUri(), List.of(additional.jwksUri()));
+      final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build();
+
+      // when a lookup is answered by the additional source
+      final var keys = selector.selectJWSKeys(header, null);
+
+      // then the key is returned, and one WARN names the primary as unparsable
+      assertThat(keys).hasSize(1);
+      final var warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+      assertThat(warnings).hasSize(1);
+      assertThat(warnings.get(0).getFormattedMessage())
+          .contains(UrlRedaction.redact(primary.jwksUri()))
+          .contains("returned an unparsable JWK Set");
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
   void shouldWarnOnceWithTheRedactedJwkSetUriWhenARequestCannotFetchTheKeys() throws Exception {
     // given a JWKS endpoint that refuses connections, at a URL with user-info and a query secret
     final var logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);

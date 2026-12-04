@@ -105,6 +105,8 @@ final class JwksFailureLoggingSourceTest {
               assertThat(event.getLevel()).isEqualTo(Level.WARN);
               assertThat(event.getFormattedMessage())
                   .contains("'" + UrlRedaction.redact(JWK_SET_URI) + "'")
+                  .contains("could not be retrieved")
+                  .doesNotContain("unparsable")
                   .contains("JWKSetRetrievalException <- SocketTimeoutException")
                   .doesNotContain("pw@")
                   .doesNotContain("secret");
@@ -135,18 +137,30 @@ final class JwksFailureLoggingSourceTest {
   }
 
   @Test
-  void shouldRethrowAnUnparsableJwkSetWithoutLogging() throws Exception {
+  void shouldWarnOnceAndRethrowAnUnparsableJwkSet() throws Exception {
     // given
     final var failure =
         new JWKSetParseException("Unable to parse JWK set", new ParseException("bad", 0));
     when(delegate.get(any(), any())).thenThrow(failure);
 
-    // when
-    final var thrown = catchThrowable(() -> source.get(SELECTOR, null));
+    // when the endpoint answers with an unparsable set on two requests in a row
+    final var first = catchThrowable(() -> source.get(SELECTOR, null));
+    final var second = catchThrowable(() -> source.get(SELECTOR, null));
 
-    // then
-    assertThat(thrown).isSameAs(failure);
-    assertThat(logs.list).isEmpty();
+    // then both requests see the failure unchanged, and one WARN names the endpoint
+    assertThat(first).isSameAs(failure);
+    assertThat(second).isSameAs(failure);
+    assertThat(logs.list)
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .contains("'" + UrlRedaction.redact(JWK_SET_URI) + "'")
+                  .contains("returned an unparsable JWK Set")
+                  .contains("JWKSetParseException <- ParseException");
+              assertThat(event.getThrowableProxy()).isNull();
+            });
   }
 
   @Test

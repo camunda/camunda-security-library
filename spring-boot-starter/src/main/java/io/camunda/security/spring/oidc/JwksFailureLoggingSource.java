@@ -21,14 +21,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Reports a failure to fetch the JWK Set from a request, naming the endpoint that failed. Nimbus
- * names no endpoint in its exceptions, and a stack trace per request would flood the log while the
- * provider is down, so the failure is logged here as one rate-limited WARN line.
+ * Reports a failure to fetch or parse the JWK Set from a request, naming the endpoint that failed.
+ * Nimbus names no endpoint in its exceptions, and a stack trace per request would flood the log
+ * while the provider is down, so the failure is logged here as one rate-limited WARN line. A parse
+ * failure is reported too, because with additional JWK Set URIs another source may supply the key,
+ * and nothing else would show that this endpoint is broken.
  *
- * <p>The failure is rethrown unchanged, and {@link OidcAccessTokenDecoderFactory} answers it as an
- * unavailable identity provider. Only the endpoint (redacted, see {@link UrlRedaction}) and the
- * exception types are logged, because an HTTP client's message can embed the URL with its
- * user-info.
+ * <p>The failure is rethrown unchanged. {@link OidcAccessTokenDecoderFactory} answers a fetch
+ * failure as an unavailable identity provider and a parse failure as a server error. Only the
+ * endpoint (redacted, see {@link UrlRedaction}) and the exception types are logged, because an HTTP
+ * client's message can embed the URL with its user-info.
  *
  * @param <C> the security context type
  */
@@ -55,15 +57,22 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
     try {
       return delegate.get(jwkSelector, context);
     } catch (final JWKSetUnavailableException failure) {
-      if (!(failure instanceof JWKSetParseException)) {
-        report(failure);
-      }
+      report(failure);
       throw failure;
     }
   }
 
   private void report(final JWKSetUnavailableException failure) {
-    if (warnings.shouldWarn(endpoint)) {
+    if (!warnings.shouldWarn(endpoint)) {
+      return;
+    }
+    if (failure instanceof JWKSetParseException) {
+      LOG.warn(
+          "The JWK Set endpoint '{}' returned an unparsable JWK Set ({}). The next request makes a"
+              + " new attempt.",
+          endpoint,
+          FailureDescription.describe(failure));
+    } else {
       LOG.warn(
           "The JWK Set at '{}' could not be retrieved ({}). The next request makes a new attempt.",
           endpoint,
