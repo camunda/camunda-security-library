@@ -81,8 +81,7 @@ job, the default `AuthorizationCheckPort` implementation:
 - If the `RequiredAuthorization` has no `resourceIds()` at all (`hasAnyResourceIds()` is `false`),
   the principal needs a grant on all resources (`*`) for the resource type and permission type.
   Without it, the check returns `AuthorizationRejection.Permission(type, permission, "*")`,
-  or `AuthorizationRejection.Tenant("*")` for the `TENANT` resource type. Camunda 8.9 also required
-  this grant.
+  or `AuthorizationRejection.Tenant("*")` for the `TENANT` resource type.
 - If it has IDs, for every ID in `resourceIds()`, [`AuthorizationChecker`](../../core/src/main/java/io/camunda/security/core/authz/AuthorizationChecker.java)
   asks the host-implemented
   [`AuthorizationScopeRepositoryPort`](../../core/src/main/java/io/camunda/security/core/port/out/AuthorizationScopeRepositoryPort.java)
@@ -129,11 +128,9 @@ live check path works over `AuthorizationScope` records returned by
    ```
 
 3. `BATCH -> CREATE_BATCH_OPERATION_CANCEL_PROCESS_INSTANCE`, with a resource ID supplied via
-   `resourceIdSupplier`. It illustrates the builder's per-document scoping API. The property-based
-   `check(authentication, requiredAuthorization, resource)` reads the supplier. The scope-based
-   `check(authentication, requiredAuthorization)` has no resource, so it does not. There, this
-   requirement has no `resourceIds()`, so the principal needs a grant on `*` for it. To check
-   specific IDs on that overload, populate `resourceIds()`. `ExampleBatchOperationRequest` here is an illustrative
+   `resourceIdSupplier`. Only the property-based overload reads the supplier; the scope-based
+   overload has no resource, so it needs a grant on `*` unless `resourceIds()` is populated.
+   `ExampleBatchOperationRequest` here is an illustrative
    caller-defined document type (the generic `T`), not a class that exists in this repository:
 
    ```java

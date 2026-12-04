@@ -18,10 +18,7 @@ import java.util.Map;
  * when the principal is authorized, or {@link Either#left(Object) Either.left(rejection)} when
  * access is denied.
  *
- * <p>If a requirement has resource IDs, the principal needs a grant on each ID or on all resources
- * ({@code *}). If it has no resource IDs, the principal needs a grant on {@code *} for the resource
- * type and permission type. Without that grant, the check is denied. A requirement without a
- * resource type or permission type is an error. When authorization is disabled, every check allows.
+ * <p>A requirement without resource IDs needs a grant on all resources ({@code *}).
  *
  * <p>Inc 1 initial surface — batch-check methods deferred to Inc 2+.
  */
