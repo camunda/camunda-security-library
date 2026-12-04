@@ -20,9 +20,12 @@ import org.slf4j.LoggerFactory;
  * A composite {@link JWKSource} that delegates to multiple underlying JWK sources, returning keys
  * from the first source that produces a non-empty result.
  *
- * <p>Sources are tried in order. If a source throws a {@link KeySourceException}, it is logged and
- * the next source is attempted. If all sources return empty or fail, the last exception is rethrown
- * (or an empty list is returned if no exceptions occurred).
+ * <p>Sources are tried in order. If a source throws a {@link KeySourceException}, it is logged at
+ * debug level and the next source is attempted. Not at warn level, because every request would
+ * repeat it while an endpoint is down; {@link JwksFailureLoggingSource} reports such an outage once
+ * per interval. The log names the exception types only, because the message of an HTTP client can
+ * quote the endpoint with its user-info. If all sources return empty or fail, the last exception is
+ * rethrown (or an empty list is returned if no exceptions occurred).
  *
  * <p>Used to back the default {@code JwtDecoder} when {@code
  * camunda.security.authentication.oidc.additional-jwk-set-uris} is non-empty — the primary {@code
@@ -56,10 +59,11 @@ final class CompositeJWKSource<C extends SecurityContext> implements JWKSource<C
           return keys;
         }
       } catch (final KeySourceException e) {
+        final var reason = FailureDescription.describe(e);
         if (i < sources.size() - 1) {
-          LOG.warn("JWK source [{}] failed, trying next source", source, e);
+          LOG.debug("JWK source [{}] failed ({}), trying next source", source, reason);
         } else {
-          LOG.warn("JWK source [{}] failed; no further sources to try", source, e);
+          LOG.debug("JWK source [{}] failed ({}); no further sources to try", source, reason);
         }
         lastException = e;
       }

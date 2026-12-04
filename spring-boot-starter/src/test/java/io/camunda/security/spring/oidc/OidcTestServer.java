@@ -35,6 +35,10 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -63,6 +67,8 @@ public final class OidcTestServer implements AutoCloseable {
   private static final String OIDC_METADATA_PATH = "/.well-known/openid-configuration";
 
   private final HttpServer server;
+  private final CountDownLatch hangRelease = new CountDownLatch(1);
+  private final AtomicInteger jwksRequests = new AtomicInteger();
   private final String kid;
   private final JWSAlgorithm algorithm;
   private final JWSSigner signer;
@@ -98,6 +104,41 @@ public final class OidcTestServer implements AutoCloseable {
   }
 
   /**
+   * Makes {@code /jwks} accept each request and never answer, until the server stops. Discovery
+   * keeps working.
+   */
+  public void hangJwksRequests() {
+    server.removeContext("/jwks");
+    server.createContext(
+        "/jwks",
+        exchange -> {
+          try (exchange) {
+            jwksRequests.incrementAndGet();
+            hangRelease.await(30, TimeUnit.SECONDS);
+          } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        });
+  }
+
+  /** The number of requests {@code /jwks} has received since {@link #hangJwksRequests()}. */
+  public int jwksRequestCount() {
+    return jwksRequests.get();
+  }
+
+  /** Makes {@code /jwks} answer 500 from now on, while discovery keeps working. */
+  public void failJwksRequests() {
+    server.removeContext("/jwks");
+    server.createContext(
+        "/jwks",
+        exchange -> {
+          try (exchange) {
+            exchange.sendResponseHeaders(500, -1);
+          }
+        });
+  }
+
+  /**
    * Starts an RSA-backed server. Serves {@code /jwks} (public RSA JWK set) and {@code
    * /.well-known/openid-configuration} (standard discovery document).
    */
@@ -113,7 +154,7 @@ public final class OidcTestServer implements AutoCloseable {
             .keyID(kid)
             .build();
     final var jwkJson = new JWKSet(jwk).toPublicJWKSet().toString();
-    final var httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    final var httpServer = newHttpServer();
     final var base = "http://127.0.0.1:" + httpServer.getAddress().getPort();
     final var requests = new AtomicInteger();
     final var failures = new AtomicInteger();
@@ -144,7 +185,7 @@ public final class OidcTestServer implements AutoCloseable {
             .algorithm(JWSAlgorithm.ES256)
             .build();
     final var jwkJson = new JWKSet(jwk).toPublicJWKSet().toString();
-    final var httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    final var httpServer = newHttpServer();
     final var base = "http://127.0.0.1:" + httpServer.getAddress().getPort();
     final var requests = new AtomicInteger();
     final var failures = new AtomicInteger();
@@ -171,7 +212,7 @@ public final class OidcTestServer implements AutoCloseable {
    * placeholder.
    */
   public static OidcTestServer startDiscovery(final String responseTemplate) throws IOException {
-    final var httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    final var httpServer = newHttpServer();
     final var issuer = "http://127.0.0.1:" + httpServer.getAddress().getPort();
     final var requests = new AtomicInteger();
     final var failures = new AtomicInteger();
@@ -191,7 +232,7 @@ public final class OidcTestServer implements AutoCloseable {
    */
   public static OidcTestServer startRfc8414Discovery(
       final String issuerPath, final String responseTemplate) throws IOException {
-    final var httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    final var httpServer = newHttpServer();
     final var issuer = "http://127.0.0.1:" + httpServer.getAddress().getPort() + issuerPath;
     final var requests = new AtomicInteger();
     final var failures = new AtomicInteger();
@@ -340,7 +381,26 @@ public final class OidcTestServer implements AutoCloseable {
 
   /** Stops the underlying HTTP server. */
   public void stop() {
+    hangRelease.countDown();
     server.stop(0);
+    ((ExecutorService) server.getExecutor()).shutdownNow();
+  }
+
+  /**
+   * A server whose handlers run on their own threads. On the default executor they share the
+   * dispatcher thread, so one handler that waits, as {@link #hangJwksRequests()} does, would stall
+   * every other request.
+   */
+  private static HttpServer newHttpServer() throws IOException {
+    final var httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    httpServer.setExecutor(
+        Executors.newCachedThreadPool(
+            runnable -> {
+              final var thread = new Thread(runnable, "oidc-test-server");
+              thread.setDaemon(true);
+              return thread;
+            }));
+    return httpServer;
   }
 
   @Override

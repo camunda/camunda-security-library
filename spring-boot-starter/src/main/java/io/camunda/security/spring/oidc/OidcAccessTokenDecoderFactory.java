@@ -11,6 +11,8 @@ import static com.nimbusds.jose.JOSEObjectType.JWT;
 
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
+import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.SecurityContext;
@@ -409,12 +411,14 @@ public class OidcAccessTokenDecoderFactory {
    * generic {@link KeySourceException} base type. Plain {@link KeySourceException} is reused by
    * other parts of the stack (e.g. {@link CompositeJWKSource} for JWKS retrieval failures, Nimbus's
    * {@code RemoteJWKSet} for I/O errors); those are infrastructure faults and should keep their
-   * {@link JwtException} mapping so an IdP outage surfaces as a 500 rather than a misleading 401.
+   * {@link JwtException} mapping, so a fault of the stack is never disguised as a 401.
    *
    * <p>A failure caused by {@link UnresolvedProviderKeySourceException} is the exception to that:
    * the issuer's provider could not be reached to resolve its registration, so the wrap reports it
    * as {@link IdentityProviderUnavailableException} and the chain answers that the provider is
-   * unavailable.
+   * unavailable. So is a failure to fetch the JWK Set ({@link JWKSetUnavailableException}, other
+   * than a {@link JWKSetParseException}): the provider is the reason, and a client may retry. An
+   * outage is therefore never a 401, and not a 500 either.
    *
    * <p>{@link NimbusJwtDecoder} catches {@link KeySourceException} (a {@code JOSEException}) and
    * rewraps it as a {@link JwtException} rather than a {@link BadJwtException}; this wrap restores
@@ -435,9 +439,26 @@ public class OidcAccessTokenDecoderFactory {
           throw new IdentityProviderUnavailableException(
               Objects.toString(unresolved.getMessage(), ""), unresolved);
         }
+        final var retrieval = jwksRetrievalFailureOf(ex.getCause());
+        if (retrieval != null) {
+          throw new IdentityProviderUnavailableException(
+              "The JWK Set of the identity provider cannot be retrieved", retrieval);
+        }
         throw ex;
       }
     };
+  }
+
+  /**
+   * The cause itself if Nimbus could not fetch the JWK Set (timeout, I/O error), otherwise {@code
+   * null}. A fetched but unparsable set is not one, since retrying reads the same answer.
+   */
+  private static @Nullable JWKSetUnavailableException jwksRetrievalFailureOf(
+      final @Nullable Throwable cause) {
+    return cause instanceof final JWKSetUnavailableException unavailable
+            && !(cause instanceof JWKSetParseException)
+        ? unavailable
+        : null;
   }
 
   /**

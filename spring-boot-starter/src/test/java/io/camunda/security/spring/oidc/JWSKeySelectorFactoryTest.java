@@ -21,8 +21,10 @@ import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
 import com.nimbusds.jose.proc.JWSKeySelector;
 import com.sun.net.httpserver.HttpServer;
+import io.camunda.security.spring.testsupport.TimedJWSKeySelectorFactory;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -298,6 +300,116 @@ class JWSKeySelectorFactoryTest {
   }
 
   @Test
+  void shouldWarnAboutTheFailedSourceWhenAnAdditionalSourceStillSuppliesTheKey() throws Exception {
+    // given a primary endpoint that refuses connections and an additional one that holds the key,
+    // with the logs of the wrapper and of the composite captured
+    final var wrapperLogger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
+    final var compositeLogger = (Logger) LoggerFactory.getLogger(CompositeJWKSource.class);
+    final var appender = new ThreadSafeAppender();
+    appender.start();
+    wrapperLogger.addAppender(appender);
+    compositeLogger.addAppender(appender);
+    final var keyPair = generateRsaKeyPair();
+    try (var additional = startJwksServer(publicJwkSetJson(keyPair), new AtomicInteger())) {
+      // started while the additional server holds its port, so the two cannot share one
+      final String primaryUri;
+      try (var primary = startJwksServer(publicJwkSetJson(keyPair), new AtomicInteger())) {
+        primaryUri = primary.jwksUri();
+      }
+      final var selector =
+          shortTimingFactory().createJWSKeySelector(primaryUri, List.of(additional.jwksUri()));
+      final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build();
+
+      // when a lookup is answered by the additional source
+      final var keys = selector.selectJWSKeys(header, null);
+
+      // then the key is returned, and the one WARN names the failed primary without claiming that
+      // requests fail, because this one did not. The composite adds no WARN of its own
+      assertThat(keys).hasSize(1);
+      final var warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+      assertThat(warnings).hasSize(1);
+      assertThat(warnings.get(0).getLoggerName())
+          .isEqualTo(JwksFailureLoggingSource.class.getName());
+      assertThat(warnings.get(0).getFormattedMessage())
+          .contains(UrlRedaction.redact(primaryUri))
+          .doesNotContain("503");
+    } finally {
+      wrapperLogger.detachAppender(appender);
+      compositeLogger.detachAppender(appender);
+    }
+  }
+
+  @Test
+  void shouldWarnAboutAnUnparsablePrimaryWhenAnAdditionalSourceStillSuppliesTheKey()
+      throws Exception {
+    // given a primary endpoint that answers with a body that is no JWK Set, and an additional one
+    // that holds the key
+    final var logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
+    final var appender = new ThreadSafeAppender();
+    appender.start();
+    logger.addAppender(appender);
+    final var keyPair = generateRsaKeyPair();
+    try (var primary = startJwksServer("not a JWK Set", new AtomicInteger());
+        var additional = startJwksServer(publicJwkSetJson(keyPair), new AtomicInteger())) {
+      final var selector =
+          shortTimingFactory()
+              .createJWSKeySelector(primary.jwksUri(), List.of(additional.jwksUri()));
+      final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build();
+
+      // when a lookup is answered by the additional source
+      final var keys = selector.selectJWSKeys(header, null);
+
+      // then the key is returned, and one WARN names the primary as unparsable
+      assertThat(keys).hasSize(1);
+      final var warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+      assertThat(warnings).hasSize(1);
+      assertThat(warnings.get(0).getFormattedMessage())
+          .contains(UrlRedaction.redact(primary.jwksUri()))
+          .contains("returned an unparsable JWK Set");
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
+  void shouldWarnOnceWithTheRedactedJwkSetUriWhenARequestCannotFetchTheKeys() throws Exception {
+    // given a JWKS endpoint that refuses connections, at a URL with user-info and a query secret
+    final var logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
+    final var appender = new ThreadSafeAppender();
+    appender.start();
+    logger.addAppender(appender);
+    final var factory = shortTimingFactory();
+    final String jwksUri;
+    try (var server =
+        startJwksServer(publicJwkSetJson(generateRsaKeyPair()), new AtomicInteger())) {
+      jwksUri = server.jwksUri().replace("://", "://user:pw@") + "?sig=secret";
+    }
+    try {
+      final JWSKeySelector<?> selector = factory.createJWSKeySelector(jwksUri);
+      final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build();
+
+      // when two requests in a row cannot fetch the keys
+      assertThatThrownBy(() -> selector.selectJWSKeys(header, null))
+          .isInstanceOf(JWKSetUnavailableException.class);
+      assertThatThrownBy(() -> selector.selectJWSKeys(header, null))
+          .isInstanceOf(JWKSetUnavailableException.class);
+
+      // then the first one logged a WARN naming the redacted endpoint and the failure type, with
+      // neither a stack trace nor the secrets, and the repeat was rate-limited
+      final var warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+      assertThat(warnings).hasSize(1);
+      assertThat(warnings.get(0).getFormattedMessage())
+          .contains(UrlRedaction.redact(jwksUri))
+          .contains("JWKSetRetrievalException")
+          .doesNotContain("pw")
+          .doesNotContain("secret");
+      assertThat(warnings.get(0).getThrowableProxy()).isNull();
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
   void shouldWarnWithTheRedactedJwkSetUriWhenABackgroundRefreshFails() throws Exception {
     // given a cached JWK Set whose IdP then goes away, so the scheduled refresh has nothing to hit
     final var logger = (Logger) LoggerFactory.getLogger(JWSKeySelectorFactory.class);
@@ -438,32 +550,8 @@ class JWSKeySelectorFactoryTest {
       final long refreshTimeoutMillis,
       final long refreshAheadMillis,
       final int httpTimeoutMillis) {
-    return new JWSKeySelectorFactory() {
-      @Override
-      protected long getCacheTimeToLiveMillis() {
-        return timeToLiveMillis;
-      }
-
-      @Override
-      protected long getCacheRefreshTimeoutMillis() {
-        return refreshTimeoutMillis;
-      }
-
-      @Override
-      protected long getRefreshAheadTimeMillis() {
-        return refreshAheadMillis;
-      }
-
-      @Override
-      protected int getHttpConnectTimeoutMillis() {
-        return httpTimeoutMillis;
-      }
-
-      @Override
-      protected int getHttpReadTimeoutMillis() {
-        return httpTimeoutMillis;
-      }
-    };
+    return new TimedJWSKeySelectorFactory(
+        timeToLiveMillis, refreshTimeoutMillis, refreshAheadMillis, httpTimeoutMillis);
   }
 
   private static KeyPair generateRsaKeyPair() throws Exception {
