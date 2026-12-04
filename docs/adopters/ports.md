@@ -107,6 +107,9 @@ and scopes it to resource IDs (and optionally resource property names). The port
 `Either.right(null)` when authorized and `Either.left(rejection)` when denied. Both the Zeebe engine
 data plane and the webapp authorization filter use this port.
 
+A requirement without resource IDs needs a grant on all resources (`*`); without it the check is
+denied with a rejection that names `*`.
+
 **Methods**
 
 ```java

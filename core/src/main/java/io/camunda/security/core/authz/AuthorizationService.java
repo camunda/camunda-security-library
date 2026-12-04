@@ -62,6 +62,9 @@ import org.slf4j.LoggerFactory;
  * resource}. A denied {@link AuthorizationResourceType#TENANT} check by ID produces {@link
  * AuthorizationRejection.Tenant}, as on the scope-based path.
  *
+ * <p>A check without resource IDs needs a grant on all resources ({@code *}). A property-based
+ * check without resource property names is evaluated by resource ID in the same way.
+ *
  * <p>{@link #skipChecks()} is a hot-path convenience for callers: it returns {@code true} when both
  * authorization and multi-tenancy checks are globally disabled, so callers can avoid constructing
  * expensive authentication objects before invoking a check method.
@@ -165,10 +168,6 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       return Either.right(null);
     }
 
-    if (!authorization.hasAnyResourceIds()) {
-      return Either.right(null);
-    }
-
     return check(claimsResolver.resolve(claims), authorization);
   }
 
@@ -182,8 +181,13 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    * TenantAccessProvider} / {@code TenantCheck} and does not flow through this port. See ADR-0014
    * and issue #486.
    *
+   * <p>If {@code authorization} has no resource IDs, the principal needs a grant on all resources
+   * ({@code *}).
+   *
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
    *     disabled; {@link Either#left(Object) left(rejection)} when the principal lacks access
+   * @throws IllegalArgumentException if {@code authorization} has no resource type or no permission
+   *     type
    */
   @Override
   public <T> Either<AuthorizationRejection, Void> check(
@@ -194,38 +198,49 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      final List<String> resourceIds = authorization.resourceIds();
-      if (resourceIds == null || resourceIds.isEmpty()) {
-        return Either.right(null);
-      }
-
-      final boolean isTenantResource =
-          AuthorizationResourceType.TENANT.equals(authorization.resourceType());
-
-      for (final String resourceId : resourceIds) {
-        final AuthorizationScope scope = AuthorizationScope.of(resourceId);
-        if (!authorizationChecker.isAuthorized(scope, authentication, authorization)) {
-          LOG.debug(
-              "Authorization denied for [{}] on resource [{}:{}:{}]",
-              principalType(authentication),
-              authorization.resourceType(),
-              authorization.permissionType(),
-              resourceId);
-          if (isTenantResource) {
-            return Either.left(new AuthorizationRejection.Tenant(resourceId));
-          }
-          return Either.left(
-              new AuthorizationRejection.Permission(
-                  Objects.requireNonNull(authorization.resourceType()),
-                  Objects.requireNonNull(authorization.permissionType()),
-                  resourceId));
-        }
-      }
-
-      return Either.right(null);
+      return checkByResourceId(
+          authentication,
+          authorization,
+          authorization.hasAnyResourceIds()
+              ? Objects.requireNonNull(authorization.resourceIds())
+              : List.of());
     } finally {
       recordLatencySafely(startNanos);
     }
+  }
+
+  /** Checks each ID; an empty list means any resource, so the principal needs a grant on `*`. */
+  private <T> Either<AuthorizationRejection, Void> checkByResourceId(
+      final CamundaAuthentication authentication,
+      final RequiredAuthorization<T> authorization,
+      final List<String> requestedResourceIds) {
+    requireResourceAndPermissionType(authorization);
+    final var resourceType = Objects.requireNonNull(authorization.resourceType());
+    final var permissionType = Objects.requireNonNull(authorization.permissionType());
+    final List<String> resourceIds =
+        requestedResourceIds.isEmpty()
+            ? List.of(AuthorizationScope.WILDCARD_CHAR)
+            : requestedResourceIds;
+    final boolean isTenantResource = AuthorizationResourceType.TENANT.equals(resourceType);
+
+    for (final String resourceId : resourceIds) {
+      final AuthorizationScope scope = AuthorizationScope.of(resourceId);
+      if (!authorizationChecker.isAuthorized(scope, authentication, authorization)) {
+        LOG.debug(
+            "Authorization denied for [{}] on resource [{}:{}:{}]",
+            principalType(authentication),
+            resourceType,
+            permissionType,
+            resourceId);
+        if (isTenantResource) {
+          return Either.left(new AuthorizationRejection.Tenant(resourceId));
+        }
+        return Either.left(
+            new AuthorizationRejection.Permission(resourceType, permissionType, resourceId));
+      }
+    }
+
+    return Either.right(null);
   }
 
   /**
@@ -249,6 +264,16 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    * <p>If a {@link ResourceAttributeExtractor} is registered for the resource type of {@code
    * authorization}, the conditional role check described in the class documentation runs instead.
    *
+   * <p>If {@code authorization} has no resource property names, this method checks the resource IDs
+   * as {@link #check(CamundaAuthentication, RequiredAuthorization)} does. It uses the IDs of {@code
+   * authorization}, or the ID that its {@code resourceIdSupplier} finds for {@code resource}. With
+   * no ID, the principal needs a grant on all resources ({@code *}).
+   *
+   * <p>If {@code authorization} has no resource IDs, no {@code resourceIdSupplier} and no resource
+   * property names, the principal needs a grant on all resources ({@code *}). This is also true for
+   * a resource type with a {@link ResourceAttributeExtractor}. Only global roles count for that
+   * grant.
+   *
    * @param resource the resource instance to evaluate the property against; on the conditional role
    *     check, also the source of the resource attributes and of the resource ID
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
@@ -256,8 +281,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    *     check, a resource without an ID gives a {@link AuthorizationRejection.Permission} (or
    *     {@link AuthorizationRejection.Tenant} for {@link AuthorizationResourceType#TENANT}) with a
    *     {@code null} resource ID.
-   * @throws IllegalArgumentException on the conditional role check if {@code authorization} has no
-   *     resource IDs, no {@code resourceIdSupplier} and no resource property names
+   * @throws IllegalArgumentException if {@code authorization} has no resource type or no permission
+   *     type
    * @throws NullPointerException on the conditional role check if {@code resource} is {@code null}
    */
   @Override
@@ -271,13 +296,16 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      final var resourceType = authorization.resourceType();
-      if (resourceType != null && attributeExtractorRegistry.hasExtractorsFor(resourceType)) {
+      requireResourceAndPermissionType(authorization);
+      final var resourceType = Objects.requireNonNull(authorization.resourceType());
+      if (attributeExtractorRegistry.hasExtractorsFor(resourceType)
+          && hasConditionalTarget(authorization)) {
         return checkConditionalRoles(authentication, authorization, resource);
       }
 
       if (!authorization.hasAnyResourcePropertyNames()) {
-        return Either.right(null);
+        return checkByResourceId(
+            authentication, authorization, resourceIdsOf(authorization, resource));
       }
 
       final List<AuthorizationScope> grantedPropertyScopes =
@@ -313,14 +341,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       final RequiredAuthorization<T> authorization,
       final T resource) {
     Objects.requireNonNull(resource, "resource");
-    final boolean checksResourceIds =
-        authorization.hasAnyResourceIds() || authorization.resourceIdSupplier() != null;
-    if (!checksResourceIds && !authorization.hasAnyResourcePropertyNames()) {
-      throw new IllegalArgumentException(
-          ("A check on resource type %s, which has a ResourceAttributeExtractor, needs resource IDs,"
-                  + " a resourceIdSupplier or resource property names")
-              .formatted(authorization.resourceType()));
-    }
+    final boolean checksResourceIds = checksResourceIds(authorization);
     final var resourceType = Objects.requireNonNull(authorization.resourceType());
     final Set<String> conditionalRoleIds =
         conditionalRoleEvaluator.applicableRoleIds(authentication, resourceType, resource);
@@ -378,6 +399,28 @@ public final class AuthorizationService implements AuthorizationCheckPort {
             resourceType,
             Objects.requireNonNull(authorization.permissionType()),
             new TreeSet<>(Objects.requireNonNull(authorization.resourcePropertyNames()))));
+  }
+
+  private static void requireResourceAndPermissionType(
+      final RequiredAuthorization<?> authorization) {
+    if (authorization.resourceType() == null || authorization.permissionType() == null) {
+      throw new IllegalArgumentException(
+          ("An authorization check needs a resource type and a permission type"
+                  + " (resourceType=%s, permissionType=%s)")
+              .formatted(authorization.resourceType(), authorization.permissionType()));
+    }
+  }
+
+  private static boolean checksResourceIds(final RequiredAuthorization<?> authorization) {
+    return authorization.hasAnyResourceIds() || authorization.resourceIdSupplier() != null;
+  }
+
+  /**
+   * A requirement with no IDs, no supplier and no property names asks about any resource. The
+   * conditions of a membership say nothing about that, so the check by resource ID handles it.
+   */
+  private static boolean hasConditionalTarget(final RequiredAuthorization<?> authorization) {
+    return checksResourceIds(authorization) || authorization.hasAnyResourcePropertyNames();
   }
 
   private static <T> List<String> resourceIdsOf(

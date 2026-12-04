@@ -376,17 +376,55 @@ class AuthorizationServiceConditionalRoleTest {
   }
 
   @Test
-  void checkWithoutResourceIdOrPropertyNamesIsRejected() {
+  void checkWithoutResourceIdOrPropertyNamesIsAllowedByAGlobalWildcardGrant() {
+    // given a global role with a grant on all resources
+    grants.grant(EDITOR, PROCESS_DEFINITION, READ_PROCESS_DEFINITION, AuthorizationScope.WILDCARD);
+    final var alice = CamundaAuthentication.of(b -> b.user("alice").roleIds(List.of(EDITOR)));
+    final RequiredAuthorization<Diagram> anyDiagram =
+        RequiredAuthorization.<Diagram>of(b -> b.processDefinition().readProcessDefinition());
+
+    // when
+    final var result =
+        service(diagramExtractor()).check(alice, anyDiagram, diagram("d1", PAYMENTS, null));
+
+    // then
+    assertThat(result.isRight()).isTrue();
+  }
+
+  @Test
+  void checkWithoutResourceIdOrPropertyNamesIgnoresConditionalMemberships() {
+    // given a wildcard grant only through a membership whose condition the resource meets
+    grants.grant(EDITOR, PROCESS_DEFINITION, READ_PROCESS_DEFINITION, AuthorizationScope.WILDCARD);
+    final var alice = userWith(conditional(EDITOR, equalsCondition(WORKSPACE_ID, PAYMENTS)));
+    final RequiredAuthorization<Diagram> anyDiagram =
+        RequiredAuthorization.<Diagram>of(b -> b.processDefinition().readProcessDefinition());
+
+    // when
+    final var result =
+        service(diagramExtractor()).check(alice, anyDiagram, diagram("d1", PAYMENTS, null));
+
+    // then the conditions say nothing about all resources, so only global roles count
+    assertThat(result.leftValue())
+        .isEqualTo(
+            new AuthorizationRejection.Permission(
+                PROCESS_DEFINITION, READ_PROCESS_DEFINITION, AuthorizationScope.WILDCARD_CHAR));
+  }
+
+  @Test
+  void checkWithoutPermissionTypeFailsFastOnTheConditionalRolePath() {
     // given
     final var alice = userWith(conditional(EDITOR, equalsCondition(WORKSPACE_ID, PAYMENTS)));
-    final RequiredAuthorization<Diagram> noTarget =
-        RequiredAuthorization.<Diagram>of(b -> b.processDefinition().readProcessDefinition());
+    final RequiredAuthorization<Diagram> noPermission =
+        RequiredAuthorization.<Diagram>of(
+            b -> b.processDefinition().resourceIdSupplier(Diagram::id));
 
     // when / then
     assertThatThrownBy(
-            () -> service(diagramExtractor()).check(alice, noTarget, diagram("d1", PAYMENTS, null)))
+            () ->
+                service(diagramExtractor())
+                    .check(alice, noPermission, diagram("d1", PAYMENTS, null)))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("PROCESS_DEFINITION");
+        .hasMessageContaining("permissionType=null");
   }
 
   // --- fixtures ---
