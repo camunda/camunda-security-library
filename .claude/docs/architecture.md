@@ -55,6 +55,18 @@ pair:
   — the action being requested (e.g. `READ_PROCESS_INSTANCE`, `UPDATE_USER_TASK`,
   `CREATE_BATCH_OPERATION_CANCEL_PROCESS_INSTANCE`).
 
+**Rule for new types and permissions.** Use this rule for every host, when you add to the
+catalogue:
+
+- A subordinate entity is its own resource type when it has its own ID, its own lifecycle, and its
+  own endpoints. Examples: `COMMENT`, `WORKSPACE_MEMBERSHIP`.
+- It is a permission on the parent when it is an action on the parent or a state of the parent.
+  Examples: `REQUEST_REVIEW` and `SUBMIT_REVIEW` on `PROJECT_SNAPSHOT`, `SHARE` on `FILE`.
+- Use the same permission name again on different types when the action is similar. CSL always
+  checks a permission together with its resource type, so each pair is a separate grant. Write
+  the meaning for each type in the type's issue. Example: `RESTORE` on `FILE` undoes a delete, and
+  `RESTORE` on `FILE_VERSION` makes that version the latest state.
+
 [`RequiredAuthorization<T>`](../../core/src/main/java/io/camunda/security/core/auth/RequiredAuthorization.java)
 pairs the two into what a caller must have for an operation to be allowed, and can scope that
 requirement three ways:
