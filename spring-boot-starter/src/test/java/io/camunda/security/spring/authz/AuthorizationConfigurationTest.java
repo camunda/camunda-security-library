@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import io.camunda.security.api.context.PropertyAuthorizationEvaluator;
 import io.camunda.security.api.context.ResourceAttributeExtractor;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.authz.AuthorizationRejection;
 import io.camunda.security.api.model.authz.AuthorizationResourceType;
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import io.camunda.security.api.model.authz.ConditionalMembership;
@@ -192,6 +193,32 @@ class AuthorizationConfigurationTest {
                       org.mockito.ArgumentMatchers.any(),
                       org.mockito.ArgumentMatchers.eq(auth),
                       org.mockito.ArgumentMatchers.any());
+            });
+  }
+
+  @Test
+  void wiredAuthorizationServiceDeniesChecksWithoutResourceIdsWithoutAGrant() {
+    // given the wired service and a checker that grants nothing (Mockito default is false)
+    runner
+        .withPropertyValues("camunda.security.authorizations.enabled=true")
+        .withBean(AuthorizationChecker.class, () -> mockChecker)
+        .run(
+            ctx -> {
+              // when a check carries no resource IDs
+              final var service = ctx.getBean(AuthorizationService.class);
+              final var result =
+                  service.check(
+                      CamundaAuthentication.of(b -> b.user("alice")),
+                      RequiredAuthorization.of(b -> b.processDefinition().createProcessInstance()));
+
+              // then it needs a wildcard grant and is denied without one
+              assertThat(result.isLeft()).isTrue();
+              assertThat(result.leftValue())
+                  .isEqualTo(
+                      new AuthorizationRejection.Permission(
+                          AuthorizationResourceType.PROCESS_DEFINITION,
+                          PermissionType.CREATE_PROCESS_INSTANCE,
+                          "*"));
             });
   }
 
