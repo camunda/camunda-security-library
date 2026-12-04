@@ -66,6 +66,7 @@ This section contains detailed Architectural Decision Records (ADRs) for the Cam
 - [ADR-0051: The filter is the source of truth for a resource-access result](../adr/0051-filter-is-the-source-of-truth-for-resource-access.md)
 - [ADR-0052: Hosts own the authorization type catalogues; CSL reasons over abstract resource and permission types](../adr/0052-hosts-own-the-authorization-type-catalogues.md) (rejected)
 - [ADR-0053: Declare nullness with JSpecify and check it with NullAway](../adr/0053-jspecify-nullness-and-nullaway.md)
+- [ADR-0054: Hub resource types get Zeebe-protocol counterparts, not a host-only category](../adr/0054-hub-resource-types-get-zeebe-protocol-counterparts.md)
 
 ### 9.2 Vision documents (proposed, not yet decided)
 

@@ -48,6 +48,73 @@ public enum ResourceType {
   TENANT(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
   USER(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
 
+  /** Hub resources. */
+  BUSINESS_VALUE(PermissionType.READ),
+  CATALOG(
+      PermissionType.READ,
+      PermissionType.READ_USAGE_METRIC,
+      PermissionType.CREATE,
+      PermissionType.UPDATE,
+      PermissionType.DELETE),
+  CATALOG_ASSET(PermissionType.READ, PermissionType.UPDATE),
+  CLUSTER(
+      PermissionType.READ,
+      PermissionType.READ_USAGE_METRIC,
+      PermissionType.CREATE,
+      PermissionType.UPDATE,
+      PermissionType.DELETE),
+  COMMENT(PermissionType.CREATE, PermissionType.READ),
+  CREDENTIAL(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.DEPLOY),
+  ENVIRONMENT(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY),
+  FILE(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.RESTORE,
+      PermissionType.PURGE,
+      PermissionType.DEPLOY,
+      PermissionType.EXECUTE,
+      PermissionType.SHARE),
+  FILE_VERSION(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.RESTORE),
+  GIT_SYNC(
+      PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
+  ORGANIZATION(PermissionType.READ, PermissionType.UPDATE),
+  PROJECT(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.RESTORE,
+      PermissionType.PURGE),
+  PROJECT_SNAPSHOT(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.RESTORE,
+      PermissionType.REQUEST_REVIEW,
+      PermissionType.SUBMIT_REVIEW),
+  WORKSPACE(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.RESTORE,
+      PermissionType.PURGE),
+  WORKSPACE_MEMBERSHIP(
+      PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
+
   /** Engine-related resources. */
   BATCH(
       PermissionType.CREATE,

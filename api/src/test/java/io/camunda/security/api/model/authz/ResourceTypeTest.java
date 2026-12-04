@@ -121,4 +121,137 @@ class ResourceTypeTest {
         .isInstanceOf(UnsupportedOperationException.class);
     assertThatThrownBy(permissions::clear).isInstanceOf(UnsupportedOperationException.class);
   }
+
+  @Test
+  void workspaceSupportsCreateReadUpdateDeleteRestorePurge() {
+    assertThat(ResourceType.WORKSPACE.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE,
+            PermissionType.RESTORE,
+            PermissionType.PURGE);
+  }
+
+  @Test
+  void workspaceMembershipSupportsCrud() {
+    assertThat(ResourceType.WORKSPACE_MEMBERSHIP.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE);
+  }
+
+  @Test
+  void fileSupportsAllContentPermissions() {
+    assertThat(ResourceType.FILE.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE,
+            PermissionType.RESTORE,
+            PermissionType.PURGE,
+            PermissionType.DEPLOY,
+            PermissionType.EXECUTE,
+            PermissionType.SHARE);
+  }
+
+  @Test
+  void projectSnapshotSupportsReviewPermissions() {
+    assertThat(ResourceType.PROJECT_SNAPSHOT.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE,
+            PermissionType.RESTORE,
+            PermissionType.REQUEST_REVIEW,
+            PermissionType.SUBMIT_REVIEW);
+  }
+
+  @Test
+  void catalogSupportsReadUsageAndCrud() {
+    assertThat(ResourceType.CATALOG.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.READ,
+            PermissionType.READ_USAGE_METRIC,
+            PermissionType.CREATE,
+            PermissionType.UPDATE,
+            PermissionType.DELETE);
+  }
+
+  @Test
+  void organizationSupportsReadUpdate() {
+    assertThat(ResourceType.ORGANIZATION.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(PermissionType.READ, PermissionType.UPDATE);
+  }
+
+  @Test
+  void environmentSupportsReadUpdateDeploy() {
+    assertThat(ResourceType.ENVIRONMENT.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY);
+  }
+
+  @Test
+  void credentialSupportsCrudAndDeploy() {
+    assertThat(ResourceType.CREDENTIAL.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE,
+            PermissionType.DEPLOY);
+  }
+
+  @Test
+  void gitSyncSupportsCrud() {
+    assertThat(ResourceType.GIT_SYNC.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE);
+  }
+
+  @Test
+  void businessValueSupportsReadOnly() {
+    assertThat(ResourceType.BUSINESS_VALUE.getSupportedPermissionTypes())
+        .containsExactly(PermissionType.READ);
+  }
+
+  @Test
+  void buildResourcePermissionsMapHasHubTypes() {
+    final var map = ResourceType.buildResourcePermissionsMap();
+
+    assertThat(map.get("WORKSPACE"))
+        .containsExactlyInAnyOrder("CREATE", "READ", "UPDATE", "DELETE", "RESTORE", "PURGE");
+    assertThat(map.get("FILE"))
+        .containsExactlyInAnyOrder(
+            "CREATE", "READ", "UPDATE", "DELETE", "RESTORE", "PURGE", "DEPLOY", "EXECUTE", "SHARE");
+    assertThat(map)
+        .containsKeys(
+            "BUSINESS_VALUE",
+            "CATALOG",
+            "CATALOG_ASSET",
+            "CLUSTER",
+            "COMMENT",
+            "CREDENTIAL",
+            "ENVIRONMENT",
+            "GIT_SYNC",
+            "ORGANIZATION",
+            "PROJECT",
+            "PROJECT_SNAPSHOT",
+            "FILE_VERSION",
+            "WORKSPACE_MEMBERSHIP");
+  }
+
+  @Test
+  void getUserProvidedResourceTypesIncludesHubTypes() {
+    assertThat(ResourceType.getUserProvidedResourceTypes())
+        .contains(ResourceType.WORKSPACE, ResourceType.PROJECT, ResourceType.FILE);
+  }
 }
