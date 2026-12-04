@@ -30,8 +30,24 @@ public sealed interface AuthorizationRejection
         AuthorizationRejection.Permission,
         AuthorizationRejection.Property {
 
+  /**
+   * The principal does not have access to the tenant.
+   *
+   * @param tenantId the denied tenant ID. {@code "*"} means that the check needs a grant on all
+   *     tenants. {@code null} means that the check had a resource with no tenant ID, so the
+   *     rejection names no tenant. Do not show {@code null} as an ID.
+   */
   record Tenant(@Nullable String tenantId) implements AuthorizationRejection {}
 
+  /**
+   * The principal does not have the permission on the resource.
+   *
+   * @param resourceType the resource type of the check
+   * @param permissionType the permission type of the check
+   * @param resourceId the denied resource ID. {@code "*"} means that the check needs a grant on all
+   *     resources of the type. {@code null} means that the check had a resource with no ID, so the
+   *     rejection names no resource. Do not show {@code null} as an ID.
+   */
   record Permission(
       AuthorizationResourceType resourceType,
       PermissionType permissionType,
