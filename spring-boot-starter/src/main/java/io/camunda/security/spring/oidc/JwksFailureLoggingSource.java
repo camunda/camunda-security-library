@@ -38,10 +38,16 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
 
   private final JWKSource<C> delegate;
   private final String endpoint;
+  private final LogRateLimiter warnings;
 
-  JwksFailureLoggingSource(final JWKSource<C> delegate, final URL jwkSetUri) {
+  /**
+   * @param warnings limits the WARN to one per interval for each endpoint
+   */
+  JwksFailureLoggingSource(
+      final JWKSource<C> delegate, final URL jwkSetUri, final LogRateLimiter warnings) {
     this.delegate = delegate;
     endpoint = Objects.requireNonNull(UrlRedaction.redact(jwkSetUri.toString()));
+    this.warnings = Objects.requireNonNull(warnings);
   }
 
   @Override
@@ -57,7 +63,7 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
   }
 
   private void report(final JWKSetUnavailableException failure) {
-    if (DeferredOidcResolution.shouldWarn(endpoint)) {
+    if (warnings.shouldWarn(endpoint)) {
       LOG.warn(
           "The JWK Set at '{}' could not be retrieved ({}). The next request makes a new attempt.",
           endpoint,

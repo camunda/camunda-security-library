@@ -33,7 +33,6 @@ import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -311,12 +310,12 @@ class JWSKeySelectorFactoryTest {
     wrapperLogger.addAppender(appender);
     compositeLogger.addAppender(appender);
     final var keyPair = generateRsaKeyPair();
-    final String primaryUri;
-    try (var primary = startJwksServer(publicJwkSetJson(keyPair), new AtomicInteger())) {
-      // a path of its own, so no other test can have used up the rate limit of this endpoint
-      primaryUri = primary.jwksUri().replace("/jwks", "/jwks-" + UUID.randomUUID());
-    }
     try (var additional = startJwksServer(publicJwkSetJson(keyPair), new AtomicInteger())) {
+      // started while the additional server holds its port, so the two cannot share one
+      final String primaryUri;
+      try (var primary = startJwksServer(publicJwkSetJson(keyPair), new AtomicInteger())) {
+        primaryUri = primary.jwksUri();
+      }
       final var selector =
           shortTimingFactory().createJWSKeySelector(primaryUri, List.of(additional.jwksUri()));
       final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build();
@@ -351,13 +350,7 @@ class JWSKeySelectorFactoryTest {
     final String jwksUri;
     try (var server =
         startJwksServer(publicJwkSetJson(generateRsaKeyPair()), new AtomicInteger())) {
-      // a path of its own, so no other test can have used up the rate limit of this endpoint
-      jwksUri =
-          server
-                  .jwksUri()
-                  .replace("://", "://user:pw@")
-                  .replace("/jwks", "/jwks-" + UUID.randomUUID())
-              + "?sig=secret";
+      jwksUri = server.jwksUri().replace("://", "://user:pw@") + "?sig=secret";
     }
     try {
       final JWSKeySelector<?> selector = factory.createJWSKeySelector(jwksUri);

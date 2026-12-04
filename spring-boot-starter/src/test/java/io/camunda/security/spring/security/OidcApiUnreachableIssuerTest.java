@@ -359,21 +359,15 @@ class OidcApiUnreachableIssuerTest {
                           refused.set(response);
                         });
 
-                // then the answer is 503 with Retry-After, and any WARN of the endpoint names it,
-                // without a stack trace. At most one, not exactly one: the rate limit is static and
-                // keyed by the URL, and the port of this server can have been used up by another
-                // test. The exact count is asserted in JWSKeySelectorFactoryTest
+                // then the answer is 503 with Retry-After, and one WARN names the endpoint, without
+                // a stack trace
                 assertIdentityProviderUnavailable(refused.get());
                 final var warnings =
                     keysLogs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
-                assertThat(warnings).hasSizeLessThanOrEqualTo(1);
-                assertThat(warnings)
-                    .allSatisfy(
-                        warning -> {
-                          assertThat(warning.getFormattedMessage())
-                              .contains(UrlRedaction.redact(server.jwksUri()));
-                          assertThat(warning.getThrowableProxy()).isNull();
-                        });
+                assertThat(warnings).hasSize(1);
+                assertThat(warnings.get(0).getFormattedMessage())
+                    .contains(UrlRedaction.redact(server.jwksUri()));
+                assertThat(warnings.get(0).getThrowableProxy()).isNull();
               });
     } finally {
       keysLogger.detachAppender(keysLogs);
