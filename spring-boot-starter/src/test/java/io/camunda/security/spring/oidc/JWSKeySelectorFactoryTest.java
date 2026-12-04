@@ -330,9 +330,10 @@ class JWSKeySelectorFactoryTest {
       assertThat(warnings).hasSize(1);
       assertThat(warnings.get(0).getLoggerName())
           .isEqualTo(JwksFailureLoggingSource.class.getName());
-      assertThat(warnings.get(0).getFormattedMessage())
-          .contains(UrlRedaction.redact(primaryUri))
-          .doesNotContain("503");
+      final var message = warnings.get(0).getFormattedMessage();
+      assertThat(message).contains(UrlRedaction.redact(primaryUri));
+      // the endpoint's random port may contain the digits, so only the rest of the text counts
+      assertThat(message.replace(UrlRedaction.redact(primaryUri), "")).doesNotContain("503");
     } finally {
       wrapperLogger.detachAppender(appender);
       compositeLogger.detachAppender(appender);
