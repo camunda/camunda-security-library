@@ -64,6 +64,12 @@ public enum ResourceType {
       PermissionType.UPDATE,
       PermissionType.DELETE),
   COMMENT(PermissionType.CREATE, PermissionType.READ),
+  CREDENTIAL(
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.UPDATE,
+      PermissionType.DELETE,
+      PermissionType.DEPLOY),
   ENVIRONMENT(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY),
   FILE(
       PermissionType.CREATE,
@@ -81,7 +87,8 @@ public enum ResourceType {
       PermissionType.UPDATE,
       PermissionType.DELETE,
       PermissionType.RESTORE),
-  GIT_SYNC(PermissionType.READ, PermissionType.UPDATE),
+  GIT_SYNC(
+      PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
   ORGANIZATION(PermissionType.READ, PermissionType.UPDATE),
   PROJECT(
       PermissionType.CREATE,

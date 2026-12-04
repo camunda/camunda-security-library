@@ -13,6 +13,7 @@ import static io.camunda.security.api.model.authz.AuthorizationResourceType.CATA
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.CLUSTER;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.COMMENT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.COMPONENT;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.CREDENTIAL;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.ENVIRONMENT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE_VERSION;
@@ -59,6 +60,16 @@ import org.junit.jupiter.params.provider.MethodSource;
 class HubRoleCatalogueTest {
 
   // --- Organization roles (unconditional memberships) ---
+
+  // Each organization role manages credentials, as today. camunda/experience-pdp#146 can later move
+  // CREATE, UPDATE, DELETE and DEPLOY to the workspace roles by role grants only.
+  private static final Set<PermissionType> ALL_CREDENTIAL =
+      Set.of(
+          PermissionType.CREATE,
+          PermissionType.READ,
+          PermissionType.UPDATE,
+          PermissionType.DELETE,
+          PermissionType.DEPLOY);
 
   // Organization Admin holds every organization-level grant plus each workspace-level permission on
   // each workspace (issue #813). ENVIRONMENT carries UPDATE here (admin manages environments),
@@ -139,7 +150,14 @@ class HubRoleCatalogueTest {
                   ENVIRONMENT,
                   Set.of(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY)),
               entry(ORGANIZATION, Set.of(PermissionType.READ, PermissionType.UPDATE)),
-              entry(GIT_SYNC, Set.of(PermissionType.READ, PermissionType.UPDATE)),
+              entry(
+                  GIT_SYNC,
+                  Set.of(
+                      PermissionType.CREATE,
+                      PermissionType.READ,
+                      PermissionType.UPDATE,
+                      PermissionType.DELETE)),
+              entry(CREDENTIAL, ALL_CREDENTIAL),
               entry(
                   WORKSPACE_MEMBERSHIP,
                   Set.of(
@@ -158,6 +176,7 @@ class HubRoleCatalogueTest {
           "DevOps",
           Map.of(
               ORGANIZATION, Set.of(PermissionType.READ),
+              CREDENTIAL, ALL_CREDENTIAL,
               WORKSPACE, Set.of(PermissionType.CREATE),
               CLUSTER,
                   Set.of(
@@ -175,6 +194,7 @@ class HubRoleCatalogueTest {
           "Analyst",
           Map.of(
               ORGANIZATION, Set.of(PermissionType.READ),
+              CREDENTIAL, ALL_CREDENTIAL,
               WORKSPACE, Set.of(PermissionType.CREATE),
               CLUSTER, Set.of(PermissionType.READ),
               CATALOG, Set.of(PermissionType.READ, PermissionType.READ_USAGE_METRIC),
@@ -186,6 +206,7 @@ class HubRoleCatalogueTest {
           "Member",
           Map.of(
               ORGANIZATION, Set.of(PermissionType.READ),
+              CREDENTIAL, ALL_CREDENTIAL,
               WORKSPACE, Set.of(PermissionType.CREATE),
               CLUSTER, Set.of(PermissionType.READ),
               CATALOG, Set.of(PermissionType.READ),
@@ -242,7 +263,12 @@ class HubRoleCatalogueTest {
               COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
               ENVIRONMENT,
                   Set.of(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY),
-              GIT_SYNC, Set.of(PermissionType.READ, PermissionType.UPDATE),
+              GIT_SYNC,
+                  Set.of(
+                      PermissionType.CREATE,
+                      PermissionType.READ,
+                      PermissionType.UPDATE,
+                      PermissionType.DELETE),
               CATALOG_ASSET, Set.of(PermissionType.READ),
               WORKSPACE_MEMBERSHIP,
                   Set.of(

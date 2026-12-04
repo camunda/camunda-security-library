@@ -197,6 +197,27 @@ class ResourceTypeTest {
   }
 
   @Test
+  void credentialSupportsCrudAndDeploy() {
+    assertThat(ResourceType.CREDENTIAL.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE,
+            PermissionType.DEPLOY);
+  }
+
+  @Test
+  void gitSyncSupportsCrud() {
+    assertThat(ResourceType.GIT_SYNC.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE);
+  }
+
+  @Test
   void businessValueSupportsReadOnly() {
     assertThat(ResourceType.BUSINESS_VALUE.getSupportedPermissionTypes())
         .containsExactly(PermissionType.READ);
@@ -218,6 +239,7 @@ class ResourceTypeTest {
             "CATALOG_ASSET",
             "CLUSTER",
             "COMMENT",
+            "CREDENTIAL",
             "ENVIRONMENT",
             "GIT_SYNC",
             "ORGANIZATION",
