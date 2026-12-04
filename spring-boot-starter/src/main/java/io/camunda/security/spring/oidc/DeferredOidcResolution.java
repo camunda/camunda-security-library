@@ -11,8 +11,6 @@ import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -37,8 +35,8 @@ public final class DeferredOidcResolution {
   static final int MAX_TRACKED_SUBJECTS = 256;
 
   private static final Logger LOG = LoggerFactory.getLogger(DeferredOidcResolution.class);
-  private static final long WARN_INTERVAL_NANOS = Duration.ofMinutes(1).toNanos();
-  private static final Map<String, AtomicLong> LAST_WARN_NANOS = new ConcurrentHashMap<>();
+  private static final LogRateLimiter WARNINGS =
+      new LogRateLimiter(Duration.ofMinutes(1), MAX_TRACKED_SUBJECTS, System::nanoTime);
   private static final ThreadLocal<Nesting> NESTING = ThreadLocal.withInitial(Nesting::new);
 
   private DeferredOidcResolution() {}
@@ -145,46 +143,20 @@ public final class DeferredOidcResolution {
   }
 
   /**
-   * The rate-limit state of a subject. A known subject needs no lock. A new subject enters the
-   * state under a lock, because the limit holds only while one thread at a time adds an entry. A
-   * host that gives a new subject for each scope could pass the limit inside one interval, so the
-   * state is dropped as a whole at the limit. Each subject that still fails then warns once more
-   * than the interval allows, which is the cost of the bound.
-   */
-  private static AtomicLong trackedSubject(final String subject, final long now) {
-    final var tracked = LAST_WARN_NANOS.get(subject);
-    if (tracked != null) {
-      return tracked;
-    }
-    synchronized (LAST_WARN_NANOS) {
-      removeIdleSubjects(now);
-      if (LAST_WARN_NANOS.size() >= MAX_TRACKED_SUBJECTS) {
-        LAST_WARN_NANOS.clear();
-      }
-      return LAST_WARN_NANOS.computeIfAbsent(
-          subject, key -> new AtomicLong(now - WARN_INTERVAL_NANOS - 1));
-    }
-  }
-
-  /**
-   * Drops each subject whose last warning is older than the interval. Such a subject permits a
-   * warning at once, so its entry holds no information.
+   * Drops each subject whose last warning is older than the interval, see {@link
+   * LogRateLimiter#removeIdleKeys(long)}.
    */
   static void removeIdleSubjects(final long now) {
-    LAST_WARN_NANOS.values().removeIf(lastWarn -> now - lastWarn.get() >= WARN_INTERVAL_NANOS);
+    WARNINGS.removeIdleKeys(now);
   }
 
   /** The number of subjects the rate limit holds state for. */
   static int trackedSubjectCount() {
-    return LAST_WARN_NANOS.size();
+    return WARNINGS.trackedKeyCount();
   }
 
-  /** Whether a warning for {@code subject} is due, and if so, records it as written. */
-  static boolean shouldWarn(final String subject) {
-    final long now = System.nanoTime();
-    final var lastWarn = trackedSubject(subject, now);
-    final long previous = lastWarn.get();
-    return now - previous >= WARN_INTERVAL_NANOS && lastWarn.compareAndSet(previous, now);
+  private static boolean shouldWarn(final String subject) {
+    return WARNINGS.shouldWarn(subject);
   }
 
   /** The resolutions that run on one thread, and the failure the innermost one reported. */
