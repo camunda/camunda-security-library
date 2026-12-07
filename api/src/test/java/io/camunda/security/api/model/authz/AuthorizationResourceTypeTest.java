@@ -197,6 +197,16 @@ class AuthorizationResourceTypeTest {
   }
 
   @Test
+  void commentSupportsCrud() {
+    assertThat(AuthorizationResourceType.COMMENT.getSupportedPermissionTypes())
+        .containsExactlyInAnyOrder(
+            PermissionType.CREATE,
+            PermissionType.READ,
+            PermissionType.UPDATE,
+            PermissionType.DELETE);
+  }
+
+  @Test
   void credentialSupportsCrudAndDeploy() {
     assertThat(AuthorizationResourceType.CREDENTIAL.getSupportedPermissionTypes())
         .containsExactlyInAnyOrder(

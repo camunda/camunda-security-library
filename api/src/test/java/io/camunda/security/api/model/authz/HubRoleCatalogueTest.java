@@ -63,6 +63,13 @@ class HubRoleCatalogueTest {
 
   // Each organization role manages credentials, as today. camunda/experience-pdp#146 can later move
   // CREATE, UPDATE, DELETE and DEPLOY to the workspace roles by role grants only.
+  // Each role that comments also edits and deletes comments, as today. Hub code still limits an
+  // edit
+  // or a delete to the author of the comment.
+  private static final Set<PermissionType> ALL_COMMENT =
+      Set.of(
+          PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE);
+
   private static final Set<PermissionType> ALL_CREDENTIAL =
       Set.of(
           PermissionType.CREATE,
@@ -145,7 +152,7 @@ class HubRoleCatalogueTest {
                       PermissionType.UPDATE,
                       PermissionType.DELETE,
                       PermissionType.RESTORE)),
-              entry(COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ)),
+              entry(COMMENT, ALL_COMMENT),
               entry(
                   ENVIRONMENT,
                   Set.of(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY)),
@@ -260,7 +267,7 @@ class HubRoleCatalogueTest {
                       PermissionType.UPDATE,
                       PermissionType.DELETE,
                       PermissionType.RESTORE),
-              COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
+              COMMENT, ALL_COMMENT,
               ENVIRONMENT,
                   Set.of(PermissionType.READ, PermissionType.UPDATE, PermissionType.DEPLOY),
               GIT_SYNC,
@@ -315,7 +322,7 @@ class HubRoleCatalogueTest {
                       PermissionType.UPDATE,
                       PermissionType.DELETE,
                       PermissionType.RESTORE),
-              COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
+              COMMENT, ALL_COMMENT,
               ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.DEPLOY),
               GIT_SYNC, Set.of(PermissionType.READ),
               CATALOG_ASSET, Set.of(PermissionType.READ),
@@ -333,7 +340,7 @@ class HubRoleCatalogueTest {
               WORKSPACE, Set.of(PermissionType.READ),
               PROJECT, Set.of(PermissionType.READ),
               FILE, Set.of(PermissionType.READ),
-              COMMENT, Set.of(PermissionType.CREATE, PermissionType.READ),
+              COMMENT, ALL_COMMENT,
               CATALOG_ASSET, Set.of(PermissionType.READ),
               ENVIRONMENT, Set.of(PermissionType.READ),
               WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ)));

@@ -46,7 +46,13 @@ class AuthzResourceEnumParityTest {
                   PermissionType.CREATE,
                   PermissionType.UPDATE,
                   PermissionType.DELETE)),
-          entry("COMMENT", Set.of(PermissionType.CREATE, PermissionType.READ)),
+          entry(
+              "COMMENT",
+              Set.of(
+                  PermissionType.CREATE,
+                  PermissionType.READ,
+                  PermissionType.UPDATE,
+                  PermissionType.DELETE)),
           entry(
               "CREDENTIAL",
               Set.of(

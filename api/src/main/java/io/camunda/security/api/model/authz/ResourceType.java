@@ -63,7 +63,7 @@ public enum ResourceType {
       PermissionType.CREATE,
       PermissionType.UPDATE,
       PermissionType.DELETE),
-  COMMENT(PermissionType.CREATE, PermissionType.READ),
+  COMMENT(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
   CREDENTIAL(
       PermissionType.CREATE,
       PermissionType.READ,
