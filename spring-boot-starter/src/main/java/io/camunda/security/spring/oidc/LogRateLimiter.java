@@ -21,6 +21,12 @@ import java.util.function.LongSupplier;
  */
 final class LogRateLimiter {
 
+  /** The time between two warnings for one key, in {@link #perMinute()}. */
+  static final Duration INTERVAL = Duration.ofMinutes(1);
+
+  /** How many keys {@link #perMinute()} holds before it drops its state. */
+  static final int MAX_TRACKED_KEYS = 256;
+
   private final long intervalNanos;
   private final int maxTrackedKeys;
   private final LongSupplier nanoClock;
@@ -35,6 +41,11 @@ final class LogRateLimiter {
     intervalNanos = interval.toNanos();
     this.maxTrackedKeys = maxTrackedKeys;
     this.nanoClock = Objects.requireNonNull(nanoClock);
+  }
+
+  /** One warning per {@link #INTERVAL} for each key, for at most {@link #MAX_TRACKED_KEYS} keys. */
+  static LogRateLimiter perMinute() {
+    return new LogRateLimiter(INTERVAL, MAX_TRACKED_KEYS, System::nanoTime);
   }
 
   /** Whether a warning for {@code key} is due, and if so, records it as written. */

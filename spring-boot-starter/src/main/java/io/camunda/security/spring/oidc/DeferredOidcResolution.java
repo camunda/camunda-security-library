@@ -8,7 +8,6 @@
 package io.camunda.security.spring.oidc;
 
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
-import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,11 +31,8 @@ import org.springframework.util.StringUtils;
  */
 public final class DeferredOidcResolution {
 
-  static final int MAX_TRACKED_SUBJECTS = 256;
-
   private static final Logger LOG = LoggerFactory.getLogger(DeferredOidcResolution.class);
-  private static final LogRateLimiter WARNINGS =
-      new LogRateLimiter(Duration.ofMinutes(1), MAX_TRACKED_SUBJECTS, System::nanoTime);
+  private static final LogRateLimiter WARNINGS = LogRateLimiter.perMinute();
   private static final ThreadLocal<Nesting> NESTING = ThreadLocal.withInitial(Nesting::new);
 
   private DeferredOidcResolution() {}

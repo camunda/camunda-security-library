@@ -21,7 +21,6 @@ import com.nimbusds.jose.util.events.EventListener;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -125,8 +124,7 @@ public class JWSKeySelectorFactory {
   /**
    * Limits the request-path WARN of each JWK Set endpoint, see {@link JwksFailureLoggingSource}.
    */
-  private final LogRateLimiter jwksWarnings =
-      new LogRateLimiter(Duration.ofMinutes(1), 256, System::nanoTime);
+  private final LogRateLimiter jwksWarnings = LogRateLimiter.perMinute();
 
   public JWSKeySelectorFactory() {
     this(DEFAULT_JWS_ALGORITHMS);
