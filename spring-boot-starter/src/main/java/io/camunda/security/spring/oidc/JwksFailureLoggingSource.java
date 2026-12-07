@@ -62,6 +62,12 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
     }
   }
 
+  /** The redacted endpoint, so a log line that prints this source says which one it is. */
+  @Override
+  public String toString() {
+    return endpoint;
+  }
+
   private void report(final JWKSetUnavailableException failure) {
     if (!warnings.shouldWarn(endpoint)) {
       return;

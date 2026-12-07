@@ -85,6 +85,20 @@ final class JwksFailureLoggingSourceTest {
   }
 
   @Test
+  void shouldNameTheRedactedEndpointWhenPrintedSoACompositeLogLineSaysWhichSourceFailed() {
+    // given a source for an endpoint with user-info and a query secret
+
+    // when
+    final var printed = source.toString();
+
+    // then
+    assertThat(printed)
+        .isEqualTo(UrlRedaction.redact(JWK_SET_URI))
+        .doesNotContain("pw")
+        .doesNotContain("secret");
+  }
+
+  @Test
   void shouldWarnOnceWithTheRedactedEndpointAndRethrowARetrievalFailure() throws Exception {
     // given
     final var failure =
