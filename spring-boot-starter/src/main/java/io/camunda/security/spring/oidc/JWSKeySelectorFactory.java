@@ -22,7 +22,6 @@ import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -279,7 +278,7 @@ public class JWSKeySelectorFactory {
             "Scheduling the background refresh of the JWK Set at '{}' failed ({}); the cached keys"
                 + " will expire unrefreshed unless a later refresh succeeds",
             redactedUri,
-            describe(failed.getException()));
+            FailureDescription.describe(failed.getException()));
       } else if (event instanceof UnableToRefreshAheadOfExpirationEvent<SecurityContext>) {
         LOG.warn(
             "Background refresh of the JWK Set at '{}' failed; keeps serving the cached keys until"
@@ -287,19 +286,6 @@ public class JWSKeySelectorFactory {
             redactedUri);
       }
     };
-  }
-
-  /**
-   * The exception types in a cause chain, outermost first, e.g. {@code JWKSetRetrievalException <-
-   * SocketTimeoutException}. Types only: an HTTP client's message and stack can embed the full URL,
-   * but the types are what tell a timeout from a refused connection or a bad certificate.
-   */
-  private static String describe(final Throwable failure) {
-    final var types = new ArrayList<String>();
-    for (var cause = failure; cause != null && types.size() < 5; cause = cause.getCause()) {
-      types.add(cause.getClass().getSimpleName());
-    }
-    return String.join(" <- ", types);
   }
 
   /** The HTTP connect timeout for JWK Set retrieval, in milliseconds. */
