@@ -417,8 +417,9 @@ public class OidcAccessTokenDecoderFactory {
    * the issuer's provider could not be reached to resolve its registration, so the wrap reports it
    * as {@link IdentityProviderUnavailableException} and the chain answers that the provider is
    * unavailable. So is a failure to fetch the JWK Set ({@link JWKSetUnavailableException}, other
-   * than a {@link JWKSetParseException}): the provider is the reason, and a client may retry. An
-   * outage is therefore never a 401, and not a 500 either.
+   * than a {@link JWKSetParseException}): the provider is the reason, and a client may retry. That
+   * includes an HTTP error status from the JWK Set endpoint, which Nimbus reports as an I/O error.
+   * An outage is therefore never a 401, and not a 500 either.
    *
    * <p>{@link NimbusJwtDecoder} catches {@link KeySourceException} (a {@code JOSEException}) and
    * rewraps it as a {@link JwtException} rather than a {@link BadJwtException}; this wrap restores
@@ -450,8 +451,10 @@ public class OidcAccessTokenDecoderFactory {
   }
 
   /**
-   * The cause itself if Nimbus could not fetch the JWK Set (timeout, I/O error), otherwise {@code
-   * null}. A fetched but unparsable set is not one, since retrying reads the same answer.
+   * The cause itself if Nimbus could not fetch the JWK Set (timeout, I/O error, or an HTTP error
+   * status), otherwise {@code null}. A wrong {@code jwk-set-uri} (404) or a rejected request (401,
+   * 403) is answered as unavailable too, and a 429 is worth retrying. Nimbus gives no typed status
+   * to tell them apart. An unparsable set is not one, because a retry reads the same answer.
    */
   private static @Nullable JWKSetUnavailableException jwksRetrievalFailureOf(
       final @Nullable Throwable cause) {
