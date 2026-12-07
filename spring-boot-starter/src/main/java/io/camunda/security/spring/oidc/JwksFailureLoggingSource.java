@@ -24,13 +24,14 @@ import org.slf4j.LoggerFactory;
  * Reports a failure to fetch or parse the JWK Set from a request, naming the endpoint that failed.
  * Nimbus names no endpoint in its exceptions, and a stack trace per request would flood the log
  * while the provider is down, so the failure is logged here as one rate-limited WARN line. A parse
- * failure is reported too, because with additional JWK Set URIs another source may supply the key,
+ * failure is reported too, because with additional JWK Set URIs another source can supply the key,
  * and nothing else would show that this endpoint is broken.
  *
  * <p>The failure is rethrown unchanged. {@link OidcAccessTokenDecoderFactory} answers a fetch
- * failure as an unavailable identity provider and a parse failure as a server error. Only the
- * endpoint (redacted, see {@link UrlRedaction}) and the exception types are logged, because an HTTP
- * client's message can embed the URL with its user-info.
+ * failure as an unavailable identity provider and a parse failure as a server error. The failure
+ * handler logs a parse failure at DEBUG only, so this WARN is its only report. Only the endpoint
+ * (redacted, see {@link UrlRedaction}) and the exception types are logged, because an HTTP client's
+ * message can embed the URL with its user-info.
  *
  * @param <C> the security context type
  */

@@ -15,11 +15,14 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
 import com.nimbusds.jose.jwk.source.JWKSetRetrievalException;
 import io.camunda.security.spring.oidc.DeferredJwtDecoder;
 import io.camunda.security.spring.oidc.IdentityProviderUnavailableException;
+import jakarta.servlet.RequestDispatcher;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.text.ParseException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +34,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -139,6 +143,36 @@ class LoggingAuthenticationFailureHandlerTest {
     assertThat(response.getStatus()).isEqualTo(500);
     assertThat(response.getHeader("Retry-After")).isNull();
     assertThat(logs.list).anyMatch(event -> event.getLevel() == Level.WARN);
+    verifyNoInteractions(delegate);
+  }
+
+  @Test
+  void shouldAnswer500AndLogOnlyAtDebugWhenTheJwkSetCannotBeParsed() throws Exception {
+    // given the failure Spring Security hands over for a JWK Set that cannot be parsed, which the
+    // JWK Set source has already reported at WARN
+    final var unparsable =
+        new JWKSetParseException("Unable to parse JWK set", new ParseException("<html>", 0));
+    final var decoderFailure = new JwtException("An error occurred", unparsable);
+    final var failure = new AuthenticationServiceException("An error occurred", decoderFailure);
+    final var request = new MockHttpServletRequest();
+    final var response = new MockHttpServletResponse();
+
+    // when the handler answers the failure
+    handler.onAuthenticationFailure(request, response, failure);
+
+    // then the answer stays a server error that a client is not told to retry, and the handler
+    // logs it at DEBUG only, without a stack trace
+    assertThat(response.getStatus()).isEqualTo(500);
+    assertThat(response.getHeader("Retry-After")).isNull();
+    assertThat(request.getAttribute(RequestDispatcher.ERROR_EXCEPTION)).isSameAs(failure);
+    assertThat(logs.list)
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+              assertThat(event.getFormattedMessage()).contains("JWKSetParseException");
+              assertThat(event.getThrowableProxy()).isNull();
+            });
     verifyNoInteractions(delegate);
   }
 }

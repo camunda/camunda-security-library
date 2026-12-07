@@ -374,6 +374,48 @@ class OidcApiUnreachableIssuerTest {
     }
   }
 
+  @Test
+  void shouldAnswer500AndWarnOnceWhenTheJwksEndpointReturnsAnHtmlPage() throws Exception {
+    // given a JWKS endpoint that answers an HTML page with 200, like a proxy error page
+    server = OidcTestServer.startRsa("key");
+    server.serveHtmlForJwks();
+    final var rootLogger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+    final var allLogs = new ListAppender<ILoggingEvent>();
+
+    runner(server.issuerUri())
+        .run(
+            ctx -> {
+              final var proxy = proxyOf(ctx.getBean(API_CHAIN_BEAN, SecurityFilterChain.class));
+              allLogs.start();
+              rootLogger.addAppender(allLogs);
+              try {
+                // when several requests arrive
+                for (int i = 0; i < 3; i++) {
+                  final var response = new MockHttpServletResponse();
+                  proxy.doFilter(
+                      bearerRequest(server.sign(server.issuerUri())),
+                      response,
+                      new MockFilterChain());
+
+                  // then each is a server error that a client is not told to retry
+                  assertThat(response.getStatus()).isEqualTo(500);
+                  assertThat(response.getHeader(HttpHeaders.RETRY_AFTER)).isNull();
+                }
+              } finally {
+                rootLogger.detachAppender(allLogs);
+              }
+
+              // and one WARN in total names the endpoint, without a stack trace
+              final var warnings =
+                  allLogs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+              assertThat(warnings).hasSize(1);
+              assertThat(warnings.get(0).getFormattedMessage())
+                  .contains(UrlRedaction.redact(server.jwksUri()))
+                  .contains("unparsable");
+              assertThat(warnings.get(0).getThrowableProxy()).isNull();
+            });
+  }
+
   private static void assertIdentityProviderUnavailable(final MockHttpServletResponse response) {
     assertThat(response.getStatus()).isEqualTo(503);
     assertThat(response.getHeader(HttpHeaders.RETRY_AFTER)).isEqualTo("5");

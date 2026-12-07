@@ -139,6 +139,25 @@ public final class OidcTestServer implements AutoCloseable {
   }
 
   /**
+   * Makes {@code /jwks} answer an HTML page with 200 from now on, like a proxy error page, while
+   * discovery keeps working.
+   */
+  public void serveHtmlForJwks() {
+    server.removeContext("/jwks");
+    server.createContext(
+        "/jwks",
+        exchange -> {
+          try (exchange) {
+            final var body =
+                "<html><body>Bad gateway</body></html>".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/html");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+          }
+        });
+  }
+
+  /**
    * Starts an RSA-backed server. Serves {@code /jwks} (public RSA JWK set) and {@code
    * /.well-known/openid-configuration} (standard discovery document).
    */
