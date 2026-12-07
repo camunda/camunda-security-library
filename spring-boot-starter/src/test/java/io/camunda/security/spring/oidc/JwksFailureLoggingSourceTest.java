@@ -47,17 +47,15 @@ final class JwksFailureLoggingSourceTest {
   private static final JWKSelector SELECTOR = new JWKSelector(new JWKMatcher.Builder().build());
 
   @Mock private JWKSource<SecurityContext> delegate;
+  private final LogRateLimiter warnings =
+      new LogRateLimiter(Duration.ofMinutes(1), 256, System::nanoTime);
   private JwksFailureLoggingSource<SecurityContext> source;
   private Logger logger;
   private ListAppender<ILoggingEvent> logs;
 
   @BeforeEach
   void setUp() throws Exception {
-    source =
-        new JwksFailureLoggingSource<>(
-            delegate,
-            URI.create(JWK_SET_URI).toURL(),
-            new LogRateLimiter(Duration.ofMinutes(1), 256, System::nanoTime));
+    source = new JwksFailureLoggingSource<>(delegate, URI.create(JWK_SET_URI).toURL(), warnings);
     logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
     logs = new ListAppender<>();
     logs.start();
@@ -125,6 +123,33 @@ final class JwksFailureLoggingSourceTest {
                   .doesNotContain("pw@")
                   .doesNotContain("secret");
               assertThat(event.getThrowableProxy()).isNull();
+            });
+  }
+
+  @Test
+  void shouldWarnForEachEndpointThatDiffersOnlyInItsQuery() throws Exception {
+    // given two endpoints that redact to the same text, and share one rate limiter
+    final var failure =
+        new JWKSetRetrievalException("Couldn't retrieve JWK set", new SocketTimeoutException());
+    when(delegate.get(any(), any())).thenThrow(failure);
+    final var realmA =
+        new JwksFailureLoggingSource<>(
+            delegate, URI.create("https://idp.example.com/jwks?realm=a").toURL(), warnings);
+    final var realmB =
+        new JwksFailureLoggingSource<>(
+            delegate, URI.create("https://idp.example.com/jwks?realm=b").toURL(), warnings);
+
+    // when both endpoints fail
+    catchThrowable(() -> realmA.get(SELECTOR, null));
+    catchThrowable(() -> realmB.get(SELECTOR, null));
+
+    // then each endpoint gets its own WARN, and neither shows its query
+    assertThat(logs.list)
+        .hasSize(2)
+        .allSatisfy(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage()).doesNotContain("realm=");
             });
   }
 

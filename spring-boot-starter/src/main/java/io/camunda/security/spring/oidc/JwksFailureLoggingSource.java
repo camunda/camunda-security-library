@@ -41,15 +41,20 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
 
   private final JWKSource<C> delegate;
   private final String endpoint;
+
+  /** The full URI, never logged. Two URIs that differ only in a redacted part get a limit each. */
+  private final String rateLimitKey;
+
   private final LogRateLimiter warnings;
 
   /**
-   * @param warnings limits the WARN to one per interval for each endpoint
+   * @param warnings limits the WARN to one per interval for each JWK Set URI
    */
   JwksFailureLoggingSource(
       final JWKSource<C> delegate, final URL jwkSetUri, final LogRateLimiter warnings) {
     this.delegate = delegate;
-    endpoint = Objects.requireNonNull(UrlRedaction.redact(jwkSetUri.toString()));
+    rateLimitKey = jwkSetUri.toString();
+    endpoint = Objects.requireNonNull(UrlRedaction.redact(rateLimitKey));
     this.warnings = Objects.requireNonNull(warnings);
   }
 
@@ -70,7 +75,7 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
   }
 
   private void report(final JWKSetUnavailableException failure) {
-    if (!warnings.shouldWarn(endpoint)) {
+    if (!warnings.shouldWarn(rateLimitKey)) {
       return;
     }
     if (failure instanceof JWKSetParseException) {
