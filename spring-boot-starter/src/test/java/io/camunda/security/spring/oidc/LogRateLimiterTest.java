@@ -100,6 +100,24 @@ final class LogRateLimiterTest {
     assertThat(limiter.shouldWarn("b")).isFalse();
   }
 
+  @Test
+  void shouldDropIdleKeysBeforeClearingAtTheLimit() {
+    // given a full state, in which only the first key has been idle for an interval
+    assertThat(limiter.shouldWarn("a")).isTrue();
+    advance(INTERVAL.dividedBy(2));
+    assertThat(limiter.shouldWarn("b")).isTrue();
+    assertThat(limiter.shouldWarn("c")).isTrue();
+    advance(INTERVAL.dividedBy(2));
+
+    // when one more key arrives
+    assertThat(limiter.shouldWarn("d")).isTrue();
+
+    // then only the idle key is dropped, and the other keys keep their limit
+    assertThat(limiter.trackedKeyCount()).isEqualTo(3);
+    assertThat(limiter.shouldWarn("b")).isFalse();
+    assertThat(limiter.shouldWarn("c")).isFalse();
+  }
+
   private void advance(final Duration duration) {
     clock.addAndGet(duration.toNanos());
   }

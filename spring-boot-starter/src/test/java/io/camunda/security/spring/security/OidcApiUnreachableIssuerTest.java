@@ -359,14 +359,15 @@ class OidcApiUnreachableIssuerTest {
                           refused.set(response);
                         });
 
-                // then the answer is 503 with Retry-After, and one WARN names the endpoint, without
-                // a stack trace
+                // then the answer is 503 with Retry-After, and one WARN names the endpoint and the
+                // refused connection, without a stack trace
                 assertIdentityProviderUnavailable(refused.get());
                 final var warnings =
                     keysLogs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
                 assertThat(warnings).hasSize(1);
                 assertThat(warnings.get(0).getFormattedMessage())
-                    .contains(UrlRedaction.redact(server.jwksUri()));
+                    .contains(UrlRedaction.redact(server.jwksUri()))
+                    .contains("ConnectException");
                 assertThat(warnings.get(0).getThrowableProxy()).isNull();
               });
     } finally {

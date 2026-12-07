@@ -29,7 +29,6 @@ import com.nimbusds.jose.proc.SecurityContext;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.text.ParseException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -48,7 +47,7 @@ final class JwksFailureLoggingSourceTest {
 
   @Mock private JWKSource<SecurityContext> delegate;
   private final LogRateLimiter warnings =
-      new LogRateLimiter(Duration.ofMinutes(1), 256, System::nanoTime);
+      new LogRateLimiter(LogRateLimiter.INTERVAL, LogRateLimiter.MAX_TRACKED_KEYS, () -> 0L);
   private JwksFailureLoggingSource<SecurityContext> source;
   private Logger logger;
   private ListAppender<ILoggingEvent> logs;
