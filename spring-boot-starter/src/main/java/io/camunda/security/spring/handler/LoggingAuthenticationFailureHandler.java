@@ -33,7 +33,12 @@ public final class LoggingAuthenticationFailureHandler implements Authentication
 
   private static final String IDENTITY_PROVIDER_UNAVAILABLE = "Identity provider is unavailable";
 
-  /** Seconds a client waits before it asks again. */
+  /**
+   * Seconds a client waits before it asks again, sent for every unavailable-provider answer: an
+   * unresolved provider as well as an unreachable JWK Set. A hint only, because a failure is not
+   * cached and every request makes a new attempt. It is not derived from the HTTP timeouts, and it
+   * is the value {@code OAuth2RefreshTokenFilter} sends for the same kind of outage.
+   */
   private static final String RETRY_AFTER_SECONDS = "5";
 
   private final AuthenticationFailureHandler delegate;
