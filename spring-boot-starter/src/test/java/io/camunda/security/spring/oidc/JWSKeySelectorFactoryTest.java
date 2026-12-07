@@ -21,11 +21,16 @@ import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.source.JWKSetRetrievalException;
 import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
+import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.JWSKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
 import com.sun.net.httpserver.HttpServer;
 import io.camunda.security.spring.testsupport.TimedJWSKeySelectorFactory;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -41,6 +46,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -373,6 +379,74 @@ class JWSKeySelectorFactoryTest {
   }
 
   @Test
+  void shouldWarnAboutAFailedEndpointWhenAHostOverridesCreateJWKSource() throws Exception {
+    // given a host factory that builds its own source, which fails, for a URI with secrets
+    final var logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
+    final var appender = new ThreadSafeAppender();
+    appender.start();
+    logger.addAppender(appender);
+    final var jwksUri = "http://user:pw@127.0.0.1:1/jwks?sig=secret";
+    final var factory = factoryWithSources(url -> failingSource());
+    try {
+      final var selector = factory.createJWSKeySelector(jwksUri);
+      final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build();
+
+      // when
+      assertThatThrownBy(() -> selector.selectJWSKeys(header, null))
+          .isInstanceOf(JWKSetUnavailableException.class);
+
+      // then the factory still reports the failure, naming the redacted endpoint
+      final var warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+      assertThat(warnings).hasSize(1);
+      assertThat(warnings.get(0).getFormattedMessage())
+          .contains(UrlRedaction.redact(jwksUri))
+          .doesNotContain("pw")
+          .doesNotContain("secret");
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
+  void shouldWarnAboutTheFailedPrimaryWhenAHostOverridesCreateJWKSourceForSeveralEndpoints()
+      throws Exception {
+    // given a host factory whose primary source fails and whose additional source holds the key
+    final var logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
+    final var appender = new ThreadSafeAppender();
+    appender.start();
+    logger.addAppender(appender);
+    final var primaryUri = "http://127.0.0.1:1/primary";
+    final var key =
+        new RSAKey.Builder((RSAPublicKey) generateRsaKeyPair().getPublic())
+            .keyUse(KeyUse.SIGNATURE)
+            .algorithm(JWSAlgorithm.RS256)
+            .keyID(KID)
+            .build();
+    final var factory =
+        factoryWithSources(
+            url ->
+                url.getPath().equals("/primary")
+                    ? failingSource()
+                    : (jwkSelector, context) -> jwkSelector.select(new JWKSet(key)));
+    try {
+      final var selector =
+          factory.createJWSKeySelector(primaryUri, List.of("http://127.0.0.1:1/additional"));
+      final var header = new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KID).build();
+
+      // when
+      final var keys = selector.selectJWSKeys(header, null);
+
+      // then the key is returned, and one WARN names the failed primary
+      assertThat(keys).hasSize(1);
+      final var warnings = appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
+      assertThat(warnings).hasSize(1);
+      assertThat(warnings.get(0).getFormattedMessage()).contains(UrlRedaction.redact(primaryUri));
+    } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
   void shouldWarnOnceWithTheRedactedJwkSetUriWhenARequestCannotFetchTheKeys() throws Exception {
     // given a JWKS endpoint that refuses connections, at a URL with user-info and a query secret
     final var logger = (Logger) LoggerFactory.getLogger(JwksFailureLoggingSource.class);
@@ -518,6 +592,24 @@ class JWSKeySelectorFactoryTest {
         .filter(
             thread -> thread.getName().equals(JWSKeySelectorFactory.REFRESH_SCHEDULER_THREAD_NAME))
         .toList();
+  }
+
+  /** A factory as a host extends it: its own source for each URI, built by an override. */
+  private static JWSKeySelectorFactory factoryWithSources(
+      final Function<URL, JWKSource<SecurityContext>> sources) {
+    return new JWSKeySelectorFactory() {
+      @Override
+      protected JWKSource<SecurityContext> createJWKSource(final URL jwkSetUri) {
+        return sources.apply(jwkSetUri);
+      }
+    };
+  }
+
+  private static JWKSource<SecurityContext> failingSource() {
+    return (jwkSelector, context) -> {
+      throw new JWKSetRetrievalException(
+          "Couldn't retrieve JWK set", new ConnectException("Connection refused"));
+    };
   }
 
   private static JWSKeySelectorFactory shortTimingFactory() {
