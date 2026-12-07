@@ -21,6 +21,8 @@ import ch.qos.logback.core.read.ListAppender;
 import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSelector;
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
+import com.nimbusds.jose.jwk.source.JWKSetRetrievalException;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import java.util.ArrayList;
@@ -28,6 +30,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
@@ -120,8 +124,41 @@ final class CompositeJWKSourceTest {
         .hasMessage("source B failed");
   }
 
+  @ParameterizedTest(name = "unreachable source first: {0}")
+  @ValueSource(booleans = {true, false})
+  void shouldThrowTheRetrievalFailureWhenASourceIsUnreachableAndNoneHasTheKey(
+      final boolean unreachableFirst) throws KeySourceException {
+    // given
+    final var unreachable = new JWKSetRetrievalException("unreachable", null);
+    final var down = unreachableFirst ? sourceA : sourceB;
+    final var answering = unreachableFirst ? sourceB : sourceA;
+    when(down.get(any(), any())).thenThrow(unreachable);
+    when(answering.get(any(), any())).thenReturn(List.of());
+    final var composite = new CompositeJWKSource<>(List.of(sourceA, sourceB));
+
+    // when / then
+    assertThatThrownBy(() -> composite.get(selector, null)).isSameAs(unreachable);
+  }
+
+  @ParameterizedTest(name = "unreachable source first: {0}")
+  @ValueSource(booleans = {true, false})
+  void shouldThrowTheRetrievalFailureOverAParseFailureInEitherOrder(final boolean unreachableFirst)
+      throws KeySourceException {
+    // given
+    final var unreachable = new JWKSetRetrievalException("unreachable", null);
+    final var unparsable = new JWKSetParseException("unparsable", null);
+    final var down = unreachableFirst ? sourceA : sourceB;
+    final var broken = unreachableFirst ? sourceB : sourceA;
+    when(down.get(any(), any())).thenThrow(unreachable);
+    when(broken.get(any(), any())).thenThrow(unparsable);
+    final var composite = new CompositeJWKSource<>(List.of(sourceA, sourceB));
+
+    // when / then
+    assertThatThrownBy(() -> composite.get(selector, null)).isSameAs(unreachable);
+  }
+
   @Test
-  void shouldReturnEmptyListWhenAllSourcesReturnEmpty() throws KeySourceException {
+  void shouldReturnEmptyWhenEverySourceAnsweredWithoutTheKey() throws KeySourceException {
     when(sourceA.get(any(), any())).thenReturn(List.of());
     when(sourceB.get(any(), any())).thenReturn(List.of());
 

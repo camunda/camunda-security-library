@@ -456,7 +456,7 @@ public class OidcAccessTokenDecoderFactory {
    * 403) is answered as unavailable too, and a 429 is worth retrying. Nimbus gives no typed status
    * to tell them apart. An unparsable set is not one, because a retry reads the same answer.
    */
-  private static @Nullable JWKSetUnavailableException jwksRetrievalFailureOf(
+  static @Nullable JWKSetUnavailableException jwksRetrievalFailureOf(
       final @Nullable Throwable cause) {
     return cause instanceof final JWKSetUnavailableException unavailable
             && !(cause instanceof JWKSetParseException)
