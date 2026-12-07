@@ -488,7 +488,7 @@ camunda:
 
 `issuer-uri` is set alongside `jwk-set-uri` here because `ClientRegistration` construction requires either `issuer-uri` (for discovery of authorization/token endpoints) or all three of `authorization-uri`/`token-uri`/`jwk-set-uri` explicitly. The `additional-jwk-set-uris` wiring is independent of which path you choose to populate the registration; the only constraint is that the registration ends up with a primary `jwk-set-uri`, whether you set it explicitly or discovery resolves it from `issuer-uri`.
 
-The default `JwtDecoder` queries the primary `jwk-set-uri` first, then each entry in `additional-jwk-set-uris` in declared order. The first source that resolves the token's `kid` wins. If an additional URI is unreachable, the failure is logged at WARN and the next source is tried — a failing additional URI does not break validation against the primary or other working URIs.
+The default `JwtDecoder` queries the primary `jwk-set-uri` first, then each entry in `additional-jwk-set-uris` in declared order. The first source that resolves the token's `kid` wins. If a source is unreachable, the failure is logged at WARN and the next source is tried. A failing source does not break validation against the other sources. If no source has the key and a source could not be reached, the request answers `503`.
 
 Two constraints to be aware of:
 
@@ -1292,7 +1292,22 @@ The 401 vs 403 split:
 - 401 — no authentication present, or authentication failed.
 - 403 — authentication present but insufficient permissions.
 
-For OIDC API chains, bearer-token failures additionally pass through `LoggingAuthenticationFailureHandler`, which routes `AuthenticationServiceException` (technical problems) to a 500 response with a `WARN` log so the source of the failure is captured. An identity provider that cannot be reached is the exception: when the issuer's provider cannot be resolved, or the JWK Set cannot be fetched (connect or read timeout, I/O error, an HTTP error status from the endpoint, or a wait for a cache refresh that ran out of time), the response is `503` with `Retry-After: 5` and the message `Identity provider is unavailable`, which names no URL or host. The WARN log names the JWK Set endpoint (scheme, host and path only) and is rate-limited per endpoint. A wrong `jwk-set-uri` therefore also answers `503` until the configuration is fixed. The WARN names the endpoint to check. A JWK Set that is fetched but cannot be parsed stays a 500, and is logged with the same rate-limited WARN, also when an additional JWK Set URI still supplies the key. Other authentication failures keep the standard 401 response.
+For OIDC API chains, bearer-token failures also pass through `LoggingAuthenticationFailureHandler`. It answers as follows:
+
+- `503` with `Retry-After: 5` and the message `Identity provider is unavailable`, when the identity provider cannot be reached. The message names no URL or host. This applies when:
+  - The provider of the issuer cannot be reached to resolve it: an I/O error or a server error. Other resolution failures answer `500`.
+  - The JWK Set cannot be fetched: a connect or read timeout, an I/O error, an HTTP error status, or a wait for a cache refresh that ran out of time. A wrong `jwk-set-uri` is in this group, so it answers `503` until the configuration is fixed.
+  - With additional JWK Set URIs, a source cannot be reached and no source has the key.
+- `500` for other technical problems (`AuthenticationServiceException`), such as a JWK Set that is fetched but cannot be parsed. A retry does not fix an unparsable JWK Set.
+- `401` for all other authentication failures.
+
+The log shows:
+
+- For an unreachable provider, one `WARN` each minute for each provider, with a stack trace.
+- For an unreachable JWK Set endpoint, one `WARN` each minute for each endpoint, without a stack trace. It names the endpoint by scheme, host, port and path only. Check that endpoint first.
+- For an unparsable JWK Set, the same rate-limited `WARN`, also when an additional JWK Set URI supplies the key. The handler logs the `500` at `DEBUG` only.
+- For a failed background refresh of the cached keys, a separate `WARN` that names the endpoint.
+- For other `500` cases, a `WARN` with a stack trace for each request.
 
 To return a different problem-detail schema, register your own `AuthFailureHandler` bean. The library's default backs off automatically.
 
