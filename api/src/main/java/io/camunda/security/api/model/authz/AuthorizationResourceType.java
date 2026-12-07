@@ -107,7 +107,11 @@ public enum AuthorizationResourceType {
       PermissionType.RESTORE,
       PermissionType.PURGE),
   WORKSPACE_MEMBERSHIP(
-      PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
+      PermissionType.CREATE,
+      PermissionType.READ,
+      PermissionType.READ_INVITATION,
+      PermissionType.UPDATE,
+      PermissionType.DELETE),
 
   /** Engine-related resources. */
   BATCH(

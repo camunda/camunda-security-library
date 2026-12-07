@@ -64,6 +64,12 @@ class PermissionTypeTest {
   }
 
   @Test
+  void readInvitationIsFlaggedAsReadPermission() {
+    // READ_INVITATION lists the pending invitations of a workspace, so it is a read.
+    assertThat(PermissionType.READ_INVITATION.isReadPermission()).isTrue();
+  }
+
+  @Test
   void hubPermissionsAreNotReadPermissions() {
     // PURGE/DEPLOY/EXECUTE/SHARE/REQUEST_REVIEW/SUBMIT_REVIEW are write or control
     // operations, not reads.

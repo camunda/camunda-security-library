@@ -135,11 +135,12 @@ class AuthorizationResourceTypeTest {
   }
 
   @Test
-  void workspaceMembershipSupportsCrud() {
+  void workspaceMembershipSupportsCrudAndReadInvitation() {
     assertThat(AuthorizationResourceType.WORKSPACE_MEMBERSHIP.getSupportedPermissionTypes())
         .containsExactlyInAnyOrder(
             PermissionType.CREATE,
             PermissionType.READ,
+            PermissionType.READ_INVITATION,
             PermissionType.UPDATE,
             PermissionType.DELETE);
   }

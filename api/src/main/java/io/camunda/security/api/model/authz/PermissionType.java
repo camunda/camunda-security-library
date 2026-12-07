@@ -30,6 +30,7 @@ public enum PermissionType {
   DEPLOY,
   EXECUTE,
   PURGE,
+  READ_INVITATION(true),
   REQUEST_REVIEW,
   SHARE,
   SUBMIT_REVIEW,

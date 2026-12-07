@@ -50,12 +50,10 @@ import org.junit.jupiter.params.provider.MethodSource;
  *   <li>{@code CATALOG PUBLISH} — Q7 (Shared-resources / Catalog integration).
  * </ul>
  *
- * <p>{@code WORKSPACE_MEMBERSHIP} create/read/update/delete is now included (Q4 overlap cleared: it
- * is a dedicated Hub resource, distinct from the orchestration-cluster {@code ROLE}/{@code
- * USER}/{@code AUTHORIZATION} types). Q2 — whether a Commenter should see invitations as well as
- * members — stays a flagged decision; this catalogue follows the #813 matrix, which grants the
- * Commenter {@code READ}. A separate invitation permission can be added later if sign-off decides
- * otherwise.
+ * <p>{@code WORKSPACE_MEMBERSHIP} is a dedicated Hub resource, distinct from the
+ * orchestration-cluster {@code ROLE}/{@code USER}/{@code AUTHORIZATION} types (Q4). {@code READ}
+ * lists the members, and {@code READ_INVITATION} lists the pending invitations (Q2). As today, the
+ * Commenter reads the members, so it can mention them in a comment, but not the invitations.
  */
 class HubRoleCatalogueTest {
 
@@ -170,6 +168,7 @@ class HubRoleCatalogueTest {
                   Set.of(
                       PermissionType.CREATE,
                       PermissionType.READ,
+                      PermissionType.READ_INVITATION,
                       PermissionType.UPDATE,
                       PermissionType.DELETE))));
 
@@ -281,6 +280,7 @@ class HubRoleCatalogueTest {
                   Set.of(
                       PermissionType.CREATE,
                       PermissionType.READ,
+                      PermissionType.READ_INVITATION,
                       PermissionType.UPDATE,
                       PermissionType.DELETE)));
 
@@ -326,7 +326,7 @@ class HubRoleCatalogueTest {
               ENVIRONMENT, Set.of(PermissionType.READ, PermissionType.DEPLOY),
               GIT_SYNC, Set.of(PermissionType.READ),
               CATALOG_ASSET, Set.of(PermissionType.READ),
-              WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ)));
+              WORKSPACE_MEMBERSHIP, Set.of(PermissionType.READ, PermissionType.READ_INVITATION)));
 
   // Commenter and Viewer carry ENVIRONMENT READ: Hub makes workspace environments visible to every
   // workspace member, so a task worker or analyst can reach the runtime applications (e.g.

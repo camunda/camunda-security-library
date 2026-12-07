@@ -125,6 +125,7 @@ class AuthzResourceEnumParityTest {
               Set.of(
                   PermissionType.CREATE,
                   PermissionType.READ,
+                  PermissionType.READ_INVITATION,
                   PermissionType.UPDATE,
                   PermissionType.DELETE)));
 
