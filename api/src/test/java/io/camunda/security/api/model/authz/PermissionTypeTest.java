@@ -62,4 +62,22 @@ class PermissionTypeTest {
     // RESTORE is a control operation (e.g. restoring a backup), not a read.
     assertThat(PermissionType.RESTORE.isReadPermission()).isFalse();
   }
+
+  @Test
+  void readInvitationIsFlaggedAsReadPermission() {
+    // READ_INVITATION lists the pending invitations of a workspace, so it is a read.
+    assertThat(PermissionType.READ_INVITATION.isReadPermission()).isTrue();
+  }
+
+  @Test
+  void hubPermissionsAreNotReadPermissions() {
+    // PURGE/DEPLOY/EXECUTE/SHARE/REQUEST_REVIEW/SUBMIT_REVIEW are write or control
+    // operations, not reads.
+    assertThat(PermissionType.PURGE.isReadPermission()).isFalse();
+    assertThat(PermissionType.DEPLOY.isReadPermission()).isFalse();
+    assertThat(PermissionType.EXECUTE.isReadPermission()).isFalse();
+    assertThat(PermissionType.SHARE.isReadPermission()).isFalse();
+    assertThat(PermissionType.REQUEST_REVIEW.isReadPermission()).isFalse();
+    assertThat(PermissionType.SUBMIT_REVIEW.isReadPermission()).isFalse();
+  }
 }
