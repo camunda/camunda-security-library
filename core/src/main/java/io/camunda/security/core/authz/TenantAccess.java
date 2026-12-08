@@ -26,9 +26,13 @@ import org.jspecify.annotations.Nullable;
  */
 public record TenantAccess(boolean allowed, boolean wildcard, List<String> tenantIds) {
 
-  public TenantAccess {
-    // Callers without nullness checks can still pass null; keep the accessor non-null for them.
-    tenantIds = Objects.requireNonNullElse(tenantIds, List.of());
+  // Explicit canonical constructor, not a compact one: only an explicit one can declare the
+  // parameter @Nullable while the component and accessor stay non-null.
+  public TenantAccess(
+      final boolean allowed, final boolean wildcard, final @Nullable List<String> tenantIds) {
+    this.allowed = allowed;
+    this.wildcard = wildcard;
+    this.tenantIds = Objects.requireNonNullElse(tenantIds, List.of());
   }
 
   /** Returns {@code true} when the principal does not have access to the tenant. */
@@ -70,18 +74,18 @@ public record TenantAccess(boolean allowed, boolean wildcard, List<String> tenan
    * (non-wildcard grant).
    */
   public static TenantAccess allowed(final @Nullable List<String> tenantIds) {
-    return new TenantAccess(true, false, Objects.requireNonNullElse(tenantIds, List.of()));
+    return new TenantAccess(true, false, tenantIds);
   }
 
   /** Creates an access result indicating the principal is not permitted to access the tenants. */
   public static TenantAccess denied(final @Nullable List<String> tenantIds) {
-    return new TenantAccess(false, false, Objects.requireNonNullElse(tenantIds, List.of()));
+    return new TenantAccess(false, false, tenantIds);
   }
 
   /**
    * Creates an access result indicating the principal holds a wildcard grant covering all tenants.
    */
   public static TenantAccess wildcard(final @Nullable List<String> tenantIds) {
-    return new TenantAccess(true, true, Objects.requireNonNullElse(tenantIds, List.of()));
+    return new TenantAccess(true, true, tenantIds);
   }
 }
