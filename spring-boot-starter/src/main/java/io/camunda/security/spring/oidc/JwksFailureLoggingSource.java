@@ -48,7 +48,7 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
   private final LogRateLimiter warnings;
 
   /**
-   * @param warnings limits the WARN to one per interval for each JWK Set URI
+   * @param warnings limits the WARN to one per interval for each JWK Set URI and kind of failure
    */
   JwksFailureLoggingSource(
       final JWKSource<C> delegate, final URL jwkSetUri, final LogRateLimiter warnings) {
@@ -75,10 +75,12 @@ final class JwksFailureLoggingSource<C extends SecurityContext> implements JWKSo
   }
 
   private void report(final JWKSetUnavailableException failure) {
-    if (!warnings.shouldWarn(rateLimitKey)) {
+    final boolean unparsable = failure instanceof JWKSetParseException;
+    // A key of its own, so an endpoint that starts to answer garbage is reported at once.
+    if (!warnings.shouldWarn(unparsable ? "unparsable " + rateLimitKey : rateLimitKey)) {
       return;
     }
-    if (failure instanceof JWKSetParseException) {
+    if (unparsable) {
       LOG.warn(
           "The JWK Set endpoint '{}' returned an unparsable JWK Set ({}). The next request makes a"
               + " new attempt.",

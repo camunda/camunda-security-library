@@ -20,7 +20,7 @@ A failed fetch answered 500, so a client could not tell an outage from a defect.
 
 - **D1: An unreachable JWK Set answers 503.** A fetch failure is a `JWKSetUnavailableException` that is not a `JWKSetParseException`: a timeout, an I/O error, an HTTP error status, or a cache-refresh wait that ran out. The bearer failure handler answers 503 with `Retry-After: 5` and the message `Identity provider is unavailable`.
 - **D2: An unparsable JWK Set stays 500.** A retry reads the same answer.
-- **D3: One WARN each minute for each JWK Set URI.** The factory wraps each source in `JwksFailureLoggingSource`, also when a host overrides `createJWKSource`. The WARN names the redacted endpoint and the exception types, without a stack trace.
+- **D3: One WARN each minute for each JWK Set URI and kind of failure.** A fetch failure and a parse failure each have their own limit. The factory wraps each source in `JwksFailureLoggingSource`, also when a host overrides `createJWKSource`. The WARN names the redacted endpoint and the exception types, without a stack trace.
 - **D4: The composite and the handler log at DEBUG.** D3 already reports the failure.
 - **D5: A retrieval failure wins in the composite.** If no source has the key and a source cannot be reached, the answer is 503, whatever the order of the URIs. If every source answered without the key, the answer is 401.
 

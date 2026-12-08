@@ -153,6 +153,28 @@ final class JwksFailureLoggingSourceTest {
   }
 
   @Test
+  void shouldWarnAgainWhenTheEndpointChangesFromUnreachableToUnparsable() throws Exception {
+    // given an endpoint that first cannot be reached, and then answers an unparsable set, within
+    // one interval of the rate limit
+    when(delegate.get(any(), any()))
+        .thenThrow(
+            new JWKSetRetrievalException("Couldn't retrieve JWK set", new SocketTimeoutException()))
+        .thenThrow(
+            new JWKSetParseException("Unable to parse JWK set", new ParseException("bad", 0)));
+
+    // when
+    catchThrowable(() -> source.get(SELECTOR, null));
+    catchThrowable(() -> source.get(SELECTOR, null));
+
+    // then each kind of failure gets its own WARN
+    assertThat(logs.list)
+        .extracting(ILoggingEvent::getFormattedMessage)
+        .satisfiesExactly(
+            first -> assertThat(first).contains("could not be retrieved"),
+            second -> assertThat(second).contains("returned an unparsable JWK Set"));
+  }
+
+  @Test
   void shouldWarnAndRethrowWhenTheWaitForACacheRefreshRunsOut() throws Exception {
     // given the failure Nimbus throws, as no subclass, to a request that waited for a refresh
     final var failure =
