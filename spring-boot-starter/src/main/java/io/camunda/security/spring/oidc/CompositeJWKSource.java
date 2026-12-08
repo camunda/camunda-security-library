@@ -67,11 +67,13 @@ final class CompositeJWKSource<C extends SecurityContext> implements JWKSource<C
           return keys;
         }
       } catch (final KeySourceException e) {
-        final var reason = FailureDescription.describe(e);
-        if (i < sources.size() - 1) {
-          LOG.debug("JWK source [{}] failed ({}), trying next source", source, reason);
-        } else {
-          LOG.debug("JWK source [{}] failed ({}); no further sources to try", source, reason);
+        if (LOG.isDebugEnabled()) {
+          final var reason = FailureDescription.describe(e);
+          if (i < sources.size() - 1) {
+            LOG.debug("JWK source [{}] failed ({}), trying next source", source, reason);
+          } else {
+            LOG.debug("JWK source [{}] failed ({}); no further sources to try", source, reason);
+          }
         }
         if (OidcAccessTokenDecoderFactory.jwksRetrievalFailureOf(e) == null) {
           otherFailure = e;

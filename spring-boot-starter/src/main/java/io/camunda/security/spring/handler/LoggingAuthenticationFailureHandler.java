@@ -79,7 +79,9 @@ public final class LoggingAuthenticationFailureHandler implements Authentication
 
     // The JWK Set source has already reported an unparsable set at WARN, rate-limited per endpoint.
     if (causedByAnUnparsableJwkSet(exception)) {
-      LOG.debug("The JWK Set could not be parsed ({})", FailureDescription.describe(exception));
+      if (LOG.isDebugEnabled()) {
+        LOG.debug("The JWK Set could not be parsed ({})", FailureDescription.describe(exception));
+      }
     } else {
       LOG.warn("A technical authentication problem occurred", exception);
     }
