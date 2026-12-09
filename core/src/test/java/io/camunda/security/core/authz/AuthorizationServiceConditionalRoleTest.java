@@ -424,7 +424,8 @@ class AuthorizationServiceConditionalRoleTest {
                 service(diagramExtractor())
                     .check(alice, noPermission, diagram("d1", PAYMENTS, null)))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("permissionType=null");
+        .hasMessage(
+            "An authorization check on resource type PROCESS_DEFINITION needs a permission type");
   }
 
   // --- fixtures ---

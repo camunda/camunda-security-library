@@ -186,8 +186,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    *
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
    *     disabled; {@link Either#left(Object) left(rejection)} when the principal lacks access
-   * @throws IllegalArgumentException if {@code authorization} has no resource type or no permission
-   *     type
+   * @throws IllegalArgumentException if {@code authorization} has no permission type
    */
   @Override
   public <T> Either<AuthorizationRejection, Void> check(
@@ -214,8 +213,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       final CamundaAuthentication authentication,
       final RequiredAuthorization<T> authorization,
       final List<String> requestedResourceIds) {
-    requireResourceAndPermissionType(authorization);
-    final var resourceType = Objects.requireNonNull(authorization.resourceType());
+    requirePermissionType(authorization);
+    final var resourceType = authorization.resourceType();
     final var permissionType = Objects.requireNonNull(authorization.permissionType());
     final List<String> resourceIds =
         requestedResourceIds.isEmpty()
@@ -281,8 +280,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    *     check, a resource without an ID gives a {@link AuthorizationRejection.Permission} (or
    *     {@link AuthorizationRejection.Tenant} for {@link AuthorizationResourceType#TENANT}) with a
    *     {@code null} resource ID.
-   * @throws IllegalArgumentException if {@code authorization} has no resource type or no permission
-   *     type
+   * @throws IllegalArgumentException if {@code authorization} has no permission type
    * @throws NullPointerException on the conditional role check if {@code resource} is {@code null}
    */
   @Override
@@ -296,8 +294,8 @@ public final class AuthorizationService implements AuthorizationCheckPort {
         return Either.right(null);
       }
 
-      requireResourceAndPermissionType(authorization);
-      final var resourceType = Objects.requireNonNull(authorization.resourceType());
+      requirePermissionType(authorization);
+      final var resourceType = authorization.resourceType();
       if (attributeExtractorRegistry.hasExtractorsFor(resourceType)
           && hasConditionalTarget(authorization)) {
         return checkConditionalRoles(authentication, authorization, resource);
@@ -328,7 +326,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
           authorization.resourceType());
       return Either.left(
           new AuthorizationRejection.Property(
-              Objects.requireNonNull(authorization.resourceType()),
+              authorization.resourceType(),
               Objects.requireNonNull(authorization.permissionType()),
               sortedDeclaredPropertyNames));
     } finally {
@@ -342,7 +340,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
       final T resource) {
     Objects.requireNonNull(resource, "resource");
     final boolean checksResourceIds = checksResourceIds(authorization);
-    final var resourceType = Objects.requireNonNull(authorization.resourceType());
+    final var resourceType = authorization.resourceType();
     final Set<String> conditionalRoleIds =
         conditionalRoleEvaluator.applicableRoleIds(authentication, resourceType, resource);
 
@@ -401,13 +399,11 @@ public final class AuthorizationService implements AuthorizationCheckPort {
             new TreeSet<>(Objects.requireNonNull(authorization.resourcePropertyNames()))));
   }
 
-  private static void requireResourceAndPermissionType(
-      final RequiredAuthorization<?> authorization) {
-    if (authorization.resourceType() == null || authorization.permissionType() == null) {
+  private static void requirePermissionType(final RequiredAuthorization<?> authorization) {
+    if (authorization.permissionType() == null) {
       throw new IllegalArgumentException(
-          ("An authorization check needs a resource type and a permission type"
-                  + " (resourceType=%s, permissionType=%s)")
-              .formatted(authorization.resourceType(), authorization.permissionType()));
+          "An authorization check on resource type %s needs a permission type"
+              .formatted(authorization.resourceType()));
     }
   }
 

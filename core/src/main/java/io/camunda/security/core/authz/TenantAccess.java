@@ -18,10 +18,22 @@ import org.jspecify.annotations.Nullable;
  * ({@link #allowed()}), whether it was granted via a wildcard scope ({@link #wildcard()}), and the
  * tenant IDs that were resolved.
  *
+ * <p>{@link #tenantIds()} is never {@code null}. A {@code null} list given to the constructor or a
+ * factory method is stored as an empty list.
+ *
  * <p>Produced by {@link TenantAccessProvider} implementations and consumed by search backends to
  * add tenant-scoping filters to queries.
  */
-public record TenantAccess(boolean allowed, boolean wildcard, @Nullable List<String> tenantIds) {
+public record TenantAccess(boolean allowed, boolean wildcard, List<String> tenantIds) {
+
+  // Explicit canonical constructor, not a compact one: only an explicit one can declare the
+  // parameter @Nullable while the component and accessor stay non-null.
+  public TenantAccess(
+      final boolean allowed, final boolean wildcard, final @Nullable List<String> tenantIds) {
+    this.allowed = allowed;
+    this.wildcard = wildcard;
+    this.tenantIds = Objects.requireNonNullElse(tenantIds, List.of());
+  }
 
   /** Returns {@code true} when the principal does not have access to the tenant. */
   public boolean denied() {
@@ -39,7 +51,7 @@ public record TenantAccess(boolean allowed, boolean wildcard, @Nullable List<Str
     if (tenantId == null) {
       return false;
     }
-    return allowed && (wildcard || (tenantIds != null && tenantIds.contains(tenantId)));
+    return allowed && (wildcard || tenantIds.contains(tenantId));
   }
 
   /**
@@ -54,8 +66,7 @@ public record TenantAccess(boolean allowed, boolean wildcard, @Nullable List<Str
     if (requestedTenantIds == null || requestedTenantIds.stream().anyMatch(Objects::isNull)) {
       return false;
     }
-    return allowed
-        && (wildcard || (tenantIds != null && tenantIds.containsAll(requestedTenantIds)));
+    return allowed && (wildcard || tenantIds.containsAll(requestedTenantIds));
   }
 
   /**

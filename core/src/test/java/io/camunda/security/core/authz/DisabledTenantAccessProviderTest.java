@@ -29,7 +29,7 @@ class DisabledTenantAccessProviderTest {
     assertThat(result.denied()).isFalse();
     assertThat(result.allowed()).isTrue();
     assertThat(result.wildcard()).isTrue();
-    assertThat(result.tenantIds()).isNull();
+    assertThat(result.tenantIds()).isEmpty();
   }
 
   @Test
@@ -45,7 +45,7 @@ class DisabledTenantAccessProviderTest {
     assertThat(result.denied()).isFalse();
     assertThat(result.allowed()).isTrue();
     assertThat(result.wildcard()).isTrue();
-    assertThat(result.tenantIds()).isNull();
+    assertThat(result.tenantIds()).isEmpty();
   }
 
   @Test
@@ -60,6 +60,6 @@ class DisabledTenantAccessProviderTest {
     assertThat(result.denied()).isFalse();
     assertThat(result.allowed()).isTrue();
     assertThat(result.wildcard()).isTrue();
-    assertThat(result.tenantIds()).isNull();
+    assertThat(result.tenantIds()).isEmpty();
   }
 }

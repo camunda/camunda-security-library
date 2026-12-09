@@ -8,6 +8,7 @@
 package io.camunda.security.core.authz;
 
 import io.camunda.security.api.model.CamundaAuthentication;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,18 +19,18 @@ public final class DisabledTenantAccessProvider implements TenantAccessProvider 
 
   @Override
   public TenantAccess resolveTenantAccess(final CamundaAuthentication authentication) {
-    return TenantAccess.wildcard(null);
+    return TenantAccess.wildcard(List.of());
   }
 
   @Override
   public <T> TenantAccess hasTenantAccess(
       final CamundaAuthentication authentication, final T resource) {
-    return TenantAccess.wildcard(null);
+    return TenantAccess.wildcard(List.of());
   }
 
   @Override
   public TenantAccess hasTenantAccessByTenantId(
       final CamundaAuthentication authentication, final @Nullable String tenantId) {
-    return TenantAccess.wildcard(null);
+    return TenantAccess.wildcard(List.of());
   }
 }

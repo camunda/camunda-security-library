@@ -92,9 +92,7 @@ public final class ConditionalResourceAccessProvider implements ResourceAccessPr
     // A global grant on every resource already yields All; conditional grants cannot widen that, so
     // skip their per-role lookups.
     final boolean grantsEveryResource = terms.stream().anyMatch(Term::matchesAll);
-    if (!grantsEveryResource
-        && extractorRegistry.hasExtractorsFor(
-            Objects.requireNonNull(authorization.resourceType()))) {
+    if (!grantsEveryResource && extractorRegistry.hasExtractorsFor(authorization.resourceType())) {
       final Map<String, List<AuthorizationScope>> scopesByRole = new HashMap<>();
       for (final ConditionalMembership membership : authentication.conditionalRoleMemberships()) {
         final var scopes =
@@ -146,12 +144,9 @@ public final class ConditionalResourceAccessProvider implements ResourceAccessPr
       return ResourceAccess.denied(requiredAuthorization);
     }
     final Set<String> conditionalRoleIds =
-        extractorRegistry.hasExtractorsFor(
-                Objects.requireNonNull(requiredAuthorization.resourceType()))
+        extractorRegistry.hasExtractorsFor(requiredAuthorization.resourceType())
             ? conditionalRoleEvaluator.applicableRoleIds(
-                authentication,
-                Objects.requireNonNull(requiredAuthorization.resourceType()),
-                resource)
+                authentication, requiredAuthorization.resourceType(), resource)
             : Set.of();
     return byResourceId(authentication, requiredAuthorization, resourceId, conditionalRoleIds);
   }

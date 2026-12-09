@@ -44,9 +44,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 class AuthorizationServiceWithoutResourcesTest {
 
   private static final String EDITOR = "editor";
-  private static final String MISSING_TYPE_MESSAGE =
-      "An authorization check needs a resource type and a permission type"
-          + " (resourceType=%s, permissionType=%s)";
+  private static final String MISSING_PERMISSION_TYPE_MESSAGE =
+      "An authorization check on resource type %s needs a permission type";
   private static final Either<AuthorizationRejection, Void> ALLOWED = Either.right(null);
   private static final RequiredAuthorization<String> IDLESS =
       RequiredAuthorization.of(b -> b.processDefinition().createProcessInstance());
@@ -143,38 +142,20 @@ class AuthorizationServiceWithoutResourcesTest {
             denied(USER_TASK, READ_USER_TASK, "*")));
   }
 
-  static Stream<Arguments> requirementsWithoutAType() {
+  static Stream<Arguments> requirementsWithoutAPermissionType() {
     return Stream.of(
         arguments(
             Overload.SCOPE,
-            RequiredAuthorization.<String>of(b -> b.permissionType(PermissionType.READ)),
-            MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ)),
-        arguments(
-            Overload.PROPERTY,
-            RequiredAuthorization.<String>of(b -> b.permissionType(PermissionType.READ)),
-            MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ)),
-        arguments(
-            Overload.SCOPE,
-            RequiredAuthorization.<String>of(
-                b -> b.permissionType(PermissionType.READ).resourceId("p1")),
-            MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ)),
-        arguments(
-            Overload.SCOPE,
             RequiredAuthorization.<String>of(b -> b.processDefinition()),
-            MISSING_TYPE_MESSAGE.formatted(PROCESS_DEFINITION, null)),
+            MISSING_PERMISSION_TYPE_MESSAGE.formatted(PROCESS_DEFINITION)),
         arguments(
             Overload.PROPERTY,
             RequiredAuthorization.<String>of(b -> b.userTask()),
-            MISSING_TYPE_MESSAGE.formatted(USER_TASK, null)),
+            MISSING_PERMISSION_TYPE_MESSAGE.formatted(USER_TASK)),
         arguments(
             Overload.PROPERTY,
             RequiredAuthorization.<String>of(b -> b.userTask().authorizedByAssignee()),
-            MISSING_TYPE_MESSAGE.formatted(USER_TASK, null)),
-        arguments(
-            Overload.PROPERTY,
-            RequiredAuthorization.<String>of(
-                b -> b.permissionType(PermissionType.READ_USER_TASK).authorizedByAssignee()),
-            MISSING_TYPE_MESSAGE.formatted(null, PermissionType.READ_USER_TASK)));
+            MISSING_PERMISSION_TYPE_MESSAGE.formatted(USER_TASK)));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -212,8 +193,8 @@ class AuthorizationServiceWithoutResourcesTest {
   }
 
   @ParameterizedTest
-  @MethodSource("requirementsWithoutAType")
-  void failsFastWhenAResourceTypeOrPermissionTypeIsMissing(
+  @MethodSource("requirementsWithoutAPermissionType")
+  void failsFastWhenThePermissionTypeIsMissing(
       final Overload overload,
       final RequiredAuthorization<String> requirement,
       final String expectedMessage) {
