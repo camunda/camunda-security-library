@@ -87,6 +87,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @param <T> the runtime document type the check evaluates against (used by the optional {@link
  *     #resourceIdSupplier()} and {@link #condition()})
+ * @param resourceType the resource type; required. A {@code null} value throws a {@link
+ *     NullPointerException} when the requirement is built.
  */
 public record RequiredAuthorization<T>(
     AuthorizationResourceType resourceType,

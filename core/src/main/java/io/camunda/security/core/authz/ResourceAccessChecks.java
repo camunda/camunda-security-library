@@ -86,7 +86,7 @@ public record ResourceAccessChecks(
         .filter(RequiredAuthorization::hasAnyResourceIds)
         .collect(
             Collectors.groupingBy(
-                auth -> Objects.requireNonNull(auth.resourceType()).name(),
+                auth -> auth.resourceType().name(),
                 Collectors.collectingAndThen(
                     Collectors.flatMapping(
                         auth -> Objects.requireNonNull(auth.resourceIds()).stream(),
@@ -113,7 +113,7 @@ public record ResourceAccessChecks(
         .filter(RequiredAuthorization::hasAnyResourcePropertyNames)
         .collect(
             Collectors.groupingBy(
-                auth -> Objects.requireNonNull(auth.resourceType()).name(),
+                auth -> auth.resourceType().name(),
                 Collectors.flatMapping(
                     auth -> Objects.requireNonNull(auth.resourcePropertyNames()).stream(),
                     Collectors.toSet())));

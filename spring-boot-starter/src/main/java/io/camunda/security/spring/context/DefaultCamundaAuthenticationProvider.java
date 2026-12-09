@@ -36,8 +36,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
  *       with the current Spring {@link Authentication} (which may be {@code null}). This path also
  *       covers unauthenticated requests where an {@code UnprotectedCamundaAuthenticationConverter}
  *       is active and produces an anonymous {@link CamundaAuthentication}.
- *   <li><b>No authentication:</b> If the converter returns {@code null}, the holder is cleared and
- *       {@code null} is returned to the caller.
+ *   <li><b>No authentication:</b> If the converter returns {@code null}, the holder is cleared.
+ *       {@link #getCamundaAuthentication()} then throws {@link
+ *       MissingCamundaAuthenticationException}, and {@link #hasAuthentication()} returns {@code
+ *       false}.
  * </ol>
  *
  * <p>After a successful converter call the result is stored in the holder so that subsequent calls

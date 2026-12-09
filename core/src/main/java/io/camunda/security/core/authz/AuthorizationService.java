@@ -186,8 +186,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    *
    * @return {@link Either#right(Object) right(null)} when authorized or when authorization is
    *     disabled; {@link Either#left(Object) left(rejection)} when the principal lacks access
-   * @throws IllegalArgumentException if {@code authorization} has no resource type or no permission
-   *     type
+   * @throws IllegalArgumentException if {@code authorization} has no permission type
    */
   @Override
   public <T> Either<AuthorizationRejection, Void> check(
@@ -281,8 +280,7 @@ public final class AuthorizationService implements AuthorizationCheckPort {
    *     check, a resource without an ID gives a {@link AuthorizationRejection.Permission} (or
    *     {@link AuthorizationRejection.Tenant} for {@link AuthorizationResourceType#TENANT}) with a
    *     {@code null} resource ID.
-   * @throws IllegalArgumentException if {@code authorization} has no resource type or no permission
-   *     type
+   * @throws IllegalArgumentException if {@code authorization} has no permission type
    * @throws NullPointerException on the conditional role check if {@code resource} is {@code null}
    */
   @Override

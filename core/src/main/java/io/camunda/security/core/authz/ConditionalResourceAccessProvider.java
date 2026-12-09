@@ -144,12 +144,9 @@ public final class ConditionalResourceAccessProvider implements ResourceAccessPr
       return ResourceAccess.denied(requiredAuthorization);
     }
     final Set<String> conditionalRoleIds =
-        extractorRegistry.hasExtractorsFor(
-                Objects.requireNonNull(requiredAuthorization.resourceType()))
+        extractorRegistry.hasExtractorsFor(requiredAuthorization.resourceType())
             ? conditionalRoleEvaluator.applicableRoleIds(
-                authentication,
-                Objects.requireNonNull(requiredAuthorization.resourceType()),
-                resource)
+                authentication, requiredAuthorization.resourceType(), resource)
             : Set.of();
     return byResourceId(authentication, requiredAuthorization, resourceId, conditionalRoleIds);
   }
