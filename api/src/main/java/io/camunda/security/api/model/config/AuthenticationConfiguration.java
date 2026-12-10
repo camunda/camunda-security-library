@@ -199,8 +199,8 @@ public class AuthenticationConfiguration {
    * The principal claims of the default slot ({@code oidc.*}). A claim that the default slot does
    * not set has its default value.
    *
-   * <p>The name is not a bean getter, because Spring would otherwise show the result as a property
-   * of this configuration.
+   * <p>The name is not a bean getter. Thus Spring does not show the result as a property of this
+   * configuration.
    *
    * @return the principal claims of the default slot
    */
@@ -217,8 +217,13 @@ public class AuthenticationConfiguration {
    * #defaultPrincipalClaims()}. The getters of {@link OidcConfiguration} give the defaults for a
    * claim that a named provider does not set.
    *
-   * <p>A named provider with the registration ID of the default slot replaces the default slot, as
-   * in the client registrations.
+   * <p>The default slot is a provider only when it has a {@code client-id}, as in the client
+   * registrations. A named provider with the registration ID of the default slot replaces the
+   * default slot. For the claims of a default slot without a {@code client-id}, use {@link
+   * #defaultPrincipalClaims()}.
+   *
+   * <p>The registration ID must come from this configuration. A registration that a host adds
+   * elsewhere has no principal claims here.
    *
    * @param registrationId the registration ID of a named provider or of the default slot
    * @return the principal claims of the provider
@@ -229,7 +234,7 @@ public class AuthenticationConfiguration {
     if (provider != null) {
       return OidcPrincipalClaims.resolve(provider, getOidc());
     }
-    if (registrationId.equals(getOidc().getRegistrationId())) {
+    if (hasText(getOidc().getClientId()) && registrationId.equals(getOidc().getRegistrationId())) {
       return defaultPrincipalClaims();
     }
     throw new IllegalArgumentException(

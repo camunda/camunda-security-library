@@ -381,6 +381,7 @@ class AuthenticationConfigurationTest {
   void shouldGiveTheDefaultSlotItsOwnPrincipalClaimsByItsRegistrationId() {
     // given
     final var config = oidc();
+    config.getOidc().setClientId("camunda");
     config.getOidc().setRegistrationId("keycloak");
     config.getOidc().setUsernameClaim("preferred_username");
 
@@ -412,6 +413,31 @@ class AuthenticationConfigurationTest {
     assertThatThrownBy(() -> config.getPrincipalClaims("unknown"))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("unknown");
+  }
+
+  @Test
+  void shouldRejectTheRegistrationIdOfADefaultSlotWithoutClientId() {
+    // given - the default slot holds only the global claims, so it is not a provider
+    final var config = oidc();
+    config.getOidc().setUsernameClaim("preferred_username");
+    config.getProviders().getOidc().put("okta", provider(PARTNER, null));
+
+    // expect
+    assertThatThrownBy(() -> config.getPrincipalClaims(OidcConfiguration.DEFAULT_REGISTRATION_ID))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(OidcConfiguration.DEFAULT_REGISTRATION_ID);
+  }
+
+  @Test
+  void shouldRejectARegistrationIdWithoutProvider() {
+    // given - a hand-built map can hold a null provider
+    final var config = oidc();
+    config.getProviders().getOidc().put("okta", null);
+
+    // expect
+    assertThatThrownBy(() -> config.getPrincipalClaims("okta"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("okta");
   }
 
   private static AuthenticationConfiguration oidc() {
