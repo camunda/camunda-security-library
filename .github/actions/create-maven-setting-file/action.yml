@@ -21,6 +21,12 @@ inputs:
     description: Maven Central deployment password (optional, only needed for publishing to Central)
     required: false
     default: ''
+  ARTIFACTORY_PUBLISH:
+    description: >-
+      When 'true', adds Maven server `camunda-nexus` (the deploy repository id) holding identity's
+      scoped Artifactory token. Only jobs that deploy to Artifactory should set it.
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
@@ -38,7 +44,25 @@ runs:
           secret/data/github.com/organizations/camunda NEXUS_USR;
           secret/data/github.com/organizations/camunda NEXUS_PSW;
 
-    # Build the servers list, conditionally including Maven Central credentials.
+    - name: Import Artifactory publish token
+      id: artifactory-secrets
+      if: inputs.ARTIFACTORY_PUBLISH == 'true'
+      uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+      with:
+        url: ${{ inputs.VAULT_ADDR }}
+        method: jwt
+        role: ${{ inputs.VAULT_JWT_ROLE }}
+        path: ${{ inputs.VAULT_JWT_PATH }}
+        jwtGithubAudience: ${{ inputs.VAULT_JWT_AUDIENCE }}
+        exportEnv: false # we rely on step outputs, no need for environment variables
+        secrets: |
+          secret/data/products/identity/ci/artifactory USER | ARTIFACTORY_USR;
+          secret/data/products/identity/ci/artifactory TOKEN | ARTIFACTORY_TOKEN;
+
+    # Build the servers list. Maven picks server credentials by id, so the Nexus mirror uses its own id
+    # (`nexus-mirror`, shared CI account) and the deploy id `camunda-nexus` (distributionManagement in
+    # pom.xml) only gets a server, holding identity's scoped Artifactory token, when ARTIFACTORY_PUBLISH
+    # is set. Maven Central credentials are added when given.
     # The secrets come in as env and go through jq, so the shell never parses them and jq escapes them for JSON.
     - name: 'Build servers list'
       id: build-servers
@@ -46,11 +70,19 @@ runs:
       env:
         NEXUS_USR: ${{ steps.nexus-secrets.outputs.NEXUS_USR }}
         NEXUS_PSW: ${{ steps.nexus-secrets.outputs.NEXUS_PSW }}
+        ARTIFACTORY_PUBLISH: ${{ inputs.ARTIFACTORY_PUBLISH }}
+        ARTIFACTORY_USR: ${{ steps.artifactory-secrets.outputs.ARTIFACTORY_USR }}
+        ARTIFACTORY_TOKEN: ${{ steps.artifactory-secrets.outputs.ARTIFACTORY_TOKEN }}
         CENTRAL_USR: ${{ inputs.MAVEN_CENTRAL_DEPLOYMENT_USR }}
         CENTRAL_PSW: ${{ inputs.MAVEN_CENTRAL_DEPLOYMENT_PSW }}
       run: |
         servers=$(jq -cn --arg usr "$NEXUS_USR" --arg psw "$NEXUS_PSW" \
-          '["camunda-nexus", "nexus-snapshots", "nexus" | {id: ., username: $usr, password: $psw}]')
+          '[{id: "nexus-mirror", username: $usr, password: $psw}]')
+
+        if [[ "$ARTIFACTORY_PUBLISH" == "true" ]]; then
+          servers=$(jq -c --arg usr "$ARTIFACTORY_USR" --arg psw "$ARTIFACTORY_TOKEN" \
+            '. + [{id: "camunda-nexus", username: $usr, password: $psw}]' <<< "$servers")
+        fi
 
         if [[ -n "$CENTRAL_USR" ]]; then
           servers=$(jq -c --arg usr "$CENTRAL_USR" --arg psw "$CENTRAL_PSW" \
@@ -59,13 +91,50 @@ runs:
 
         echo "servers=${servers}" >> "$GITHUB_OUTPUT"
 
-    # Use CI Nexus as co-located pull-through cache for Maven artifacts via ~/.m2/settings.xml
+    # Use CI Nexus as co-located pull-through cache for Maven artifacts via ~/.m2/settings.xml.
+    # Mirrors only affect dependency resolution, never deploys.
     - name: 'Create settings.xml'
       uses: s4u/maven-settings-action@4cfd36368400327fd45dcb28f190ae7b85533deb # v4.1.0
       with:
         githubServer: false
         servers: ${{ steps.build-servers.outputs.servers }}
         mirrors: |
-          [{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "camunda-nexus", "mirrorOf": "*,!central,!confluent,!shibboleth", "name": "Camunda Nexus"},
-          {"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "nexus-snapshots", "mirrorOf": "nexus-snapshots", "name": "Nexus Snapshot"},
-          {"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "nexus", "mirrorOf": "nexus", "name": "Nexus"}]
+          [{"url": "https://repository.nexus.camunda.cloud/content/groups/internal/", "id": "nexus-mirror", "mirrorOf": "*,!central,!confluent,!shibboleth", "name": "Camunda Nexus"}]
+
+    # Maven 3.10+ only sends a server's credentials to repositories whose origin it can associate with
+    # that server id. distributionManagement isn't known when Maven starts, and no mirror carries the
+    # deploy id `camunda-nexus` any more, so pin that server to Artifactory (the deploy URLs in pom.xml
+    # and the nexus-staging-maven-plugin URL from camunda-release-parent are all on artifacts.camunda.com).
+    # It does nothing when ARTIFACTORY_PUBLISH is unset (no such server). s4u/maven-settings-action cannot
+    # emit <repositoryOrigins>, so add it here. Maven 3.9 only logs an "Unrecognised tag" warning for it.
+    - name: 'Declare repository origins for deploy credentials'
+      shell: bash
+      run: |
+        python3 - <<'PY'
+        import os
+        import xml.etree.ElementTree as ET
+
+        ORIGINS = {
+            "camunda-nexus": ["https://artifacts.camunda.com"],
+        }
+
+        path = os.path.expanduser("~/.m2/settings.xml")
+        tree = ET.parse(path)
+        # Keep whatever namespace the file uses (none for the s4u template), otherwise ElementTree
+        # rewrites it with ns0: prefixes, which Maven cannot read.
+        ns = ""
+        if tree.getroot().tag.startswith("{"):
+            ns = tree.getroot().tag.partition("}")[0] + "}"
+            ET.register_namespace("", ns[1:-1])
+            ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
+
+        for server in tree.getroot().iter(ns + "server"):
+            origins = ORIGINS.get(server.findtext(ns + "id"))
+            if origins is None or server.find(ns + "repositoryOrigins") is not None:
+                continue
+            container = ET.SubElement(server, ns + "repositoryOrigins")
+            for origin in origins:
+                ET.SubElement(container, ns + "repositoryOrigin").text = origin
+
+        tree.write(path, encoding="UTF-8", xml_declaration=True)
+        PY
