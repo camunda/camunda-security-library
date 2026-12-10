@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "clients": [
+    {
+      "id": "cli",
+      "name": "Command line",
+      "issuer": "https://idp.example.com/realms/camunda",
+      "client_id": "c8ctl",
+      "authorization_request": {
+        "scope": "openid offline_access camunda-api",
+        "resource": ["https://api.camunda.example.com", "https://api2.camunda.example.com"],
+        "acr_values": ["a", "b"],
+        "audience": "cloud.dev",
+        "max_age": "300",
+        "prompt": "login"
+      },
+      "accepted_audiences": ["camunda-api", "camunda-web"]
+    },
+    {
+      "id": "modeler",
+      "name": "Desktop Modeler",
+      "issuer": "https://idp.example.com/realms/camunda/",
+      "client_id": "desktop-modeler",
+      "authorization_request": {
+        "scope": "openid"
+      },
+      "accepted_audiences": ["camunda-api", "camunda-web"]
+    }
+  ]
+}
