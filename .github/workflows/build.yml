@@ -78,6 +78,7 @@ jobs:
           java-version: '25.0.5+100000002.0.LTS'
           cache: maven
 
+      # Also adds the Artifactory deploy server (identity's scoped token) for the deploy below
       - name: Create Maven settings.xml
         uses: ./.github/actions/create-maven-setting-file
         with:
@@ -85,6 +86,7 @@ jobs:
           VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
           VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
           VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          ARTIFACTORY_PUBLISH: 'true'
 
       - name: Deploy SNAPSHOT
         run: ./mvnw --batch-mode --no-transfer-progress -DskipTests deploy
