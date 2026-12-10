@@ -1,5 +1,5 @@
 ---
-status: Accepted
+status: Accepted (partially superseded by ADR-0056)
 ---
 
 # ADR-0034: Named providers inherit the principal claims of the default slot
@@ -8,7 +8,7 @@ status: Accepted
 
 ## Status
 
-Accepted. Supersedes one accepted trade-off of [ADR-0024](0024-per-issuer-token-claims-converter-map.md), see [Supersedes](#supersedes). Every other decision of ADR-0024 stays in force.
+Accepted. Supersedes one accepted trade-off of [ADR-0024](0024-per-issuer-token-claims-converter-map.md), see [Supersedes](#supersedes). Every other decision of ADR-0024 stays in force. Partially superseded by [ADR-0056](0056-hosts-read-principal-claims-from-the-authentication-configuration.md): ADR-0056 replaces only the decision that hosts use `OidcPrincipalClaims.resolve`. Every other decision in this record stays in force.
 
 ## Context
 
