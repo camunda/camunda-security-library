@@ -41,12 +41,13 @@ Which component owns the endpoint, and how does it make the document?
   - CSL leaves out an optional member that has no value. The document has no `null` values.
   - CSL does not call the IdP.
   - CSL converts each value of the map to a form that the client understands:
+    - A string stays as it is.
     - A number or a boolean becomes a string.
-    - A list becomes an array of strings.
+    - A list or an array becomes an array of strings.
     - A list under the key `scope` becomes one string. A space separates the values.
     - CSL leaves out any other value, for example a map. CSL logs a warning that names the registration and the key, not the value.
 - **D6: The format that the client understands has priority.** The client understands a format by RFC or by common practice. For example, RFC 8707 defines `resource` as repeated parameters, and RFC 6749 defines `scope` as a string with values that a space separates. When this format and the format of Spring Security differ, the document uses the client format.
-- **D7: Two registrations with the same issuer get the audiences of the first registration.** The API chains use the first registration of an issuer for all tokens of that issuer ([ADR-0025](0025-deferred-oidc-resolution.md)). Two issuer URIs that differ only by a trailing slash are one issuer, as in `IssuerUris` and `IssuerOwnership`. The document gives the audiences of the first registration in `accepted_audiences` of each advertised entry of that issuer. The first registration can be a registration that CSL does not advertise. This makes item 8 of PDP ADR 0003 more exact: the first registration of the issuer, advertised or not, sets the audiences. CSL logs one warning that names both registrations if the configured audiences differ.
+- **D7: Two registrations with the same issuer get the audiences of the first registration.** The API chains use the first registration of an issuer for all tokens of that issuer ([ADR-0025](0025-deferred-oidc-resolution.md)). Two issuer URIs that differ only by a trailing slash are one issuer, as in `IssuerUris` and `IssuerOwnership`. The first registration is the first registration in the order of the configuration that `withoutUnusableRegistrations` keeps. The API chains apply the same filter before they select the owner of an issuer. CSL selects this registration before it applies the rules of D4. The document gives the audiences of the first registration in `accepted_audiences` of each advertised entry of that issuer. The first registration can be a registration that CSL does not advertise. This makes item 8 of PDP ADR 0003 more exact: the first registration of the issuer, advertised or not, sets the audiences. CSL logs one warning that names both registrations if the configured audiences differ.
 - **D8: The set of scopes does not change after startup.** The discovery chain depends on this. [#940](https://github.com/camunda/camunda-security-library/issues/940) will register the scopes that `ScopedSecurityChainRegistrar` read as one immutable bean. The discovery chain must also work when this bean does not exist. Then only the root has a document. [ADR-0013](0013-camunda-security-scope-provider-spi.md) stays unchanged. #940 will add the rule to the Javadoc of `CamundaSecurityScopeProvider`. This ADR also states the rule.
 
 ### Why
@@ -66,7 +67,7 @@ Which component owns the endpoint, and how does it make the document?
 - The path of the document stays at the base path of each scope. A request rewrite filter, for example the default-tenant rewrite in [#213](https://github.com/camunda/camunda-security-library/issues/213), must not change the discovery path.
 - The document is a public contract. A change that breaks clients needs a decision in the PDP repository and a new `version`.
 - The keys of `authorize-request.additional-parameters` of an advertised registration are public. The login of the host app already puts them in the authorization URL.
-- Two registrations with the same issuer cannot advertise different audiences. An operator must use one registration for each issuer.
+- Two registrations with the same issuer cannot advertise different audiences. Both can exist, for example a `confidential` registration for the login of the host app and an advertised `public` registration for c8ctl. The audiences of the first registration apply to all tokens of the issuer. An operator puts each audience that the issuer needs into the `audiences` of the first registration.
 - A host that changes its scopes after startup gets no new document for the new scopes until the next start.
 - The chain has no CORS headers. No browser app reads the document.
 
