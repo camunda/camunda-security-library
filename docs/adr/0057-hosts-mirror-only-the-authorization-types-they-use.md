@@ -18,7 +18,7 @@
 
 CSL 2.0.0 added 15 Hub resource types and 7 permission types ([#872](https://github.com/camunda/camunda-security-library/pull/872)). The work to add the counterparts in OC ([camunda/camunda#72890](https://github.com/camunda/camunda/pull/72890)) showed three problems:
 
-- A protocol constant is part of the SBE schema and the RocksDB state. OC cannot remove it later without a migration.
+- OC records store a resource type or permission type as its name, in the log and in the RocksDB state. After a release, a record can contain the name of each protocol constant. OC must then keep the constant, or it cannot replay those records. To remove it needs a migration.
 - OC must keep each type that it does not use out of its REST API, its configuration, its default roles and its policy sync. Each new type of another product forces a protocol change and an OC release.
 - OC does not need to know a Hub type to reject it. An unknown name gives the same result. Hub can also run a newer catalogue than OC, so OC must handle unknown names in all cases.
 
@@ -41,14 +41,14 @@ The other decisions in ADR-0008 stay in effect. Hub reads all types from CSL.
 
 ## Alternatives considered
 
-- **Mirror every catalogue type, and mark the types that the host uses.** This is ADR-0054. The first version of camunda/camunda#72890 implemented it with an allow-list. Rejected: each constant is permanent, each type of each product forces a protocol change in each host, and the host must still handle unknown names when the versions differ.
+- **Mirror every catalogue type, and mark the types that the host uses.** This is ADR-0054. The first version of camunda/camunda#72890 implemented it with an allow-list. Rejected: after a release, OC must keep each constant because records can contain its name, each type of each product forces a protocol change in each host, and the host must still handle unknown names when the versions differ.
 - **Hosts own their catalogues ([ADR-0052](0052-hosts-own-the-authorization-type-catalogues.md)).** The team rejected this before because of capacity. This ADR does not reopen it. CSL stays the owner of the catalogue. This ADR only removes the obligation to mirror types that a host does not use.
 
 ## Consequences
 
-- The OC protocol enums hold only OC types. No constant for a Hub type goes into the SBE schema or the RocksDB state.
+- The OC protocol enums hold only OC types. No record in the OC log or the RocksDB state can contain the name of a Hub type, so OC has no Hub type to keep for replay.
 - To add a type that only another product uses is a CSL change only. It needs no OC change and no OC release.
-- `AuthzModelMapperTest` in OC checks the mapping in one direction. `AuthzModelMapper.toProtocolIfKnown` finds a CSL value without an exception.
+- `AuthzModelMapperTest` in OC checks the mapping in one direction. `AuthzModelMapper.toProtocolIfKnown` takes a CSL value and returns its protocol counterpart. If the CSL value has no counterpart, it returns an empty result and not an exception. The entry points in D2 use this empty result to find an unknown name.
 - Hub policy sync ignores a misspelt resource type and logs it. A misspelt permission type on a known resource type still rejects the change set.
 - If OC later uses a type that only Hub uses now, OC adds the counterpart at that time, as for each new type.
 - [camunda/camunda#72245](https://github.com/camunda/camunda/issues/72245) closes without implementation.
