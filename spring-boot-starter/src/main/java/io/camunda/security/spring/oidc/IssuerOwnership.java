@@ -11,6 +11,7 @@ import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
+import org.slf4j.helpers.NOPLogger;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.util.StringUtils;
 
@@ -23,7 +24,7 @@ import org.springframework.util.StringUtils;
  * authentication.oidc} block first, so the owner of an issuer is the provider the deployment
  * declares first.
  */
-final class IssuerOwnership {
+public final class IssuerOwnership {
 
   private IssuerOwnership() {}
 
@@ -57,6 +58,20 @@ final class IssuerOwnership {
       }
     }
     return owners;
+  }
+
+  /**
+   * As {@link #registrationIdByIssuer(Map, Logger, String)}, and writes no log. For a reader that
+   * only needs to know the owner of each issuer, and not to warn about the duplicates, such as the
+   * discovery document. Public for that reader in another package.
+   *
+   * @param providers the provider configuration of one scope, keyed by registrationId, in the order
+   *     of the configuration
+   * @return the registrationId of the owning provider per issuer
+   */
+  public static Map<String, String> registrationIdByIssuer(
+      final Map<String, OidcConfiguration> providers) {
+    return registrationIdByIssuer(providers, NOPLogger.NOP_LOGGER, "");
   }
 
   /**
