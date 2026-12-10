@@ -1,0 +1,311 @@
+/*
+ * Copyright Camunda Services GmbH and/or licensed to Camunda Services GmbH under
+ * one or more contributor license agreements. See the NOTICE file distributed
+ * with this work for additional information regarding copyright ownership.
+ * Licensed under the Camunda License 1.0. You may not use this file
+ * except in compliance with the Camunda License 1.0.
+ */
+package io.camunda.security.spring.oidc;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.camunda.security.api.model.config.AuthenticationConfiguration;
+import io.camunda.security.api.model.config.oidc.OidcConfiguration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The rules that select the registrations CSL advertises in the discovery document, and the
+ * warnings for an advertised registration that CSL leaves out (ADR-0056, D4).
+ */
+class ScopedClientRegistrationFactoryAdvertiseTest {
+
+  private final ScopedClientRegistrationFactory factory = new ScopedClientRegistrationFactory();
+  private ListAppender<ILoggingEvent> appender;
+
+  @BeforeEach
+  void captureLogs() {
+    appender = new ListAppender<>();
+    appender.start();
+    factoryLogger().addAppender(appender);
+  }
+
+  @AfterEach
+  void releaseLogs() {
+    factoryLogger().detachAppender(appender);
+    appender.stop();
+  }
+
+  @Test
+  void shouldKeepTheAdvertiseFlagWhenFlatteningTheFlatSlotAndAProviderEntry() {
+    final var authentication = new AuthenticationConfiguration();
+    authentication.setOidc(advertised(b -> b.registrationId("flat").clientId("flat-client")));
+    authentication.getProviders().getOidc().put("cli", advertised(b -> b.clientId("cli-client")));
+
+    final var flattened = factory.flatten(authentication);
+
+    assertThat(flattened).containsOnlyKeys("flat", "cli");
+    assertThat(flattened.values()).allMatch(OidcConfiguration::isAdvertise);
+  }
+
+  @Test
+  void shouldKeepAnAdvertisedPublicAndAnAdvertisedHybridRegistration() {
+    final var providers =
+        Map.of(
+            "pub", advertised(b -> b.type("public")),
+            "hyb", advertised(b -> b.type("hybrid").clientSecret("s3cret")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers))
+        .containsOnlyKeys("pub", "hyb");
+  }
+
+  @Test
+  void shouldKeepTheOrderOfTheConfiguration() {
+    final var providers = new LinkedHashMap<String, OidcConfiguration>();
+    providers.put("c", advertised(b -> b.type("public")));
+    providers.put("a", advertised(b -> b.type("public")));
+    providers.put("b", advertised(b -> b.type("public")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers).keySet())
+        .containsExactly("c", "a", "b");
+  }
+
+  @Test
+  void shouldLeaveOutARegistrationThatDoesNotAdvertise() {
+    final var providers = Map.of("quiet", configured(b -> b.type("public")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+  }
+
+  @Test
+  void shouldWriteNoLogWhenSelectingTheRegistrations() {
+    final var providers = Map.of("confidential", advertised(b -> b));
+
+    ScopedClientRegistrationFactory.advertisableRegistrations(providers);
+
+    assertThat(warnings()).isEmpty();
+  }
+
+  @Test
+  void shouldLeaveOutAnAdvertisedConfidentialRegistrationAndWarn() {
+    final var providers = Map.of("conf", advertised(b -> b.type("confidential")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(warnings())
+        .anySatisfy(
+            message ->
+                assertThat(message)
+                    .contains("conf", "advertise", "not advertised")
+                    .contains("confidential"));
+  }
+
+  @Test
+  void shouldTreatAnUnsetTypeAsConfidential() {
+    final var providers = Map.of("conf", advertised(b -> b));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+  }
+
+  @Test
+  void shouldLeaveOutARegistrationThatWithoutUnusableRegistrationsRemovesAndWarn() {
+    final var providers =
+        Map.of("dropped", advertised(b -> b.type("public").clientSecret("s3cret")));
+    assertThat(ScopedClientRegistrationFactory.withoutUnusableRegistrations(providers)).isEmpty();
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message).contains("dropped", "not advertised", "does not use it"));
+  }
+
+  @Test
+  void shouldLeaveOutAnAdvertisedRegistrationWithABlankRegistrationIdAndWarn() {
+    final var providers = Map.of(" ", advertised(b -> b.type("public")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(message -> assertThat(message).contains("not advertised", "registration ID"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "  "})
+  void shouldLeaveOutAnAdvertisedRegistrationWithoutAnIssuerUriAndWarn(final String issuerUri) {
+    final var providers =
+        Map.of("no-issuer", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message -> assertThat(message).contains("no-issuer", "not advertised", "issuer-uri"));
+  }
+
+  @Test
+  void shouldLeaveOutAnAdvertisedRegistrationWithoutAClientIdAndWarn() {
+    final var providers = Map.of("no-client", advertised(b -> b.type("public").clientId("")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message -> assertThat(message).contains("no-client", "not advertised", "client-id"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"api.example.com", "/relative/path", "", "not a uri"})
+  void shouldLeaveOutAnAdvertisedRegistrationWithAResourceThatIsNotAnAbsoluteUriAndWarn(
+      final String resource) {
+    final var oidc = advertised(b -> b.type("public"));
+    oidc.setResource(List.of("https://api.example.com", resource));
+    final var providers = Map.of("bad-resource", oidc);
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message -> assertThat(message).contains("bad-resource", "not advertised", "resource"));
+  }
+
+  @Test
+  void shouldKeepAnAdvertisedRegistrationWhoseResourcesAreAbsoluteUris() {
+    final var oidc = advertised(b -> b.type("public"));
+    oidc.setResource(List.of("https://api.example.com", "urn:camunda:cluster"));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(Map.of("ok", oidc)))
+        .containsOnlyKeys("ok");
+    factory.validateWithoutLoginRoutes(Map.of("ok", oidc));
+
+    assertThat(advertiseWarnings()).isEmpty();
+  }
+
+  @Test
+  void shouldNotWarnAboutARegistrationThatDoesNotAdvertise() {
+    final var providers =
+        Map.of(
+            "conf", configured(b -> b.type("confidential")),
+            "no-issuer", configured(b -> b.type("public").issuerUri("")),
+            "dropped", configured(b -> b.type("public").clientSecret("s3cret")));
+
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings()).isEmpty();
+  }
+
+  @Test
+  void shouldNotWarnAboutAnAdvertisedRegistrationThatCslAdvertises() {
+    factory.validateWithoutLoginRoutes(Map.of("ok", advertised(b -> b.type("public"))));
+
+    assertThat(advertiseWarnings()).isEmpty();
+  }
+
+  @Test
+  void shouldWarnOnceInEachValidationPassForEachRegistrationThatIsLeftOut() {
+    final var providers =
+        Map.of(
+            "conf", advertised(b -> b),
+            "ok", advertised(b -> b.type("public")));
+
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings()).singleElement().satisfies(m -> assertThat(m).contains("conf"));
+  }
+
+  @Test
+  void shouldWarnFromTheLoginRouteEnforcedValidationEntryPoint() {
+    final var providers = Map.of("conf", advertised(b -> b));
+
+    factory.validateWithoutNetwork(providers, null);
+
+    assertThat(advertiseWarnings()).singleElement().satisfies(m -> assertThat(m).contains("conf"));
+  }
+
+  @Test
+  void shouldStillBuildARegistrationWhoseResourceIsNotAnAbsoluteUri() {
+    // explicit endpoints and no issuer-uri, so the build needs no network
+    final var oidc = advertised(b -> b.type("public").issuerUri(null));
+    oidc.setResource(List.of("not-an-absolute-uri"));
+    final var providers = Map.of("bad-resource", oidc);
+
+    assertThat(factory.createFromProviderMap(providers))
+        .singleElement()
+        .satisfies(
+            registration -> assertThat(registration.getRegistrationId()).isEqualTo("bad-resource"));
+    assertThat(ScopedClientRegistrationFactory.withoutUnusableRegistrations(providers))
+        .containsOnlyKeys("bad-resource");
+  }
+
+  @Test
+  void shouldNotNameAnySecretInTheWarning() {
+    final var providers =
+        Map.of("conf", advertised(b -> b.clientSecret("super-secret-value").issuerUri("")));
+
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .allSatisfy(message -> assertThat(message).doesNotContain("super-secret-value"));
+  }
+
+  // ---------------------------------------------------------------------------
+
+  /** A registration with explicit endpoints and everything the discovery rules need. */
+  private static OidcConfiguration configured(
+      final UnaryOperator<OidcConfiguration.Builder> tweak) {
+    return tweak
+        .apply(
+            OidcConfiguration.builder()
+                .clientId("my-client")
+                .issuerUri("https://idp.example.com")
+                .redirectUri("{baseUrl}/sso-callback")
+                .authorizationUri("https://idp.example.com/auth")
+                .tokenUri("https://idp.example.com/token")
+                .jwkSetUri("https://idp.example.com/jwks"))
+        .build();
+  }
+
+  private static OidcConfiguration advertised(
+      final UnaryOperator<OidcConfiguration.Builder> tweak) {
+    return configured(b -> tweak.apply(b).advertise(true));
+  }
+
+  private static Logger factoryLogger() {
+    return (Logger) LoggerFactory.getLogger(ScopedClientRegistrationFactory.class);
+  }
+
+  private List<String> warnings() {
+    return appender.list.stream()
+        .filter(event -> event.getLevel() == Level.WARN)
+        .map(ILoggingEvent::getFormattedMessage)
+        .toList();
+  }
+
+  private List<String> advertiseWarnings() {
+    return warnings().stream().filter(message -> message.contains("not advertised")).toList();
+  }
+}

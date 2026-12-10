@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -390,6 +391,110 @@ public final class ScopedClientRegistrationFactory {
   }
 
   /**
+   * The registrations that CSL advertises in the public client discovery document (ADR-0056, D4).
+   * It starts from {@link #withoutUnusableRegistrations}, so CSL advertises only a registration
+   * that it uses. It keeps a registration only if each of these is true:
+   *
+   * <ul>
+   *   <li>{@code advertise} is {@code true}.
+   *   <li>{@code type} is {@code public} or {@code hybrid}.
+   *   <li>{@code issuer-uri} has text.
+   *   <li>{@code client-id} has text.
+   *   <li>Each {@code resource} value is an absolute URI.
+   * </ul>
+   *
+   * <p>The method has no side effect and writes no log, so a caller can call it for each request.
+   * The validation pass warns about each registration that has {@code advertise: true} and that
+   * this method leaves out, at startup and not for each request. The result keeps the order of the
+   * configuration. A registration that this method leaves out stays usable for the login and for
+   * the token check.
+   */
+  public static Map<String, OidcConfiguration> advertisableRegistrations(
+      final Map<String, OidcConfiguration> providers) {
+    final var advertisable = new LinkedHashMap<String, OidcConfiguration>();
+    withoutUnusableRegistrations(providers)
+        .forEach(
+            (registrationId, config) -> {
+              if (config.isAdvertise() && reasonNotAdvertisable(config).isEmpty()) {
+                advertisable.put(registrationId, config);
+              }
+            });
+    return advertisable;
+  }
+
+  /**
+   * Why CSL does not advertise a registration that CSL uses, or empty when it does. The one place
+   * that decides this, so the filter and the startup warning cannot disagree.
+   */
+  private static Optional<String> reasonNotAdvertisable(final OidcConfiguration oidc) {
+    final var type = clientType(oidc);
+    if (!OidcConfiguration.CLIENT_TYPE_PUBLIC.equals(type)
+        && !OidcConfiguration.CLIENT_TYPE_HYBRID.equals(type)) {
+      return Optional.of(
+          "its client type is " + type + ", and only public and hybrid are advertised");
+    }
+    if (!StringUtils.hasText(oidc.getIssuerUri())) {
+      return Optional.of("it has no issuer-uri");
+    }
+    if (!StringUtils.hasText(oidc.getClientId())) {
+      return Optional.of("it has no client-id");
+    }
+    if (!hasOnlyAbsoluteUriResources(oidc)) {
+      return Optional.of("a resource value is not an absolute URI");
+    }
+    return Optional.empty();
+  }
+
+  private static boolean hasOnlyAbsoluteUriResources(final OidcConfiguration oidc) {
+    final var resources = oidc.getResource();
+    return resources == null
+        || resources.stream().allMatch(ScopedClientRegistrationFactory::isAbsoluteUri);
+  }
+
+  private static boolean isAbsoluteUri(final @Nullable String value) {
+    if (!StringUtils.hasText(value)) {
+      return false;
+    }
+    try {
+      return new URI(value).isAbsolute();
+    } catch (final URISyntaxException malformed) {
+      return false;
+    }
+  }
+
+  /**
+   * Warns about a registration with {@code advertise: true} that {@link #advertisableRegistrations}
+   * leaves out. This also covers a registration that {@link #withoutUnusableRegistrations} removes.
+   * The warning names the registration and the reason, and no value of the configuration.
+   */
+  private static void warnIfAdvertisedButNotAdvertisable(
+      final String registrationId, final OidcConfiguration oidc) {
+    if (!oidc.isAdvertise()) {
+      return;
+    }
+    final var reason = reasonNotUsedOrAdvertisable(registrationId, oidc);
+    reason.ifPresent(
+        why ->
+            LOG.warn(
+                "Registration \"{}\" has advertise: true but is not advertised in the discovery"
+                    + " document, because {}. It stays usable for the login and the token check.",
+                sanitizeForLog(registrationId),
+                why));
+  }
+
+  private static Optional<String> reasonNotUsedOrAdvertisable(
+      final String registrationId, final OidcConfiguration oidc) {
+    // Ask the filter itself, so a rule added to it cannot drop a registration without a warning.
+    final var single = new LinkedHashMap<String, OidcConfiguration>();
+    single.put(registrationId, oidc);
+    if (withoutUnusableRegistrations(single).isEmpty()) {
+      return Optional.of(
+          "CSL does not use it (blank registration ID or contradicting client type)");
+    }
+    return reasonNotAdvertisable(oidc);
+  }
+
+  /**
    * Flattens the {@link AuthenticationConfiguration} and then builds all {@link ClientRegistration}
    * instances from the result.
    *
@@ -432,6 +537,7 @@ public final class ScopedClientRegistrationFactory {
     requireAbsoluteScopedRedirectUriPath(scopedRedirectUriPath);
     providers.forEach(
         (registrationId, oidc) -> {
+          warnIfAdvertisedButNotAdvertisable(registrationId, oidc);
           warnIfBlankRegistrationId(registrationId);
           if (loginRouteChecks == LoginRouteChecks.ENFORCED) {
             warnIfRegistrationIdNotAddressableByTheLoginRoute(registrationId);
