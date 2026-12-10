@@ -320,6 +320,14 @@ public class OidcConfiguration {
     this.audiences = audiences;
   }
 
+  /**
+   * The {@code username-claim} of this configuration only. A named provider uses the value of the
+   * default slot ({@code oidc.*}) for a claim that it does not set, but this getter gives the
+   * default for such a claim. To get the claim that applies to a provider, use {@link
+   * io.camunda.security.api.model.config.AuthenticationConfiguration#getPrincipalClaims(String)} or
+   * {@link
+   * io.camunda.security.api.model.config.AuthenticationConfiguration#defaultPrincipalClaims()}.
+   */
   public String getUsernameClaim() {
     return usernameClaim;
   }
@@ -336,6 +344,14 @@ public class OidcConfiguration {
     return usernameClaimSet;
   }
 
+  /**
+   * The {@code client-id-claim} of this configuration only. A named provider uses the value of the
+   * default slot ({@code oidc.*}) for a claim that it does not set, but this getter gives the
+   * default for such a claim. To get the claim that applies to a provider, use {@link
+   * io.camunda.security.api.model.config.AuthenticationConfiguration#getPrincipalClaims(String)} or
+   * {@link
+   * io.camunda.security.api.model.config.AuthenticationConfiguration#defaultPrincipalClaims()}.
+   */
   public @Nullable String getClientIdClaim() {
     return clientIdClaim;
   }
@@ -373,6 +389,14 @@ public class OidcConfiguration {
     return groupsClaim != null && !groupsClaim.isBlank();
   }
 
+  /**
+   * The {@code prefer-username-claim} of this configuration only. A named provider uses the value
+   * of the default slot ({@code oidc.*}) for a claim that it does not set, but this getter gives
+   * the default for such a claim. To get the claim that applies to a provider, use {@link
+   * io.camunda.security.api.model.config.AuthenticationConfiguration#getPrincipalClaims(String)} or
+   * {@link
+   * io.camunda.security.api.model.config.AuthenticationConfiguration#defaultPrincipalClaims()}.
+   */
   public boolean isPreferUsernameClaim() {
     return preferUsernameClaim;
   }
