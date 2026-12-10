@@ -11,13 +11,13 @@ import io.camunda.security.api.model.config.AuthenticationConfiguration;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -400,7 +400,7 @@ public final class ScopedClientRegistrationFactory {
    *   <li>{@code type} is {@code public} or {@code hybrid}.
    *   <li>{@code issuer-uri} has text.
    *   <li>{@code client-id} has text.
-   *   <li>Each {@code resource} value is an absolute URI.
+   *   <li>Each {@code resource} value is an absolute URI with no fragment (RFC 8707).
    * </ul>
    *
    * <p>The method has no side effect and writes no log, so a caller can call it for each request.
@@ -415,7 +415,7 @@ public final class ScopedClientRegistrationFactory {
     withoutUnusableRegistrations(providers)
         .forEach(
             (registrationId, config) -> {
-              if (config.isAdvertise() && reasonNotAdvertisable(config).isEmpty()) {
+              if (config.isAdvertise() && reasonsNotAdvertisable(config).isEmpty()) {
                 advertisable.put(registrationId, config);
               }
             });
@@ -423,40 +423,50 @@ public final class ScopedClientRegistrationFactory {
   }
 
   /**
-   * Why CSL does not advertise a registration that CSL uses, or empty when it does. The one place
-   * that decides this, so the filter and the startup warning cannot disagree.
+   * Every reason why CSL does not advertise a registration that CSL uses. The list is empty when
+   * CSL advertises it. The one place that decides this, so the filter and the startup warning
+   * cannot disagree. The method collects all reasons, so one warning can name every problem.
    */
-  private static Optional<String> reasonNotAdvertisable(final OidcConfiguration oidc) {
+  private static List<String> reasonsNotAdvertisable(final OidcConfiguration oidc) {
+    final var reasons = new ArrayList<String>();
     final var type = clientType(oidc);
     if (!OidcConfiguration.CLIENT_TYPE_PUBLIC.equals(type)
         && !OidcConfiguration.CLIENT_TYPE_HYBRID.equals(type)) {
-      return Optional.of(
-          "its client type is " + type + ", and only public and hybrid are advertised");
+      reasons.add("its client type is " + type + ", which CSL does not advertise");
     }
     if (!StringUtils.hasText(oidc.getIssuerUri())) {
-      return Optional.of("it has no issuer-uri");
+      reasons.add("it has no issuer-uri");
     }
     if (!StringUtils.hasText(oidc.getClientId())) {
-      return Optional.of("it has no client-id");
+      reasons.add("it has no client-id");
     }
-    if (!hasOnlyAbsoluteUriResources(oidc)) {
-      return Optional.of("a resource value is not an absolute URI");
-    }
-    return Optional.empty();
+    reasons.addAll(reasonsForResources(oidc.getResource()));
+    return reasons;
   }
 
-  private static boolean hasOnlyAbsoluteUriResources(final OidcConfiguration oidc) {
-    final var resources = oidc.getResource();
-    return resources == null
-        || resources.stream().allMatch(ScopedClientRegistrationFactory::isAbsoluteUri);
+  /** One reason for each {@code resource} value that is not a resource indicator. No value. */
+  private static List<String> reasonsForResources(final @Nullable List<String> resources) {
+    final var reasons = new ArrayList<String>();
+    if (resources == null) {
+      return reasons;
+    }
+    for (int index = 0; index < resources.size(); index++) {
+      if (!isResourceIndicator(resources.get(index))) {
+        reasons.add(
+            "resource value " + index + " is not an absolute URI with no fragment (RFC 8707)");
+      }
+    }
+    return reasons;
   }
 
-  private static boolean isAbsoluteUri(final @Nullable String value) {
+  /** RFC 8707: a resource indicator is an absolute URI with no fragment. */
+  private static boolean isResourceIndicator(final @Nullable String value) {
     if (!StringUtils.hasText(value)) {
       return false;
     }
     try {
-      return new URI(value).isAbsolute();
+      final var uri = new URI(value);
+      return uri.isAbsolute() && uri.getRawFragment() == null;
     } catch (final URISyntaxException malformed) {
       return false;
     }
@@ -465,33 +475,34 @@ public final class ScopedClientRegistrationFactory {
   /**
    * Warns about a registration with {@code advertise: true} that {@link #advertisableRegistrations}
    * leaves out. This also covers a registration that {@link #withoutUnusableRegistrations} removes.
-   * The warning names the registration and the reason, and no value of the configuration.
+   * One warning names the registration and every reason, and no value of the configuration.
    */
   private static void warnIfAdvertisedButNotAdvertisable(
       final String registrationId, final OidcConfiguration oidc) {
     if (!oidc.isAdvertise()) {
       return;
     }
-    final var reason = reasonNotUsedOrAdvertisable(registrationId, oidc);
-    reason.ifPresent(
-        why ->
-            LOG.warn(
-                "Registration \"{}\" has advertise: true but is not advertised in the discovery"
-                    + " document, because {}. It stays usable for the login and the token check.",
-                sanitizeForLog(registrationId),
-                why));
+    final var reasons = reasonsNotUsedOrAdvertisable(registrationId, oidc);
+    if (!reasons.isEmpty()) {
+      LOG.warn(
+          "Registration \"{}\" has advertise: true but is not advertised in the discovery"
+              + " document, because {}. It stays usable for the login and the token check.",
+          sanitizeForLog(registrationId),
+          String.join("; ", reasons));
+    }
   }
 
-  private static Optional<String> reasonNotUsedOrAdvertisable(
+  private static List<String> reasonsNotUsedOrAdvertisable(
       final String registrationId, final OidcConfiguration oidc) {
+    final var reasons = new ArrayList<String>();
     // Ask the filter itself, so a rule added to it cannot drop a registration without a warning.
     final var single = new LinkedHashMap<String, OidcConfiguration>();
     single.put(registrationId, oidc);
     if (withoutUnusableRegistrations(single).isEmpty()) {
-      return Optional.of(
-          "CSL does not use it (blank registration ID or contradicting client type)");
+      reasons.add("CSL does not use it (blank registration ID or contradicting client type)");
     }
-    return reasonNotAdvertisable(oidc);
+    reasons.addAll(reasonsNotAdvertisable(oidc));
+    return reasons;
   }
 
   /**

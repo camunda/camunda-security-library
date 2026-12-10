@@ -168,13 +168,13 @@ CSL advertises a registration only if all of these rules are true:
 - `type` is `public` or `hybrid`.
 - `issuer-uri` has text.
 - `client-id` has text.
-- Each `resource` value is an absolute URI.
+- Each `resource` value is an absolute URI with no fragment (RFC 8707).
 
 A registration that sets its endpoints one by one and has no `issuer-uri` is not advertised.
 
-For each registration that has `advertise: true` and that CSL does not advertise, CSL logs a `WARN` at startup, when it validates the configuration, and not for each request. The message names the registration and the reason. A registration with `advertise: false` causes no new warning.
+For each registration that has `advertise: true` and that CSL does not advertise, CSL logs a `WARN` at startup, when it validates the configuration, and not for each request. One message for each registration names the registration and all reasons. It names a bad `resource` value by its position in the list, not by its value. A registration with `advertise: false` causes no new warning.
 
-A registration that CSL does not advertise stays usable. It still serves the login and the token check. For example, a `resource` value that is not an absolute URI stops the advertising only.
+A registration that CSL does not advertise stays usable. It still serves the login and the token check. For example, a `resource` value that is not an absolute URI with no fragment stops the advertising only.
 
 ### Client types
 
