@@ -530,6 +530,39 @@ class CamundaSecurityLibraryPropertiesTest {
   }
 
   @Test
+  void shouldDefaultAdvertiseToFalseInBothShapes() {
+    runner
+        .withPropertyValues(
+            "camunda.security.authentication.oidc.client-id=flat-id",
+            "camunda.security.authentication.providers.oidc.cli.client-id=cli-id")
+        .run(
+            context -> {
+              final var authentication =
+                  context.getBean(CamundaSecurityLibraryProperties.class).getAuthentication();
+              assertThat(authentication.getOidc().isAdvertise()).isFalse();
+              assertThat(authentication.getProviders().getOidc().get("cli").isAdvertise())
+                  .isFalse();
+            });
+  }
+
+  @Test
+  void shouldBindAdvertiseInBothShapes() {
+    runner
+        .withPropertyValues(
+            "camunda.security.authentication.oidc.client-id=flat-id",
+            "camunda.security.authentication.oidc.advertise=true",
+            "camunda.security.authentication.providers.oidc.cli.client-id=cli-id",
+            "camunda.security.authentication.providers.oidc.cli.advertise=true")
+        .run(
+            context -> {
+              final var authentication =
+                  context.getBean(CamundaSecurityLibraryProperties.class).getAuthentication();
+              assertThat(authentication.getOidc().isAdvertise()).isTrue();
+              assertThat(authentication.getProviders().getOidc().get("cli").isAdvertise()).isTrue();
+            });
+  }
+
+  @Test
   void shouldBindOutboundClientsMap() {
     new ApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(CamundaSecurityConfiguration.class))
