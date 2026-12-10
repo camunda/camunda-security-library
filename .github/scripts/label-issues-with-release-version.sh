@@ -56,7 +56,7 @@ if [[ -z "${pr_numbers}" ]]; then
   exit 0
 fi
 
-declare -A labeled_issues
+declare -A labeled_issues=()
 failed_prs=0
 
 for pr_number in ${pr_numbers}; do
