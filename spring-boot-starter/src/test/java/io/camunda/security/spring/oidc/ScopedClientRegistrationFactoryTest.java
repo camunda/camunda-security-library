@@ -21,6 +21,7 @@ import io.camunda.security.api.model.config.AssertionConfiguration;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
 import io.camunda.security.api.model.config.KeystoreConfiguration;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
+import io.camunda.security.api.model.config.oidc.OidcPrincipalClaims;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.time.Instant;
@@ -598,6 +599,70 @@ class ScopedClientRegistrationFactoryTest {
     assertThatThrownBy(() -> factory.flatten(null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("authentication");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("principalClaimsScopes")
+  void shouldGivePrincipalClaimsForEveryFlattenedRegistration(
+      final String scope, final AuthenticationConfiguration auth) {
+    // given - AuthenticationConfiguration#getPrincipalClaims must know the same providers as
+    // flatten, which builds the client registrations
+    final var flattened = factory.flatten(auth);
+
+    // expect
+    assertThat(flattened)
+        .isNotEmpty()
+        .allSatisfy(
+            (registrationId, provider) ->
+                assertThat(auth.getPrincipalClaims(registrationId))
+                    .isEqualTo(OidcPrincipalClaims.resolve(provider, auth.getOidc())));
+  }
+
+  @Test
+  void shouldGiveNoPrincipalClaimsForADefaultSlotThatFlattenLeavesOut() {
+    // given - the default slot holds only the global claims, so flatten leaves it out
+    final var auth = principalClaimsScope(false, false);
+
+    // when
+    final var flattened = factory.flatten(auth);
+
+    // then
+    assertThat(flattened).doesNotContainKey(OidcConfiguration.DEFAULT_REGISTRATION_ID);
+    assertThatThrownBy(() -> auth.getPrincipalClaims(OidcConfiguration.DEFAULT_REGISTRATION_ID))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static Stream<Arguments> principalClaimsScopes() {
+    return Stream.of(
+        arguments(
+            "default slot with client-id and a named provider", principalClaimsScope(true, false)),
+        arguments(
+            "default slot without client-id and a named provider",
+            principalClaimsScope(false, false)),
+        arguments("named provider replaces the default slot", principalClaimsScope(true, true)));
+  }
+
+  private static AuthenticationConfiguration principalClaimsScope(
+      final boolean slotIsProvider, final boolean namedReplacesSlot) {
+    final var auth = new AuthenticationConfiguration();
+    final OidcConfiguration slot =
+        slotIsProvider
+            ? explicitEndpoints("flat-client", "https://flat.example.com")
+            : new OidcConfiguration();
+    slot.setUsernameClaim("preferred_username");
+    slot.setClientIdClaim("azp");
+    auth.setOidc(slot);
+    final var okta = explicitEndpoints("okta-client", "https://okta.example.com");
+    okta.setUsernameClaim("upn");
+    auth.getProviders().getOidc().put("okta", okta);
+    if (namedReplacesSlot) {
+      auth.getProviders()
+          .getOidc()
+          .put(
+              OidcConfiguration.DEFAULT_REGISTRATION_ID,
+              explicitEndpoints("replacement-client", "https://replacement.example.com"));
+    }
+    return auth;
   }
 
   @Test
