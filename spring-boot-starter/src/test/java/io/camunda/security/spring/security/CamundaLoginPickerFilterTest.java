@@ -12,7 +12,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import jakarta.servlet.FilterChain;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Year;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -205,6 +210,92 @@ class CamundaLoginPickerFilterTest {
         .as("a host-configured client name must never be written to the page unescaped")
         .doesNotContain("<script>alert(1)</script>")
         .contains("&lt;script&gt;");
+  }
+
+  @Test
+  void fallsThroughWhenTheDefaultTemplatesAreMissing() throws Exception {
+    final var filter =
+        new CamundaLoginPickerFilter(registrations("oidc", "oidc-secondary"), "/login") {
+          @Override
+          Optional<PickerTemplates> defaultTemplates() {
+            return Optional.empty();
+          }
+        };
+    final var request = new MockHttpServletRequest("GET", "/login");
+    final var response = new MockHttpServletResponse();
+
+    filter.doFilter(request, response, filterChain);
+
+    verify(filterChain).doFilter(request, response);
+    assertThat(response.getContentAsString()).isEmpty();
+  }
+
+  @Test
+  void rendersAHostOverrideEvenWhenTheDefaultTemplatesAreMissing() throws Exception {
+    // A host brands the picker by overriding renderPickerHtml; its markup must not depend on
+    // CSL's own templates being on the classpath.
+    final var filter =
+        new CamundaLoginPickerFilter(registrations("oidc", "oidc-secondary"), "/login") {
+          @Override
+          Optional<PickerTemplates> defaultTemplates() {
+            return Optional.empty();
+          }
+
+          @Override
+          protected String renderPickerHtml(final Map<String, String> links) {
+            return "<p>host picker: " + String.join(",", links.keySet()) + "</p>";
+          }
+        };
+    final var request = new MockHttpServletRequest("GET", "/login");
+    final var response = new MockHttpServletResponse();
+
+    filter.doFilter(request, response, filterChain);
+
+    verify(filterChain, never()).doFilter(request, response);
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(response.getContentAsString())
+        .startsWith("<p>host picker: ")
+        .containsPattern("/oauth2/authorization/oidc[,<]")
+        .contains("/oauth2/authorization/oidc-secondary");
+  }
+
+  @Test
+  void rendersTwoProvidersExactlyAsTheGoldenPage() throws Exception {
+    final var filter =
+        new CamundaLoginPickerFilter(
+            new InMemoryClientRegistrationRepository(
+                named("oidc", "Camunda SSO"), named("partner", "Acme & <Partners>")),
+            "/login");
+    final var request = new MockHttpServletRequest("GET", "/cluster-1/login");
+    request.setContextPath("/cluster-1");
+    final var response = new MockHttpServletResponse();
+
+    filter.doFilter(request, response, filterChain);
+
+    // The golden page leaves the footer's year as {{year}} so the file doesn't change every year.
+    final String expected =
+        golden("login-picker-two-providers.golden.html")
+            .replace("{{year}}", String.valueOf(Year.now().getValue()));
+    assertThat(response.getContentAsString()).isEqualTo(expected);
+  }
+
+  private static String golden(final String resource) throws Exception {
+    try (final InputStream golden =
+        CamundaLoginPickerFilterTest.class.getResourceAsStream(resource)) {
+      assertThat(golden).as("test resource %s", resource).isNotNull();
+      return new String(golden.readAllBytes(), StandardCharsets.UTF_8);
+    }
+  }
+
+  private static ClientRegistration named(final String id, final String name) {
+    return ClientRegistration.withRegistrationId(id)
+        .clientId(id + "-client")
+        .clientName(name)
+        .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+        .redirectUri("{baseUrl}/sso-callback")
+        .authorizationUri("https://idp/" + id + "/authorize")
+        .tokenUri("https://idp/" + id + "/token")
+        .build();
   }
 
   private static ClientRegistrationRepository registrations(final String... registrationIds) {

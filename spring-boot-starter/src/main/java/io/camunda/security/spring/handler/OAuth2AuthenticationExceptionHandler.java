@@ -9,14 +9,13 @@ package io.camunda.security.spring.handler;
 
 import static io.camunda.security.spring.oidc.UrlRedaction.escapeControlCharacters;
 
+import io.camunda.security.spring.internal.html.HtmlTemplate;
 import io.camunda.security.spring.spi.OidcLoginFailureNotice;
 import io.camunda.security.spring.spi.OidcLoginFailurePort;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -25,8 +24,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -37,7 +34,6 @@ import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
-import org.springframework.web.util.HtmlUtils;
 
 /**
  * Handles OIDC login failures on the stateful webapp chains.
@@ -74,15 +70,15 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
       "We could not sign you in to this application. Your account may not have access to it."
           + " Try again, or contact your administrator if the problem continues.";
   static final String PAGE_TEMPLATE_RESOURCE = "oidc-login-failure-page.html";
+  static final String FORWARD_LINK_TEMPLATE_RESOURCE = "oidc-login-failure-forward-link.html";
 
   private static final Logger LOG =
       LoggerFactory.getLogger(OAuth2AuthenticationExceptionHandler.class);
-  private static final Pattern PLACEHOLDER =
-      Pattern.compile("\\{\\{(language|title|message|retryHref|retryText|forwardLink)}}");
 
   private final AuthenticationFailureHandler delegate;
   private final Supplier<OidcLoginFailurePort> loginFailurePort;
   private final String applicationRoot;
+  private final Supplier<Optional<String>> forwardLinkTemplate;
   private final RedirectStrategy redirectStrategy = new DefaultRedirectStrategy();
 
   public OAuth2AuthenticationExceptionHandler() {
@@ -107,6 +103,18 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
       final AuthenticationFailureHandler delegate,
       final Supplier<OidcLoginFailurePort> loginFailurePort,
       final String applicationRoot) {
+    this(delegate, loginFailurePort, applicationRoot, () -> ForwardLinkTemplate.HTML);
+  }
+
+  /**
+   * @param forwardLinkTemplate supplies the template of the notice's optional link, or empty when
+   *     it is missing; called only when a notice has a link
+   */
+  OAuth2AuthenticationExceptionHandler(
+      final AuthenticationFailureHandler delegate,
+      final Supplier<OidcLoginFailurePort> loginFailurePort,
+      final String applicationRoot,
+      final Supplier<Optional<String>> forwardLinkTemplate) {
     this.delegate = Objects.requireNonNull(delegate, "delegate");
     this.loginFailurePort = Objects.requireNonNull(loginFailurePort, "loginFailurePort");
     Objects.requireNonNull(applicationRoot, "applicationRoot");
@@ -116,6 +124,7 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
               .formatted(escapeControlCharacters(applicationRoot)));
     }
     this.applicationRoot = applicationRoot;
+    this.forwardLinkTemplate = Objects.requireNonNull(forwardLinkTemplate, "forwardLinkTemplate");
   }
 
   @Override
@@ -180,21 +189,17 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
       final String pageTemplate,
       final OidcLoginFailureNotice notice)
       throws IOException {
-    final String forwardLink =
-        notice.optionalLink().map(link -> anchor(link.target().toString(), link.text())).orElse("");
-    final Map<String, String> values =
-        Map.of(
-            "language", HtmlUtils.htmlEscape(notice.language().toLanguageTag()),
-            "title", HtmlUtils.htmlEscape(notice.title()),
-            "message", HtmlUtils.htmlEscape(notice.message()),
-            "retryHref", HtmlUtils.htmlEscape(request.getContextPath() + applicationRoot),
-            "retryText", HtmlUtils.htmlEscape(notice.retryText()),
-            "forwardLink", forwardLink);
-    // One pass, so a value that happens to contain a placeholder is never substituted again.
+    final String forwardLink = notice.optionalLink().map(this::forwardLink).orElse("");
     final String page =
-        PLACEHOLDER
-            .matcher(pageTemplate)
-            .replaceAll(placeholder -> Matcher.quoteReplacement(values.get(placeholder.group(1))));
+        HtmlTemplate.render(
+            pageTemplate,
+            Map.of(
+                "language", notice.language().toLanguageTag(),
+                "title", notice.title(),
+                "message", notice.message(),
+                "retryHref", request.getContextPath() + applicationRoot,
+                "retryText", notice.retryText()),
+            Map.of("forwardLink", forwardLink));
 
     response.setStatus(notice.status());
     response.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -203,9 +208,15 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
     response.getWriter().write(page);
   }
 
-  private static String anchor(final String href, final String text) {
-    return "<a href=\"%s\">%s</a>"
-        .formatted(HtmlUtils.htmlEscape(href), HtmlUtils.htmlEscape(text));
+  /** The notice's optional link, or nothing when its template is missing (already logged). */
+  private String forwardLink(final OidcLoginFailureNotice.Link link) {
+    return forwardLinkTemplate
+        .get()
+        .map(
+            template ->
+                HtmlTemplate.render(
+                    template, Map.of("href", link.target().toString(), "text", link.text())))
+        .orElse("");
   }
 
   /**
@@ -237,24 +248,33 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
    * startup. Failed logins then get the delegate's plain response instead of the page.
    */
   static Optional<String> loadPageTemplate(final String resource) {
-    try (final InputStream template =
-        OAuth2AuthenticationExceptionHandler.class.getResourceAsStream(resource)) {
-      if (template == null) {
-        LOG.error(
-            "Missing resource {}; failed OIDC logins get a plain error response instead of the"
-                + " failed-login page.",
-            resource);
-        return Optional.empty();
+    return loadTemplate(
+        resource,
+        "failed OIDC logins get a plain error response instead of the failed-login page.");
+  }
+
+  /**
+   * Reads the optional forward-link fragment like {@link #loadPageTemplate}, but logs what its
+   * absence does: the failed-login page is still shown, only without the link.
+   */
+  static Optional<String> loadForwardLinkTemplate(final String resource) {
+    return loadTemplate(
+        resource, "the failed-login page is shown without its optional forward link.");
+  }
+
+  private static Optional<String> loadTemplate(final String resource, final String fallback) {
+    return switch (HtmlTemplate.load(OAuth2AuthenticationExceptionHandler.class, resource)) {
+      case final HtmlTemplate.Loaded loaded -> Optional.of(loaded.template());
+      case final HtmlTemplate.Missing missing -> {
+        LOG.error("Missing resource {}; {}", missing.resource(), fallback);
+        yield Optional.empty();
       }
-      return Optional.of(new String(template.readAllBytes(), StandardCharsets.UTF_8));
-    } catch (final IOException | UncheckedIOException e) {
-      LOG.error(
-          "Failed to read resource {}; failed OIDC logins get a plain error response instead of"
-              + " the failed-login page.",
-          resource,
-          e);
-      return Optional.empty();
-    }
+      case final HtmlTemplate.Unreadable unreadable -> {
+        LOG.error(
+            "Failed to read resource {}; {}", unreadable.resource(), fallback, unreadable.cause());
+        yield Optional.empty();
+      }
+    };
   }
 
   /**
@@ -299,5 +319,14 @@ public final class OAuth2AuthenticationExceptionHandler implements Authenticatio
    */
   private static final class PageTemplate {
     private static final Optional<String> HTML = loadPageTemplate(PAGE_TEMPLATE_RESOURCE);
+  }
+
+  /**
+   * The markup of a notice's optional link. Loaded on the first notice that has a link, by the
+   * holder idiom, so a missing fragment is reported only when a page would have shown it.
+   */
+  private static final class ForwardLinkTemplate {
+    private static final Optional<String> HTML =
+        loadForwardLinkTemplate(FORWARD_LINK_TEMPLATE_RESOURCE);
   }
 }
