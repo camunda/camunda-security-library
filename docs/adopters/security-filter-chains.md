@@ -152,9 +152,29 @@ For most conditional use cases the CSL ships purpose-built meta-annotations (see
 | `registration-id` | string | `oidc` | Spring Security client registration id. |
 | `client-authentication-method` | string | `client_secret_basic` (`none` when `type: public` leaves it unset) | Spring Security `ClientAuthenticationMethod` literal. CSL supports `client_secret_basic`, `private_key_jwt` and `none`. Another literal that Spring accepts is used as configured and warned about. See [Client types](#client-types). |
 | `type` | string | `confidential` | The kind of OAuth2 client this registration describes: `confidential`, `public` or `hybrid`. See [Client types](#client-types). |
+| `advertise` | boolean | `false` | When `true`, CSL lists this registration in the public client discovery document, if the registration also passes the rules in [Advertised registrations](#advertised-registrations). The property does not change the login or the token check. See [ADR-0056](../adr/0056-public-client-discovery-endpoint.md). |
 | `username-claim` | string | `sub` | The claim that holds the user name of a token. See [Telling a user token from a machine token](#telling-a-user-token-from-a-machine-token). |
 | `client-id-claim` | string | unset | The claim that holds the client ID of a token. Unset means every token resolves to a user. See [Telling a user token from a machine token](#telling-a-user-token-from-a-machine-token). |
 | `prefer-username-claim` | boolean | `false` | When `true`, a token that carries both claims resolves to a user. See [Telling a user token from a machine token](#telling-a-user-token-from-a-machine-token). |
+
+### Advertised registrations
+
+`advertise` is a property of a registration. It works in the flat block (`camunda.security.authentication.oidc.advertise`) and in a provider entry (`camunda.security.authentication.providers.oidc.<id>.advertise`). The default is `false`, so an existing deployment advertises nothing.
+
+CSL advertises a registration only if all of these rules are true:
+
+- `advertise` is `true`.
+- CSL uses the registration. It has a registration ID, and its `type` does not contradict its other properties. See [Client types](#client-types).
+- `type` is `public` or `hybrid`.
+- `issuer-uri` has text.
+- `client-id` has text.
+- Each `resource` value is an absolute URI.
+
+A registration that sets its endpoints one by one and has no `issuer-uri` is not advertised.
+
+For each registration that has `advertise: true` and that CSL does not advertise, CSL logs a `WARN` at startup, when it validates the configuration, and not for each request. The message names the registration and the reason. A registration with `advertise: false` causes no new warning.
+
+A registration that CSL does not advertise stays usable. It still serves the login and the token check. For example, a `resource` value that is not an absolute URI stops the advertising only.
 
 ### Client types
 

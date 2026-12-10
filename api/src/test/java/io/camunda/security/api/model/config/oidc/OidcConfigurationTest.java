@@ -48,6 +48,19 @@ public class OidcConfigurationTest {
   }
 
   @Test
+  void advertiseDefaultsToFalseAndIsSettable() {
+    Assertions.assertThat(new OidcConfiguration().isAdvertise()).isFalse();
+    Assertions.assertThat(OidcConfiguration.builder().build().isAdvertise()).isFalse();
+
+    Assertions.assertThat(OidcConfiguration.builder().advertise(true).build().isAdvertise())
+        .isTrue();
+
+    final var viaSetter = new OidcConfiguration();
+    viaSetter.setAdvertise(true);
+    Assertions.assertThat(viaSetter.isAdvertise()).isTrue();
+  }
+
+  @Test
   void userInfoRequiredDefaultsToFalseAndIsSettable() {
     final var defaultConfig = new OidcConfiguration();
     Assertions.assertThat(defaultConfig.isUserInfoRequired()).isFalse();
@@ -286,6 +299,8 @@ public class OidcConfigurationTest {
                 .userInfoRequired(OidcConfiguration.DEFAULT_USER_INFO_REQUIRED)
                 .build(),
             false),
+        Arguments.of(
+            "advertise is set to true", OidcConfiguration.builder().advertise(true).build(), true),
         Arguments.of("default", new OidcConfiguration(), false),
         Arguments.of(
             "default authorizeRequestConfiguration is set",
