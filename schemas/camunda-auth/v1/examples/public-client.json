@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "clients": [
+    {
+      "id": "oidc",
+      "name": "Corporate SSO",
+      "issuer": "https://idp.example.com/realms/camunda",
+      "client_id": "c8ctl",
+      "authorization_request": {
+        "scope": "openid offline_access camunda-api",
+        "resource": ["https://api.camunda.example.com"]
+      },
+      "accepted_audiences": ["camunda-api"]
+    }
+  ]
+}

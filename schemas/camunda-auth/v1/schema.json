@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Camunda discovery document, version 1",
+  "description": "The document that a component serves at /.well-known/camunda-auth. A public client reads it to start a login. Clients ignore unknown members.",
+  "type": "object",
+  "required": ["version", "clients"],
+  "properties": {
+    "version": {
+      "description": "The version of the document. The value is 1.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "clients": {
+      "description": "The public clients that the component advertises. The array can be empty.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/client" }
+    }
+  },
+  "$defs": {
+    "client": {
+      "description": "One client registration at one issuer. Two entries can have the same issuer. This schema checks the documents that CSL makes. A client that reads a document skips an entry that has no issuer or no client_id, and does not reject the whole document.",
+      "type": "object",
+      "required": ["issuer", "client_id"],
+      "properties": {
+        "id": {
+          "description": "The ID of the registration in CSL.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name that a client picker shows.",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "The issuer of the identity provider, as an absolute URI.",
+          "type": "string",
+          "format": "uri"
+        },
+        "client_id": {
+          "description": "The ID of the public client at the identity provider.",
+          "type": "string"
+        },
+        "authorization_request": { "$ref": "#/$defs/authorizationRequest" },
+        "accepted_audiences": {
+          "description": "The aud values that the component accepts for this issuer.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "authorizationRequest": {
+      "description": "Request parameters with constant values for the identity provider.",
+      "type": "object",
+      "properties": {
+        "scope": {
+          "description": "The scope parameter: one string, with values that a space separates.",
+          "type": "string"
+        },
+        "resource": {
+          "description": "The resource parameter of RFC 8707: an array of absolute URIs.",
+          "type": "array",
+          "items": { "type": "string", "format": "uri" }
+        }
+      },
+      "additionalProperties": {
+        "description": "Any other parameter is a string or an array of strings.",
+        "oneOf": [
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      }
+    }
+  }
+}
