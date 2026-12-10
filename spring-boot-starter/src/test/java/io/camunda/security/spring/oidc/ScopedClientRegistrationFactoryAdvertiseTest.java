@@ -177,7 +177,15 @@ class ScopedClientRegistrationFactoryAdvertiseTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"api.example.com", "/relative/path", "", "not a uri"})
+  @ValueSource(
+      strings = {
+        "api.example.com",
+        "/relative/path",
+        "",
+        "not a uri",
+        "https://api.example.com#frag",
+        "https://api.example.com#"
+      })
   void shouldLeaveOutAnAdvertisedRegistrationWithAResourceThatIsNotAnAbsoluteUriAndWarn(
       final String resource) {
     final var oidc = advertised(b -> b.type("public"));
@@ -191,6 +199,37 @@ class ScopedClientRegistrationFactoryAdvertiseTest {
         .singleElement()
         .satisfies(
             message -> assertThat(message).contains("bad-resource", "not advertised", "resource"));
+  }
+
+  @Test
+  void shouldReportEveryReasonInOneWarnAndNameTheOffendingResourceIndexes() {
+    final var oidc = advertised(b -> b.type("confidential").issuerUri("").clientId(""));
+    oidc.setResource(List.of("https://ok.example.com", "bad one", "https://x.example.com#f"));
+    final var providers = Map.of("many", oidc);
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("many", "confidential", "no issuer-uri", "no client-id")
+                    .contains("resource value 1", "resource value 2")
+                    .doesNotContain("bad one", "#f", "resource value 0"));
+  }
+
+  @Test
+  void shouldNameBothTheUnusedAndTheOtherReasonsInOneWarn() {
+    final var providers =
+        Map.of("both", advertised(b -> b.type("public").clientSecret("s3cret").issuerUri("")));
+
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(message -> assertThat(message).contains("does not use it", "no issuer-uri"));
   }
 
   @Test
