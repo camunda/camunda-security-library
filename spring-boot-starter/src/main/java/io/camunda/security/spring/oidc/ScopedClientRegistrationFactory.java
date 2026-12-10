@@ -398,9 +398,11 @@ public final class ScopedClientRegistrationFactory {
    * <ul>
    *   <li>{@code advertise} is {@code true}.
    *   <li>{@code type} is {@code public} or {@code hybrid}.
-   *   <li>{@code issuer-uri} has text.
+   *   <li>{@code issuer-uri} is an absolute URI.
    *   <li>{@code client-id} has text.
-   *   <li>Each {@code resource} value is an absolute URI with no fragment (RFC 8707).
+   *   <li>Each effective {@code resource} value is an absolute URI with no fragment (RFC 8707). The
+   *       effective value is the property {@code resource}, or the key {@code resource} of {@code
+   *       authorize-request.additional-parameters}. See {@link EffectiveResource}.
    * </ul>
    *
    * <p>The method has no side effect and writes no log, so a caller can call it for each request.
@@ -436,27 +438,42 @@ public final class ScopedClientRegistrationFactory {
     }
     if (!StringUtils.hasText(oidc.getIssuerUri())) {
       reasons.add("it has no issuer-uri");
+    } else if (!isAbsoluteUri(oidc.getIssuerUri())) {
+      reasons.add("its issuer-uri is not an absolute URI");
     }
     if (!StringUtils.hasText(oidc.getClientId())) {
       reasons.add("it has no client-id");
     }
-    reasons.addAll(reasonsForResources(oidc.getResource()));
+    reasons.addAll(reasonsForResources(EffectiveResource.of(oidc)));
     return reasons;
   }
 
-  /** One reason for each {@code resource} value that is not a resource indicator. No value. */
-  private static List<String> reasonsForResources(final @Nullable List<String> resources) {
+  /**
+   * One reason for each effective {@code resource} value that is not a resource indicator, by its
+   * position and never by its value. A map value that cannot be converted is one reason.
+   */
+  private static List<String> reasonsForResources(final EffectiveResource resource) {
     final var reasons = new ArrayList<String>();
-    if (resources == null) {
-      return reasons;
+    if (!resource.convertible()) {
+      reasons.add(
+          "the resource value of authorize-request.additional-parameters cannot be converted");
     }
-    for (int index = 0; index < resources.size(); index++) {
-      if (!isResourceIndicator(resources.get(index))) {
+    final var values = resource.values();
+    for (int index = 0; index < values.size(); index++) {
+      if (!isResourceIndicator(values.get(index))) {
         reasons.add(
             "resource value " + index + " is not an absolute URI with no fragment (RFC 8707)");
       }
     }
     return reasons;
+  }
+
+  private static boolean isAbsoluteUri(final @Nullable String value) {
+    try {
+      return value != null && new URI(value).isAbsolute();
+    } catch (final URISyntaxException malformed) {
+      return false;
+    }
   }
 
   /** RFC 8707: a resource indicator is an absolute URI with no fragment. */
@@ -465,8 +482,7 @@ public final class ScopedClientRegistrationFactory {
       return false;
     }
     try {
-      final var uri = new URI(value);
-      return uri.isAbsolute() && uri.getRawFragment() == null;
+      return new URI(value).getRawFragment() == null && isAbsoluteUri(value);
     } catch (final URISyntaxException malformed) {
       return false;
     }

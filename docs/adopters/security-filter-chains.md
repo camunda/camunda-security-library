@@ -166,9 +166,9 @@ CSL advertises a registration only if all of these rules are true:
 - `advertise` is `true`.
 - CSL uses the registration. It has a registration ID, and its `type` does not contradict its other properties. See [Client types](#client-types).
 - `type` is `public` or `hybrid`.
-- `issuer-uri` has text.
+- `issuer-uri` is an absolute URI.
 - `client-id` has text.
-- Each `resource` value is an absolute URI with no fragment (RFC 8707).
+- Each `resource` value is an absolute URI with no fragment (RFC 8707). CSL checks the values that the login sends: the `resource` property when it is not empty, else the key `resource` of `authorize-request.additional-parameters`. A value of that key must be a string, a number, a boolean, or a list of these. CSL converts it to strings, and a map value cannot be converted.
 
 A registration that sets its endpoints one by one and has no `issuer-uri` is not advertised.
 

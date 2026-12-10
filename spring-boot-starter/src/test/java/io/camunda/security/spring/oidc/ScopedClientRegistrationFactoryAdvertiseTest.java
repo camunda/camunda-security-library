@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -230,6 +231,102 @@ class ScopedClientRegistrationFactoryAdvertiseTest {
     assertThat(advertiseWarnings())
         .singleElement()
         .satisfies(message -> assertThat(message).contains("does not use it", "no issuer-uri"));
+  }
+
+  private static OidcConfiguration withResourceKey(final @Nullable Object value) {
+    final var oidc = advertised(b -> b.type("public"));
+    final var parameters = new java.util.HashMap<String, Object>();
+    parameters.put("resource", value);
+    oidc.getAuthorizeRequest().setAdditionalParameters(parameters);
+    return oidc;
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "camunda-api", "https://a.example.com#f"})
+  void shouldLeaveOutAStringResourceKeyThatIsNotAnAbsoluteUriWithNoFragment(final String value) {
+    final var providers = Map.of("key", withResourceKey(value));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(message -> assertThat(message).contains("key", "resource value 0"));
+  }
+
+  @Test
+  void shouldLeaveOutANumberAsResourceKey() {
+    final var providers = Map.of("key", withResourceKey(5));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+  }
+
+  @Test
+  void shouldLeaveOutAMapAsResourceKeyAndWarnWithoutTheValue() {
+    final var providers = Map.of("key", withResourceKey(Map.of("secret-key", "secret-value")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("authorize-request.additional-parameters", "cannot be converted")
+                    .doesNotContain("secret-key", "secret-value"));
+  }
+
+  @Test
+  void shouldKeepAGoodResourceKey() {
+    final var providers =
+        Map.of("key", withResourceKey(List.of("https://a.example.com", "urn:x:y")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers))
+        .containsOnlyKeys("key");
+  }
+
+  @Test
+  void shouldLetANonEmptyPropertyWinOverABadResourceKey() {
+    final var oidc = withResourceKey(Map.of("a", "b"));
+    oidc.setResource(List.of("https://api.example.com"));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(Map.of("key", oidc)))
+        .containsOnlyKeys("key");
+    factory.validateWithoutLoginRoutes(Map.of("key", oidc));
+    assertThat(advertiseWarnings()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"idp.example.com/realms/camunda", "https://idp example.com"})
+  void shouldLeaveOutAnIssuerUriThatIsNotAnAbsoluteUriAndWarn(final String issuerUri) {
+    final var providers = Map.of("iss", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("iss", "issuer-uri is not an absolute URI")
+                    .doesNotContain("no issuer-uri"));
+  }
+
+  @Test
+  void shouldReportAllNewReasonsInOneWarn() {
+    final var oidc = withResourceKey("camunda-api");
+    oidc.setIssuerUri("idp.example.com");
+
+    factory.validateWithoutLoginRoutes(Map.of("all", oidc));
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("issuer-uri is not an absolute URI", "resource value 0"));
   }
 
   @Test
