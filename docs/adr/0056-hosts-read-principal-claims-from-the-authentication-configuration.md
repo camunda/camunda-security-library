@@ -24,19 +24,19 @@ The groups claim does not have this problem. `AuthenticationConfiguration#getGro
 
 **D1. `AuthenticationConfiguration` gives the principal claims.** `defaultPrincipalClaims()` gives the principal claims of the default slot. `getPrincipalClaims(registrationId)` gives the principal claims of the provider with this registration ID, with the rule of ADR-0034.
 
-**D2. Hosts use these methods.** A host that builds claim converters itself gets the principal claims from the `AuthenticationConfiguration` of the scope. The host does not call `OidcPrincipalClaims.resolve`, and it does not read the principal claims from the getters of a named provider.
+**D2. Hosts use these methods.** A host that builds claim converters itself gets the principal claims from the `AuthenticationConfiguration` that holds the provider. The host does not read the principal claims from the getters of a named provider. A host that pairs a provider with the default slot of another configuration cannot use D1. That host calls `OidcPrincipalClaims.resolve`, which stays public.
 
-**D3. The lookup uses the order of the client registrations.** `getPrincipalClaims` looks at the named providers first, and then at the registration ID of the default slot. A named provider with the registration ID of the default slot thus replaces the default slot, as in `ScopedClientRegistrationFactory#flatten`.
+**D3. The lookup uses the providers of the client registrations.** `getPrincipalClaims` looks at the named providers first, and then at the registration ID of the default slot. The default slot is a provider only when it has a `client-id`. A named provider with the registration ID of the default slot replaces the default slot. Both rules are the same as in `ScopedClientRegistrationFactory#flatten`.
 
-**D4. An unknown registration ID is an error.** `getPrincipalClaims` throws `IllegalArgumentException` for a registration ID that no provider has. A fallback to the default slot would hide an incorrect lookup, and this ADR prevents exactly that type of silent error.
+**D4. An unknown registration ID is an error.** `getPrincipalClaims` throws `IllegalArgumentException` for a registration ID that no provider has. A fallback to the default slot gives a host the wrong claims without an error. Context describes this failure. The registration ID must come from this configuration. A registration that a host adds elsewhere has no principal claims here.
 
-**D5. No lookup by issuer.** The bearer routing of CSL (`IssuerOwnership`) is in the `spring-boot-starter` module, and `api` cannot use it. A lookup by issuer in `api` could select a provider that is different from the provider that CSL selects. Add a lookup by issuer when a host needs one.
+**D5. No lookup by issuer.** The bearer routing of CSL (`IssuerOwnership`) is in the `spring-boot-starter` module, and `api` cannot use it. A lookup by issuer in `api` can select a provider that is different from the provider that CSL selects. Add a lookup by issuer when a host needs one.
 
 ## Supersedes
 
 | Superseded statement | Record | Now |
 |---|---|---|
-| Hosts use `OidcPrincipalClaims.resolve` where they build claim converters from providers themselves | ADR-0034 | Hosts use `AuthenticationConfiguration#getPrincipalClaims(registrationId)` and `#defaultPrincipalClaims()` (D2) |
+| Hosts use `OidcPrincipalClaims.resolve` where they build claim converters from providers themselves | ADR-0034 | Hosts use `AuthenticationConfiguration#getPrincipalClaims(registrationId)` and `#defaultPrincipalClaims()`. Only a host that pairs a provider with the default slot of another configuration uses `OidcPrincipalClaims.resolve` (D2) |
 
 All other decisions of ADR-0034 stay in force. `OidcPrincipalClaims.resolve` stays public, and CSL uses it in the methods of D1.
 
@@ -45,9 +45,8 @@ All other decisions of ADR-0034 stay in force. `OidcPrincipalClaims.resolve` sta
 - A host does not pair a provider with a default slot. Thus it cannot select an incorrect default slot.
 - A host can find direct reads of the getters with a static check, for example an ArchUnit rule. The Orchestration Cluster adds such a rule (camunda/camunda#65737).
 - The getters of `OidcConfiguration` do not change. Their Javadoc refers to the new methods.
-- A host that combines the providers of one configuration with the default slot of another configuration cannot use D1. It must continue to call `OidcPrincipalClaims.resolve`.
 
-## Alternatives Considered
+## Alternatives considered
 
 - **Keep ADR-0034 as it is.** Rejected. Each host must then prevent direct reads of the getters itself.
 - **A lookup by issuer in `api`.** Rejected for now (D5).
