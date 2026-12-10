@@ -4,7 +4,7 @@
 
 **Deciders**: Ben Sheppard (Ben-Sheppard)
 
-**Status**: Accepted (1.5.0)
+**Status**: Superseded by [ADR-0057](0057-hosts-mirror-only-the-authorization-types-they-use.md)
 
 **Purpose**: Record that Hub-only authorization resource types are added to the CSL enums with
 matching Zeebe-protocol counterparts, under the existing ADR-0008 model, rather than by introducing
