@@ -68,6 +68,7 @@ This section contains detailed Architectural Decision Records (ADRs) for the Cam
 - [ADR-0053: Declare nullness with JSpecify and check it with NullAway](../adr/0053-jspecify-nullness-and-nullaway.md)
 - [ADR-0054: Hub resource types get Zeebe-protocol counterparts, not a host-only category](../adr/0054-hub-resource-types-get-zeebe-protocol-counterparts.md)
 - [ADR-0055: An unreachable JWK Set answers 503 and is reported once per endpoint](../adr/0055-unreachable-jwk-set-answers-503.md)
+- [ADR-0056: Hosts read the principal claims from the authentication configuration](../adr/0056-hosts-read-principal-claims-from-the-authentication-configuration.md)
 
 ### 9.2 Vision documents (proposed, not yet decided)
 
