@@ -50,13 +50,17 @@ import org.springframework.session.web.http.SessionRepositoryFilter;
 /**
  * {@link BeanDefinitionRegistryPostProcessor} that discovers all {@link
  * CamundaSecurityScopeProvider} beans and registers both an API {@link SecurityFilterChain} and a
- * webapp {@link SecurityFilterChain} per {@link ScopedSecurityDescriptor}.
+ * webapp {@link SecurityFilterChain} per {@link ScopedSecurityDescriptor}. It also registers all
+ * descriptors as one immutable {@link ScopedSecurityDescriptors} bean, also when there are none.
  *
  * <p>Declared {@code static} (via the enclosing {@link ScopedSecurityChainConfiguration}'s {@code
  * static @Bean} method) so Spring does not need to instantiate the enclosing {@code @Configuration}
  * class before the post-processor runs.
  */
 final class ScopedSecurityChainRegistrar implements BeanDefinitionRegistryPostProcessor {
+
+  /** Bean name of the {@link ScopedSecurityDescriptors} that the registrar registers. */
+  static final String DESCRIPTORS_BEAN_NAME = "scopedSecurityDescriptors";
 
   static final String SESSION_COOKIE_PREFIX = "camunda-session-";
   static final String CSRF_COOKIE_PREFIX = X_CSRF_TOKEN + "-";
@@ -96,26 +100,23 @@ final class ScopedSecurityChainRegistrar implements BeanDefinitionRegistryPostPr
     if (!(registry instanceof ConfigurableListableBeanFactory beanFactory)) {
       LOG.warn(
           "ScopedSecurityChainRegistrar: registry is not a ConfigurableListableBeanFactory ({}); "
-              + "skipping scoped chain registration",
+              + "skipping the scoped chains and the descriptors bean",
           registry.getClass().getName());
       return;
     }
 
     final var providerNames = beanFactory.getBeanNamesForType(CamundaSecurityScopeProvider.class);
-    if (providerNames.length == 0) {
-      LOG.debug("No CamundaSecurityScopeProvider beans found — no scoped chains registered");
-      return;
-    }
-
     final var descriptors = collectDescriptors(beanFactory, providerNames);
-
-    if (descriptors.isEmpty()) {
-      LOG.debug("CamundaSecurityScopeProvider(s) returned no descriptors — nothing to register");
-      return;
-    }
 
     rejectDuplicateBasePaths(descriptors);
     rejectCookieNameCollisions(descriptors);
+
+    registerDescriptorsBean(registry, ScopedSecurityDescriptors.of(descriptors));
+
+    if (descriptors.isEmpty()) {
+      LOG.debug("No scope descriptors from CamundaSecurityScopeProvider(s) — no chains registered");
+      return;
+    }
 
     LOG.info(
         "Registering scoped API + webapp security chains for {} descriptor(s) from"
@@ -123,6 +124,13 @@ final class ScopedSecurityChainRegistrar implements BeanDefinitionRegistryPostPr
         descriptors.size());
 
     registerChains(registry, beanFactory, descriptors);
+  }
+
+  private static void registerDescriptorsBean(
+      final BeanDefinitionRegistry registry, final ScopedSecurityDescriptors descriptors) {
+    registry.registerBeanDefinition(
+        DESCRIPTORS_BEAN_NAME,
+        new RootBeanDefinition(ScopedSecurityDescriptors.class, () -> descriptors));
   }
 
   @Override
