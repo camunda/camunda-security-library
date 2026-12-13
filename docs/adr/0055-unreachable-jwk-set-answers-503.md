@@ -4,7 +4,7 @@
 
 **Deciders**: Ana Vinogradova (ana-vinogradova-camunda), Ben Sheppard (Ben-Sheppard)
 
-**Status**: Accepted (1.5.0)
+**Status**: Accepted (2.0.0)
 
 **Purpose**: Defines the HTTP answer and the log output when CSL cannot fetch the JWK Set of an identity provider. Partly supersedes ADR-0006.
 
