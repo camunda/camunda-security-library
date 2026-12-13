@@ -46,6 +46,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -277,6 +278,45 @@ class DiscoveryChainTest {
             });
   }
 
+  @Test
+  void headersApplyToTheNotFoundAndHeadResponsesToo() {
+    withScopes
+        .withUserConfiguration(HostHeaders.class)
+        .withPropertyValues("camunda.security.http-headers.frame-options.mode=SAMEORIGIN")
+        .run(
+            ctx -> {
+              final var notFound = get(ctx, "GET", "/scopes/zzz" + DOC);
+              final var head = get(ctx, "HEAD", DOC);
+
+              assertThat(notFound.getStatus()).isEqualTo(404);
+              assertThat(notFound.getHeader("X-Frame-Options")).isEqualTo("SAMEORIGIN");
+              assertThat(notFound.getHeader("X-Test")).isEqualTo("1");
+              assertThat(notFound.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+              assertThat(notFound.getHeaders("Cache-Control")).containsExactly("no-store");
+              assertThat(head.getStatus()).isEqualTo(200);
+              assertThat(head.getHeader("X-Frame-Options")).isEqualTo("SAMEORIGIN");
+              assertThat(head.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+              assertThat(head.getHeaders("Cache-Control")).containsExactly("public, max-age=300");
+            });
+  }
+
+  @Test
+  void headerWriterAndHostRedirectFiltersSitBeforeTheDiscoveryFilter() {
+    withScopes
+        .withUserConfiguration(HostHttpsRedirect.class)
+        .run(
+            ctx -> {
+              final var filters = filterClasses(ctx, "discoverySecurityFilterChain");
+
+              assertThat(filters.indexOf(HeaderWriterFilter.class))
+                  .isGreaterThanOrEqualTo(0)
+                  .isLessThan(filters.indexOf(DiscoveryFilter.class));
+              assertThat(filters.indexOf(RedirectToHttps.class))
+                  .isGreaterThanOrEqualTo(0)
+                  .isLessThan(filters.indexOf(DiscoveryFilter.class));
+            });
+  }
+
   // --- the methods -------------------------------------------------------------------------------
 
   @Test
@@ -355,6 +395,13 @@ class DiscoveryChainTest {
     ctx.getBean("springSecurityFilterChain", Filter.class)
         .doFilter(request, response, new MockFilterChain());
     return response;
+  }
+
+  private static List<Class<?>> filterClasses(
+      final AssertableWebApplicationContext ctx, final String chainBean) {
+    return ctx.getBean(chainBean, SecurityFilterChain.class).getFilters().stream()
+        .<Class<?>>map(Object::getClass)
+        .toList();
   }
 
   private static MockHttpServletRequest withBearer(final String method, final String path) {
