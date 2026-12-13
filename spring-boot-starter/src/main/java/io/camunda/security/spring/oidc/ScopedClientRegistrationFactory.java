@@ -398,7 +398,8 @@ public final class ScopedClientRegistrationFactory {
    * <ul>
    *   <li>{@code advertise} is {@code true}.
    *   <li>{@code type} is {@code public} or {@code hybrid}.
-   *   <li>{@code issuer-uri} is an absolute URI.
+   *   <li>{@code issuer-uri} is an absolute URI with a host and with no user information, no query
+   *       and no fragment, as OpenID Connect Discovery 1.0 requires for an issuer.
    *   <li>{@code client-id} has text.
    *   <li>Each effective {@code resource} value is an absolute URI with no fragment (RFC 8707). The
    *       effective value is the property {@code resource}, or the key {@code resource} of {@code
@@ -438,13 +439,45 @@ public final class ScopedClientRegistrationFactory {
     }
     if (!StringUtils.hasText(oidc.getIssuerUri())) {
       reasons.add("it has no issuer-uri");
-    } else if (!isAbsoluteUri(oidc.getIssuerUri())) {
-      reasons.add("its issuer-uri is not an absolute URI");
+    } else {
+      reasons.addAll(reasonsForIssuer(oidc.getIssuerUri()));
     }
     if (!StringUtils.hasText(oidc.getClientId())) {
       reasons.add("it has no client-id");
     }
     reasons.addAll(reasonsForResources(EffectiveResource.of(oidc)));
+    return reasons;
+  }
+
+  /**
+   * The reasons why an {@code issuer-uri} is not an issuer of OpenID Connect Discovery 1.0: an
+   * absolute URI with a host and with no user information, no query and no fragment. A reason never
+   * contains the value, because the value can hold a credential. CSL does not require {@code
+   * https}.
+   */
+  private static List<String> reasonsForIssuer(final String issuerUri) {
+    final URI uri;
+    try {
+      uri = new URI(issuerUri);
+    } catch (final URISyntaxException malformed) {
+      return List.of("its issuer-uri is not an absolute URI");
+    }
+    if (!uri.isAbsolute()) {
+      return List.of("its issuer-uri is not an absolute URI");
+    }
+    final var reasons = new ArrayList<String>();
+    if (!StringUtils.hasText(uri.getHost())) {
+      reasons.add("its issuer-uri has no host");
+    }
+    if (uri.getRawUserInfo() != null) {
+      reasons.add("its issuer-uri has user information");
+    }
+    if (uri.getRawQuery() != null) {
+      reasons.add("its issuer-uri has a query");
+    }
+    if (uri.getRawFragment() != null) {
+      reasons.add("its issuer-uri has a fragment");
+    }
     return reasons;
   }
 

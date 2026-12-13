@@ -166,15 +166,15 @@ CSL advertises a registration only if all of these rules are true:
 - `advertise` is `true`.
 - CSL uses the registration. It has a registration ID, and its `type` does not contradict its other properties. See [Client types](#client-types).
 - `type` is `public` or `hybrid`.
-- `issuer-uri` is an absolute URI.
+- `issuer-uri` is an absolute URI with a host and with no user information, no query and no fragment. OpenID Connect Discovery 1.0 requires this for an issuer. The endpoint has no authentication, so a user name or a password in the URI must not go into the document. CSL does not require `https`, so a local IdP with `http` stays possible.
 - `client-id` has text.
 - Each `resource` value is an absolute URI with no fragment (RFC 8707). CSL checks the values that the login sends: the `resource` property when it is not empty, else the key `resource` of `authorize-request.additional-parameters`. A value of that key must be a string, a number, a boolean, or a list of these. CSL converts it to strings, and a map value cannot be converted.
 
 A registration that sets its endpoints one by one and has no `issuer-uri` is not advertised.
 
-For each registration that has `advertise: true` and that CSL does not advertise, CSL logs a `WARN` at startup, when it validates the configuration, and not for each request. One message for each registration names the registration and all reasons. It names a bad `resource` value by its position in the list, not by its value. A registration with `advertise: false` causes no new warning.
+For each registration that has `advertise: true` and that CSL does not advertise, CSL logs a `WARN` at startup, when it validates the configuration, and not for each request. One message for each registration names the registration and all reasons. It names a bad `resource` value by its position in the list, and it never shows the value of `issuer-uri` or of a `resource`. A registration with `advertise: false` causes no new warning.
 
-A registration that CSL uses but does not advertise stays usable. It still serves the login and the token check. For example, a `resource` value that is not an absolute URI with no fragment stops the advertising only.
+A registration that CSL uses but does not advertise stays usable. It still serves the login and the token check. For example, an `issuer-uri` with user information, or a `resource` value that is not an absolute URI with no fragment, stops the advertising only.
 
 ### Client types
 

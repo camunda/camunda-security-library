@@ -315,6 +315,124 @@ class ScopedClientRegistrationFactoryAdvertiseTest {
   }
 
   @Test
+  void shouldKeepAnIssuerUriWithAPortAndAnHttpScheme() {
+    final var oidc = advertised(b -> b.type("public").issuerUri("http://localhost:8080/realms/x"));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(Map.of("local", oidc)))
+        .containsOnlyKeys("local");
+    factory.validateWithoutLoginRoutes(Map.of("local", oidc));
+
+    assertThat(advertiseWarnings()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://operator:secret@idp.example/realm",
+        "https://operator@idp.example/realm",
+        "https://:secret@idp.example/realm"
+      })
+  void shouldLeaveOutAnIssuerUriWithUserInformationAndNotLogIt(final String issuerUri) {
+    final var providers = Map.of("iss", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("iss", "issuer-uri has user information")
+                    .doesNotContain("operator", "secret"));
+  }
+
+  @Test
+  void shouldKeepARegistrationWithAnIssuerUriWithUserInformationUsable() {
+    final var providers =
+        Map.of(
+            "iss",
+            advertised(b -> b.type("public").issuerUri("https://operator:secret@idp.example/r")));
+
+    assertThat(ScopedClientRegistrationFactory.withoutUnusableRegistrations(providers))
+        .containsOnlyKeys("iss");
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("It stays usable for the login and the token check.")
+                    .doesNotContain("secret"));
+  }
+
+  @Test
+  void shouldLeaveOutAnIssuerUriWithAQueryAndNotLogIt() {
+    final var providers =
+        Map.of(
+            "iss", advertised(b -> b.type("public").issuerUri("https://idp.example/r?k=q-s3cr3t")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message).contains("issuer-uri has a query").doesNotContain("q-s3cr3t"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://idp.example/r#frag", "https://idp.example/r#"})
+  void shouldLeaveOutAnIssuerUriWithAFragment(final String issuerUri) {
+    final var providers = Map.of("iss", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(message -> assertThat(message).contains("issuer-uri has a fragment"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https:///realm", "urn:x"})
+  void shouldLeaveOutAnIssuerUriWithoutAHost(final String issuerUri) {
+    final var providers = Map.of("iss", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("issuer-uri has no host")
+                    .doesNotContain("not an absolute URI"));
+  }
+
+  @Test
+  void shouldReportEveryIssuerUriReasonInOneWarn() {
+    final var providers =
+        Map.of(
+            "iss",
+            advertised(
+                b -> b.type("public").issuerUri("https://operator:secret@idp.example/r?q#f")));
+
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("user information", "a query", "a fragment")
+                    .doesNotContain("secret", "operator"));
+  }
+
+  @Test
   void shouldReportAllNewReasonsInOneWarn() {
     final var oidc = withResourceKey("camunda-api");
     oidc.setIssuerUri("idp.example.com");
