@@ -217,6 +217,37 @@ class DiscoveryDocumentBuilderTest {
   }
 
   @Test
+  void shouldJoinAScopeArrayOfTheMapIntoOneString() {
+    final var strings =
+        advertised(
+            b ->
+                b.authorizeRequestConfiguration(
+                    parameters(Map.of("scope", new String[] {"a", "b"}))));
+    final var mixed =
+        advertised(
+            b ->
+                b.authorizeRequestConfiguration(
+                    parameters(Map.of("scope", new Object[] {"a", 2, true}))));
+
+    assertThat(authorizationRequest(strings).get("scope").isTextual()).isTrue();
+    assertThat(authorizationRequest(strings).get("scope").textValue()).isEqualTo("a b");
+    assertThat(authorizationRequest(mixed).get("scope").textValue()).isEqualTo("a 2 true");
+  }
+
+  @Test
+  void shouldLeaveOutAnArrayWithANullElementAndWarn() {
+    final var parameters = new LinkedHashMap<String, Object>();
+    parameters.put("scope", new String[] {"a", null});
+    parameters.put("acr_values", new Object[] {null});
+    final var oidc = advertised(b -> b.authorizeRequestConfiguration(parameters(parameters)));
+
+    assertThat(authorizationRequestOrNull(oidc)).isNull();
+    assertThat(warnings()).hasSize(2);
+    assertThat(warnings()).anySatisfy(m -> assertThat(m).contains("pub", "scope"));
+    assertThat(warnings()).anySatisfy(m -> assertThat(m).contains("pub", "acr_values"));
+  }
+
+  @Test
   void shouldNotRemoveTheDuplicatesOfAScopeListOfTheMap() {
     // The login of the host does not remove them either: Spring sends the list as it is.
     final var oidc =
