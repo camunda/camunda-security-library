@@ -10,6 +10,7 @@ package io.camunda.security.spring.oidc;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -65,6 +66,25 @@ class EffectiveResourceTest {
     final var withNull = new java.util.HashMap<String, Object>();
     withNull.put("resource", null);
     assertThat(EffectiveResource.of(withMap(withNull)).convertible()).isFalse();
+  }
+
+  @Test
+  void shouldReportAnArrayWithANullElementAsNotConvertible() {
+    final var result =
+        EffectiveResource.of(
+            withMap(Map.of("resource", new Object[] {"https://a.example.com", null})));
+
+    assertThat(result.convertible()).isFalse();
+    assertThat(result.values()).isEmpty();
+  }
+
+  @Test
+  void shouldReportAListWithANullElementAsNotConvertible() {
+    final var result =
+        EffectiveResource.of(
+            withMap(Map.of("resource", Arrays.asList("https://a.example.com", null))));
+
+    assertThat(result.convertible()).isFalse();
   }
 
   private static OidcConfiguration withMap(final Map<String, Object> parameters) {

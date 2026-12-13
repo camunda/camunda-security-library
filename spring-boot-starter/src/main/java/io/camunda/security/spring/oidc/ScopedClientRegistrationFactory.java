@@ -500,21 +500,31 @@ public final class ScopedClientRegistrationFactory {
     }
     final var reasons = reasonsNotUsedOrAdvertisable(registrationId, oidc);
     if (!reasons.isEmpty()) {
+      // A registration that CSL does not use is not usable for the login and the token check.
+      final var usability =
+          isUsedByCsl(registrationId, oidc)
+              ? " It stays usable for the login and the token check."
+              : "";
       LOG.warn(
           "Registration \"{}\" has advertise: true but is not advertised in the discovery"
-              + " document, because {}. It stays usable for the login and the token check.",
+              + " document, because {}.{}",
           sanitizeForLog(registrationId),
-          String.join("; ", reasons));
+          String.join("; ", reasons),
+          usability);
     }
+  }
+
+  /** Asks the filter itself, so a rule added to it cannot drop a registration without a warning. */
+  private static boolean isUsedByCsl(final String registrationId, final OidcConfiguration oidc) {
+    final var single = new LinkedHashMap<String, OidcConfiguration>();
+    single.put(registrationId, oidc);
+    return !withoutUnusableRegistrations(single).isEmpty();
   }
 
   private static List<String> reasonsNotUsedOrAdvertisable(
       final String registrationId, final OidcConfiguration oidc) {
     final var reasons = new ArrayList<String>();
-    // Ask the filter itself, so a rule added to it cannot drop a registration without a warning.
-    final var single = new LinkedHashMap<String, OidcConfiguration>();
-    single.put(registrationId, oidc);
-    if (withoutUnusableRegistrations(single).isEmpty()) {
+    if (!isUsedByCsl(registrationId, oidc)) {
       reasons.add("CSL does not use it (blank registration ID or contradicting client type)");
     }
     reasons.addAll(reasonsNotAdvertisable(oidc));

@@ -330,6 +330,39 @@ class ScopedClientRegistrationFactoryAdvertiseTest {
   }
 
   @Test
+  void shouldNotClaimUsabilityInTheWarnOfARegistrationThatCslDoesNotUse() {
+    factory.validateWithoutLoginRoutes(
+        Map.of("dropped", advertised(b -> b.type("public").clientSecret("s3cret"))));
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(message -> assertThat(message).doesNotContain("stays usable"));
+  }
+
+  @Test
+  void shouldStateUsabilityInTheWarnOfARegistrationThatCslUses() {
+    factory.validateWithoutLoginRoutes(Map.of("conf", advertised(b -> b)));
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message).contains("It stays usable for the login and the token check."));
+  }
+
+  @Test
+  void shouldWarnAndNotFailForAResourceKeyArrayWithANullElement() {
+    final var providers =
+        Map.of("key", withResourceKey(new Object[] {"https://a.example.com", null}));
+
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(message -> assertThat(message).contains("cannot be converted"));
+  }
+
+  @Test
   void shouldKeepAnAdvertisedRegistrationWhoseResourcesAreAbsoluteUris() {
     final var oidc = advertised(b -> b.type("public"));
     oidc.setResource(List.of("https://api.example.com", "urn:camunda:cluster"));

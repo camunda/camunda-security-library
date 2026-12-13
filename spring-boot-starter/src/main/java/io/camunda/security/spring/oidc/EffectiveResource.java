@@ -9,6 +9,7 @@ package io.camunda.security.spring.oidc;
 
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -64,7 +65,7 @@ public record EffectiveResource(List<String> values, boolean convertible) {
     if (value instanceof Iterable<?> iterable) {
       elements = iterable;
     } else if (value instanceof Object[] array) {
-      elements = List.of(array);
+      elements = Arrays.asList(array);
     } else {
       elements = value == null ? null : List.of(value);
     }
