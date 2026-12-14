@@ -106,14 +106,16 @@ parameter.
 
 **Negative / accepted trade-offs**
 
-- The page is styled after the webapps' own forbidden page (Carbon g10 values) with an inline
-  `<style>` block, because the user has no session and cannot load the webapps' assets. Camunda's
-  default content security policies allow inline styles; under a policy that does not, the page
-  still renders, just unstyled. The styling is a copy, so it can drift from the webapps' design.
+- The page uses the same design-system tokens as the login picker (ADR-0022), light and dark, with
+  an inline `<style>` block, because the user has no session and cannot load the webapps' assets.
+  (It first copied the webapps' Carbon g10 forbidden page; #736 moved it to the picker's tokens so
+  both standalone pages look alike.) Camunda's default content security policies allow inline
+  styles; under a policy that does not, the page still renders, just unstyled. The tokens are a
+  copy, so they can drift from the design system.
 - CSL has no localization: its generic text is English. A host that needs another language words
   the notice itself and declares that language with the retry control's label
   (`OidcLoginFailureNotice#withLanguage`), so the page's `lang` matches the text assistive
-  technology reads out. The "Camunda" header stays as it is in every language.
+  technology reads out. The Camunda logo stays as it is in every language.
 - One `WARN` per failed login. A user who retries repeatedly logs once per attempt.
 - The "Try again" link can fail the same way again if nothing about the user's account has changed.
   The host's notice is where to offer a real way forward.
