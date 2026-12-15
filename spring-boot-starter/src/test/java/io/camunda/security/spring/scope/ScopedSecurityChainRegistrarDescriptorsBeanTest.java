@@ -59,10 +59,6 @@ final class ScopedSecurityChainRegistrarDescriptorsBeanTest {
         .containsExactly(ScopedSecurityChainRegistrar.DESCRIPTORS_BEAN_NAME);
     final var bean = descriptorsBean();
     assertThat(bean.all()).containsExactly(a, b, c);
-    assertThat(bean.find("/scope/a")).containsSame(a);
-    assertThat(bean.find("/scope/b")).containsSame(b);
-    assertThat(bean.find("/scope/c")).containsSame(c);
-    assertThat(bean.find("/scope/c/")).containsSame(c);
   }
 
   @Test

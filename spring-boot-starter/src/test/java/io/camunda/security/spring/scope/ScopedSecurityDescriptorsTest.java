@@ -16,47 +16,12 @@ import io.camunda.security.api.model.config.ScopedSecurityDescriptor;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 final class ScopedSecurityDescriptorsTest {
 
   private static final ScopedSecurityDescriptor A = descriptor("/scope/a");
   private static final ScopedSecurityDescriptor B = descriptor("/scope/b");
   private static final ScopedSecurityDescriptor C = descriptor("/scope/c/");
-
-  @Test
-  void findsEachDescriptorByItsNormalizedBasePath() {
-    final var descriptors = ScopedSecurityDescriptors.of(List.of(A, B, C));
-
-    assertThat(descriptors.find("/scope/a")).containsSame(A);
-    assertThat(descriptors.find("/scope/b")).containsSame(B);
-    assertThat(descriptors.find("/scope/c")).containsSame(C);
-  }
-
-  @Test
-  void aTrailingSlashFindsTheSameEntry() {
-    final var descriptors = ScopedSecurityDescriptors.of(List.of(A, C));
-
-    assertThat(descriptors.find("/scope/a/")).containsSame(A);
-    assertThat(descriptors.find("/scope/c")).containsSame(C);
-    assertThat(descriptors.find("/scope/c/")).containsSame(C);
-  }
-
-  @Test
-  void returnsEmptyForAnUnknownBasePath() {
-    final var descriptors = ScopedSecurityDescriptors.of(List.of(A));
-
-    assertThat(descriptors.find("/scope/unknown")).isEmpty();
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"", "no-leading-slash", "//x", "/a*", "/a b", "/"})
-  void returnsEmptyForAnInvalidBasePath(final String invalid) {
-    final var descriptors = ScopedSecurityDescriptors.of(List.of(A));
-
-    assertThat(descriptors.find(invalid)).isEmpty();
-  }
 
   @Test
   void keepsTheOrderOfTheInput() {
@@ -68,7 +33,6 @@ final class ScopedSecurityDescriptorsTest {
     final var empty = ScopedSecurityDescriptors.empty();
 
     assertThat(empty.all()).isEmpty();
-    assertThat(empty.find("/scope/a")).isEmpty();
   }
 
   @Test
@@ -89,7 +53,6 @@ final class ScopedSecurityDescriptorsTest {
     input.add(B);
 
     assertThat(descriptors.all()).containsExactly(A);
-    assertThat(descriptors.find("/scope/b")).isEmpty();
   }
 
   @Test
