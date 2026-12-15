@@ -63,7 +63,7 @@ TanStack Query.**
 The React peer range is `^18.3 || ^19`, and CI tests both versions. The package uses no Tailwind
 classes other than the prebuilt CSS of `@camunda/design-system`. It ships compiled ESM with type
 definitions. Thus Hub can stay on React 18, and Optimize can use the package without a Tailwind
-build.
+build. On React 18, the package works only as far as the design system works on React 18.
 
 **D7. The Hub Governance pod owns the package, and the Operate & Admin pod is co-owner.**
 CODEOWNERS sets the owners for each layer. A medic rotation handles bugs and reviews, as in the
@@ -92,8 +92,10 @@ design-system guild.
   local linking decrease this cost while the API changes.
 - The adapter contract is the boundary between the package and each product. A change to the
   contract needs the approval of all three pods.
-- Hub runs `@camunda/design-system` on React 18, and the design system does not support React 18.
-  The package does not use React 19 features until Hub moves to React 19.
+- The peer range of `@camunda/design-system` allows only React 19. Hub uses the design system on
+  React 18 through an npm override, and the design system team fixes the React 18 problems that
+  Hub reports. The React 18 support of the package depends on this arrangement. The package does
+  not use React 19 features, and its React 18 support stops when Hub moves to React 19.
 - The OC Admin UI moves to the package only after the unified webapp serves Admin
   ([product-hub#4046](https://github.com/camunda/product-hub/issues/4046)).
 - The package source is not in the public camunda repo. The published code is public on npm.
