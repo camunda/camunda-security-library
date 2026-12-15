@@ -147,10 +147,11 @@ class KeycloakDiscoveryLoginIT {
    * The discovery path is public. A request that carries a bearer token the API chain rejects gets
    * the document, and the request creates no session. The same token gets 401 on an API path.
    *
-   * <p>The token is a real token of another realm. Its signature is valid, and its audience is
-   * {@code camunda-api}, but its issuer is not the issuer of the API chain. Only the issuer check
-   * refuses it, and no randomness decides that. The stub API chain also matches the discovery path,
-   * so only the discovery chain keeps the bearer token filter away from that path.
+   * <p>The token is a real token of another realm. The API chain trusts only the signing keys of
+   * its own realm, so the signature check refuses the token before the issuer check runs. The
+   * reason is always the same, and no randomness decides it. The test needs only a token that the
+   * API chain refuses. It does not test the issuer check. The stub API chain also matches the
+   * discovery path, so only the discovery chain keeps the bearer token filter away from that path.
    */
   @Test
   void theDiscoveryEndpointIgnoresABearerTokenThatTheApiChainRejects() {
@@ -159,14 +160,14 @@ class KeycloakDiscoveryLoginIT {
             ctx -> {
               final var discovered = discover(ctx);
               final var validToken = loginWith(discovered, discovered.scope()).accessToken();
-              final var wrongIssuerToken =
+              final var wrongRealmToken =
                   KeycloakTestServer.clientCredentialsToken(
                       KeycloakTestServer.PUBLIC_REALM, "csl-hybrid", "csl-hybrid-secret");
               assertThat(callApi(ctx, validToken).getStatus()).isEqualTo(200);
 
-              final var discovery = bearerRequest(DISCOVERY_PATH, wrongIssuerToken);
+              final var discovery = bearerRequest(DISCOVERY_PATH, wrongRealmToken);
               final var discoveryResponse = send(ctx, discovery);
-              final var apiResponse = callApi(ctx, wrongIssuerToken);
+              final var apiResponse = callApi(ctx, wrongRealmToken);
 
               assertThat(apiResponse.getStatus()).isEqualTo(401);
               assertThat(discoveryResponse.getStatus()).isEqualTo(200);
