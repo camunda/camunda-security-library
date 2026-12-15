@@ -36,6 +36,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.ExceptionHandlingConfigurer;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -104,8 +105,11 @@ public class BaseSecurityConfiguration {
     SecurityFilterChainSupport.applyHttpsRedirectCustomizers(http, httpsRedirectCustomizers);
     SecurityFilterChainSupport.setupSecureHeaders(http, properties.getHttpHeaders());
     SecurityFilterChainSupport.applySecurityHeadersCustomizers(http, securityHeadersCustomizers);
-    // Last, so the Cache-Control of the filter is the only one.
-    http.headers(headers -> headers.cacheControl(cache -> cache.disable()));
+    // Last, so the Cache-Control of the filter is the only one. Only when the headers are still
+    // on: a host customizer can turn them off, and a call to headers() would turn them on again.
+    if (http.getConfigurer(HeadersConfigurer.class) != null) {
+      http.headers(headers -> headers.cacheControl(cache -> cache.disable()));
+    }
     return http.build();
   }
 

@@ -40,6 +40,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -273,6 +274,22 @@ class DiscoveryChainTest {
               assertThat(response.getHeader("X-Frame-Options")).isEqualTo("SAMEORIGIN");
               assertThat(response.getHeader("X-Test")).isEqualTo("1");
               assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+              assertThat(response.getHeaders("Cache-Control"))
+                  .containsExactly("public, max-age=300");
+            });
+  }
+
+  @Test
+  void hostCustomizerThatTurnsTheHeadersOffKeepsThemOffOnTheDiscoveryPath() {
+    withScopes
+        .withUserConfiguration(HostHeadersOff.class)
+        .run(
+            ctx -> {
+              final var response = get(ctx, "GET", DOC);
+
+              assertThat(response.getStatus()).isEqualTo(200);
+              assertThat(response.getHeader("X-Content-Type-Options")).isNull();
+              assertThat(response.getHeader("X-Frame-Options")).isNull();
               assertThat(response.getHeaders("Cache-Control"))
                   .containsExactly("public, max-age=300");
             });
@@ -524,6 +541,15 @@ class DiscoveryChainTest {
     SecurityHeadersCustomizer extraHeader() {
       return http ->
           http.headers(headers -> headers.addHeaderWriter(new StaticHeadersWriter("X-Test", "1")));
+    }
+  }
+
+  @Configuration
+  static class HostHeadersOff {
+
+    @Bean
+    SecurityHeadersCustomizer headersOff() {
+      return http -> http.headers(AbstractHttpConfigurer::disable);
     }
   }
 
