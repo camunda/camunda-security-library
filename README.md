@@ -103,4 +103,7 @@ See [`docs/adopters/security-filter-chains.md`](docs/adopters/security-filter-ch
 
 ## License
 
-This project is licensed under the [Camunda License](https://legal.camunda.com/).
+Except for the folders `schemas/` and `typescript/security-client/`, which are licensed under the Apache License 2.0 (see the LICENSE files in those folders), this repository is licensed under the Camunda License 1.0.
+The Apache License 2.0 text is in [`schemas/LICENSE`](schemas/LICENSE). The Camunda License 1.0 text is in [`LICENSE`](LICENSE).
+
+The Camunda License is also at [legal.camunda.com](https://legal.camunda.com/).

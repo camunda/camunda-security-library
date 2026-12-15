@@ -1,3 +1,5 @@
+Except for the folders `schemas/` and `typescript/security-client/`, which are licensed under the Apache License 2.0 (see the LICENSE files in those folders), this repository is licensed under the Camunda License 1.0.
+
 Camunda License 1.0
 
 The Camunda License (the “License”) sets forth the terms and conditions
