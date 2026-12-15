@@ -71,9 +71,11 @@ design-system guild.
 
 ## Alternatives considered
 
-- **Keep the package in the camunda monorepo, as ADR-0002 decided.** Only the OC webapp can change
-  the package and itself in one PR, because Optimize is a separate yarn project. The tools of the
-  monorepo cost the Hub pod much effort, and the contract with each product stays weak.
+- **Keep the package in the camunda monorepo, as ADR-0002 decided.** Only the OC webapp can use a
+  change to the package in the same PR. The package is then a workspace of the npm project of the
+  webapp. Optimize is a separate yarn project, so it gets a change only from a published version.
+  The tools of the monorepo cost the Hub pod much effort, and the contract with each product stays
+  weak.
 - **Put the package in the Hub repo.** The repo is private, and one product team owns it. The OC
   and Optimize teams then depend on a repo that is not theirs, and the contract is weak.
 - **Put the package in the design-system repo.** That repo contains one package without domain
