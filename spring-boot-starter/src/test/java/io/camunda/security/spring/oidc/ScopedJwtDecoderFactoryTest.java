@@ -138,6 +138,23 @@ final class ScopedJwtDecoderFactoryTest {
   }
 
   @Test
+  void shouldDecodeForARegistrationThatIsAdvertisedWithAResourceThatIsNotAnAbsoluteUri()
+      throws Exception {
+    // given an advertised registration that CSL leaves out of the discovery document
+    serverA = OidcTestServer.startRsa("key-a");
+    final var authentication = singleProviderAuth("provider-a", serverA);
+    authentication.getOidc().setAdvertise(true);
+    authentication.getOidc().setResource(List.of("not-an-absolute-uri"));
+    final var factory = factoryFor(Map.of("provider-a", serverA.oidcConfiguration("test-client")));
+
+    // when
+    final var decoder = factory.buildIssuerAwareDecoder(authentication);
+
+    // then the token check does not depend on the discovery rules
+    assertThat(decoder.decode(serverA.sign(serverA.issuerUri())).getSubject()).isEqualTo("alice");
+  }
+
+  @Test
   void shouldRejectSingleProviderTokenWithUnknownIssuer() throws Exception {
     serverA = OidcTestServer.startRsa("key-a");
     final var authentication = singleProviderAuth("provider-a", serverA);

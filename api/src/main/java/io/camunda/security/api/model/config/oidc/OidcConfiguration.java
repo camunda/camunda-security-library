@@ -69,6 +69,7 @@ public class OidcConfiguration {
   public static final boolean DEFAULT_USER_INFO_ENABLED = true;
   public static final boolean DEFAULT_REVOCATION_ENABLED = true;
   public static final boolean DEFAULT_USER_INFO_REQUIRED = false;
+  public static final boolean DEFAULT_ADVERTISE = false;
 
   private @Nullable String issuerUri;
   private @Nullable String clientName;
@@ -114,6 +115,7 @@ public class OidcConfiguration {
   private @Nullable String postLogoutRedirectUri;
   private boolean userInfoEnabled = DEFAULT_USER_INFO_ENABLED;
   private boolean userInfoRequired = DEFAULT_USER_INFO_REQUIRED;
+  private boolean advertise = DEFAULT_ADVERTISE;
   private OidcUserInfoAugmentationConfiguration userInfoAugmentation =
       new OidcUserInfoAugmentationConfiguration();
   private OidcDiagnosticsConfiguration diagnostics = new OidcDiagnosticsConfiguration();
@@ -547,6 +549,20 @@ public class OidcConfiguration {
     this.userInfoRequired = userInfoRequired;
   }
 
+  /**
+   * Tells if CSL lists this registration in the public client discovery document (ADR-0056). The
+   * default is {@code false}. CSL lists the registration only if it also passes the rules of {@code
+   * ScopedClientRegistrationFactory#advertisableRegistrations}. This property does not change the
+   * login or the token check.
+   */
+  public boolean isAdvertise() {
+    return advertise;
+  }
+
+  public void setAdvertise(final boolean advertise) {
+    this.advertise = advertise;
+  }
+
   public OidcUserInfoAugmentationConfiguration getUserInfoAugmentation() {
     return userInfoAugmentation;
   }
@@ -619,6 +635,7 @@ public class OidcConfiguration {
         || postLogoutRedirectUri != null
         || userInfoEnabled != DEFAULT_USER_INFO_ENABLED
         || userInfoRequired != DEFAULT_USER_INFO_REQUIRED
+        || advertise != DEFAULT_ADVERTISE
         || diagnostics.isEnabled();
   }
 
@@ -666,6 +683,7 @@ public class OidcConfiguration {
     private @Nullable String postLogoutRedirectUri;
     private boolean userInfoEnabled = DEFAULT_USER_INFO_ENABLED;
     private boolean userInfoRequired = DEFAULT_USER_INFO_REQUIRED;
+    private boolean advertise = DEFAULT_ADVERTISE;
     private OidcUserInfoAugmentationConfiguration userInfoAugmentation =
         new OidcUserInfoAugmentationConfiguration();
     private OidcDiagnosticsConfiguration diagnostics = new OidcDiagnosticsConfiguration();
@@ -846,6 +864,11 @@ public class OidcConfiguration {
       return this;
     }
 
+    public Builder advertise(final boolean advertise) {
+      this.advertise = advertise;
+      return this;
+    }
+
     public Builder userInfoAugmentation(
         final OidcUserInfoAugmentationConfiguration userInfoAugmentation) {
       this.userInfoAugmentation = userInfoAugmentation;
@@ -896,6 +919,7 @@ public class OidcConfiguration {
       config.setPostLogoutRedirectUri(postLogoutRedirectUri);
       config.setUserInfoEnabled(userInfoEnabled);
       config.setUserInfoRequired(userInfoRequired);
+      config.setAdvertise(advertise);
       config.setUserInfoAugmentation(userInfoAugmentation);
       config.setDiagnostics(diagnostics);
       return config;
