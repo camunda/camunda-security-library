@@ -2,7 +2,7 @@
 
 **DRI**: Volodymyr Melnyk
 
-**Deciders**: CSL team, Hub Governance pod, Operate & Admin pod, Optimize pod
+**Deciders**: Volodymyr Melnyk (volodymyr-melnykc), Wolfgang Amann (wollefitz), Francesco Esposito (phoinixi)
 
 **Status**: Accepted (3.1.0). Supersedes [ADR-0002](0002-frontend-integration-for-hub-and-oc.md).
 
