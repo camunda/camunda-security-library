@@ -4,7 +4,7 @@
 
 **Deciders**: CSL team, Hub Governance pod, Operate & Admin pod, Optimize pod
 
-**Status**: Proposed. When the Deciders accept it, this ADR supersedes [ADR-0002](0002-frontend-integration-for-hub-and-oc.md).
+**Status**: Accepted (3.1.0). Supersedes [ADR-0002](0002-frontend-integration-for-hub-and-oc.md).
 
 **Purpose**: Defines how Hub, the Orchestration Cluster (OC) Admin UI and the Optimize Admin UI
 share one UI for access management. It defines what the package contains, where it lives, how
