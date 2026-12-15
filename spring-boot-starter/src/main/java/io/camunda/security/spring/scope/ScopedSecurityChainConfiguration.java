@@ -29,8 +29,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * {@code @Configuration} parsing precedes BDRPP execution, provider beans are already registered in
  * the registry when this post-processor runs and can be instantiated early.
  *
- * <p>When no {@link CamundaSecurityScopeProvider} bean is present, this configuration registers
- * nothing — Hub and single-tenant OC remain byte-for-byte unchanged.
+ * <p>When no {@link CamundaSecurityScopeProvider} bean is present, this configuration registers no
+ * chains. It adds only an empty {@link ScopedSecurityDescriptors} bean.
  *
  * <p>Each contributed chain is wrapped in an {@link OrderedSecurityFilterChainWrapper}: the scoped
  * API chain uses {@link
