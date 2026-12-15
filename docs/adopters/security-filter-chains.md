@@ -50,7 +50,7 @@ Hosts retain control of *which* paths to protect (`SecurityPathPort`), the value
    ```java
    @Configuration
    @Import({
-       BaseSecurityConfiguration.class,            // unprotected paths + catch-all deny
+       BaseSecurityConfiguration.class,            // discovery endpoint + unprotected paths + catch-all deny
        OidcWebappSecurityConfiguration.class,      // OIDC browser session chain
        OidcApiSecurityConfiguration.class,         // OIDC bearer-token API chain
        OidcBeansConfiguration.class,               // JwtDecoder / ClientRegistrationRepository / etc.
@@ -666,6 +666,35 @@ Each subkey configures one HTTP response header. Shapes:
 | `cross-origin-resource-policy` | typed enum value |
 
 Defaults are the hardened production set (CSP locked down, HSTS at one year, COOP `SAME_ORIGIN_ALLOW_POPUPS`, etc.). Override only what you need.
+
+### Discovery endpoint
+
+`BaseSecurityConfiguration` has a chain that serves the public client discovery document (ADR-0056). A public client, for example c8ctl, reads the document to find the issuer and the client ID for a login. The chain has the order `CamundaSecurityFilterChainConstants.ORDER_DISCOVERY` (-1). It sorts before all other CSL chains. For the other orders, see `ORDER_UNPROTECTED` (0), `ORDER_API` (1), `ORDER_WEBAPP` (2) and `ORDER_UNHANDLED` (3).
+
+**Path and response**
+
+- A `GET` or `HEAD` request to each path that ends with `/.well-known/camunda-auth` goes to the chain. The match is case-sensitive. A trailing slash does not match. Other methods do not match.
+- The root path gives the document of the primary authentication configuration. The base path of a scope gives the document of that scope. Any other base path gets `404`. The chain writes the `404` itself, so the answer is the same when `catch-all-unhandled-paths-enabled=false`.
+- The response is `200` with `Content-Type: application/json` and `Cache-Control: public, max-age=300`. A `HEAD` request gets the same headers and no body.
+- The request needs no authentication. The chain ignores the `Authorization` header, so a request with an expired token also gets the document. The chain creates no session and does no CSRF check. The discovery filter runs before each filter that reads credentials, also one that the host adds with a `Customizer<HttpSecurity>` bean.
+- With the method `basic`, or with no method, the `clients` array is empty.
+- The document comes from the `camunda.security.authentication` properties and from the scopes. It does not come from an `OidcProviderConfigurationPort` that the host replaces. A host that replaces that port must keep both in line.
+- A `basePath` (servlet path) on the `PathPatternRequestMatcher.Builder` of the host moves the endpoint, as it moves the other chains. The path is then `<context path><servlet path><base path>/.well-known/camunda-auth`.
+- The chain applies the settings of the host as the unprotected chain does: each `HttpsRedirectCustomizer`, `camunda.security.http-headers.*` and each `SecurityHeadersCustomizer`. The only exception is the header `Cache-Control`: the filter sets it, and the `404` answer has `Cache-Control: no-store`. A filter that an `HttpsRedirectCustomizer` adds before `SecurityContextHolderFilter` runs before the discovery filter.
+- CSL makes each document one time, at startup. A scope that a host adds later has no document until the next start. If the host does not import `ScopedSecurityChainConfiguration`, only the root has a document.
+
+**What the host app must do**
+
+- The host app adds no path and no configuration for the endpoint. It cannot replace the chain or turn it off.
+- A host chain with an order lower than -1 must not catch the path `*/.well-known/camunda-auth`. A servlet filter, for example a request rewrite filter, must not catch or change this path.
+
+**The advertised `scope`**
+
+The document gives the `scope` of the login of the registration, from `scope` or from `authorize-request.additional-parameters`. Many IdPs issue a refresh token only when the scope has `offline_access`. If the client must refresh its token, add `offline_access` to the `scope` of the registration.
+
+**Limitation**
+
+Two registrations can have the same issuer. Then the first registration gives the audiences for both entries in the document. See [One registration per issuer](#one-registration-per-issuer).
 
 ## Required and supplied beans
 
