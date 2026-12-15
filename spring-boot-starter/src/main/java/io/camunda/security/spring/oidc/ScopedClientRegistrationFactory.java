@@ -399,11 +399,14 @@ public final class ScopedClientRegistrationFactory {
    *   <li>{@code advertise} is {@code true}.
    *   <li>{@code type} is {@code public} or {@code hybrid}.
    *   <li>{@code issuer-uri} is an absolute URI with a host and with no user information, no query
-   *       and no fragment, as OpenID Connect Discovery 1.0 requires for an issuer.
+   *       and no fragment, as OpenID Connect Discovery 1.0 requires for an issuer. Its scheme is
+   *       {@code http} or {@code https}. If it names a port, the port is in 1-65535. It has only
+   *       ASCII characters, because the JSON Schema format {@code uri} (RFC 3986) allows no other.
    *   <li>{@code client-id} has text.
-   *   <li>Each effective {@code resource} value is an absolute URI with no fragment (RFC 8707). The
-   *       effective value is the property {@code resource}, or the key {@code resource} of {@code
-   *       authorize-request.additional-parameters}. See {@link EffectiveResource}.
+   *   <li>Each effective {@code resource} value is an absolute URI with no fragment (RFC 8707) and
+   *       with only ASCII characters. The effective value is the property {@code resource}, or the
+   *       key {@code resource} of {@code authorize-request.additional-parameters}. See {@link
+   *       EffectiveResource}.
    * </ul>
    *
    * <p>The method has no side effect and writes no log, so a caller can call it for each request.
@@ -450,10 +453,11 @@ public final class ScopedClientRegistrationFactory {
   }
 
   /**
-   * The reasons why an {@code issuer-uri} is not an issuer of OpenID Connect Discovery 1.0: an
-   * absolute URI with a host and with no user information, no query and no fragment. A reason never
-   * contains the value, because the value can hold a credential. CSL does not require {@code
-   * https}.
+   * The reasons why an {@code issuer-uri} is not an issuer that a discovery client can use. It must
+   * be an absolute URI with a host and with no user information, no query and no fragment (OpenID
+   * Connect Discovery 1.0). Its scheme must be {@code http} or {@code https}, and a port must be in
+   * 1-65535. It must have only ASCII characters. A reason never contains the value, because the
+   * value can hold a credential. CSL does not require {@code https}.
    */
   private static List<String> reasonsForIssuer(final String issuerUri) {
     final URI uri;
@@ -478,6 +482,15 @@ public final class ScopedClientRegistrationFactory {
     if (uri.getRawFragment() != null) {
       reasons.add("its issuer-uri has a fragment");
     }
+    if (!isHttpOrHttps(uri.getScheme())) {
+      reasons.add("its issuer-uri has a scheme that is not http or https");
+    }
+    if (!namesAPortInTcpRange(uri)) {
+      reasons.add("its issuer-uri has a port outside 1-65535");
+    }
+    if (!isAscii(issuerUri)) {
+      reasons.add("its issuer-uri has a character that is not ASCII");
+    }
     return reasons;
   }
 
@@ -495,7 +508,9 @@ public final class ScopedClientRegistrationFactory {
     for (int index = 0; index < values.size(); index++) {
       if (!isResourceIndicator(values.get(index))) {
         reasons.add(
-            "resource value " + index + " is not an absolute URI with no fragment (RFC 8707)");
+            "resource value "
+                + index
+                + " is not an ASCII absolute URI with no fragment (RFC 8707)");
       }
     }
     return reasons;
@@ -509,9 +524,18 @@ public final class ScopedClientRegistrationFactory {
     }
   }
 
-  /** RFC 8707: a resource indicator is an absolute URI with no fragment. */
+  private static boolean isHttpOrHttps(final @Nullable String scheme) {
+    return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+  }
+
+  /** {@code URI} accepts raw Unicode, but the JSON Schema format {@code uri} does not. */
+  private static boolean isAscii(final String value) {
+    return value.chars().allMatch(character -> character < 128);
+  }
+
+  /** RFC 8707: a resource indicator is an absolute URI with no fragment, in ASCII. */
   private static boolean isResourceIndicator(final @Nullable String value) {
-    if (!StringUtils.hasText(value)) {
+    if (!StringUtils.hasText(value) || !isAscii(value)) {
       return false;
     }
     try {
@@ -1448,9 +1472,8 @@ public final class ScopedClientRegistrationFactory {
           endpointUrlError(registrationId, property, value) + " (" + malformed.getReason() + ")");
       return;
     }
-    final var scheme = parsed.getScheme();
     if (!parsed.isAbsolute()
-        || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+        || !isHttpOrHttps(parsed.getScheme())
         || !StringUtils.hasText(parsed.getHost())
         || !namesAPortInTcpRange(parsed)) {
       LOG.warn(endpointUrlError(registrationId, property, value));

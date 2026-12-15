@@ -413,6 +413,99 @@ class ScopedClientRegistrationFactoryAdvertiseTest {
                     .doesNotContain("not an absolute URI"));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"ftp://idp.example.com/s3cr3t-realm", "urn+x://idp.example.com/r"})
+  void shouldLeaveOutAnIssuerUriWithASchemeThatIsNotHttpAndNotLogIt(final String issuerUri) {
+    final var providers = Map.of("iss", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("iss", "issuer-uri has a scheme that is not http or https")
+                    .doesNotContain("ftp", "s3cr3t", "idp.example.com"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://idp.example.com:0/realm",
+        "https://idp.example.com:65536/realm",
+        "https://idp.example.com:99999/realm"
+      })
+  void shouldLeaveOutAnIssuerUriWithAPortOutsideTheTcpRange(final String issuerUri) {
+    final var providers = Map.of("iss", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("iss", "issuer-uri has a port outside 1-65535")
+                    .doesNotContain("65536", "99999", "idp.example.com"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "HTTP://idp.example.com/realm",
+        "HTTPS://idp.example.com:8443/realm",
+        "https://idp.example.com:1/realm",
+        "https://idp.example.com:65535/realm"
+      })
+  void shouldKeepAnIssuerUriWithAnUppercaseSchemeOrAPortInTheTcpRange(final String issuerUri) {
+    final var providers = Map.of("iss", advertised(b -> b.type("public").issuerUri(issuerUri)));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers))
+        .containsOnlyKeys("iss");
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings()).isEmpty();
+  }
+
+  @Test
+  void shouldLeaveOutAnIssuerUriWithANonAsciiCharacterAndNotLogIt() {
+    final var providers =
+        Map.of(
+            "iss", advertised(b -> b.type("public").issuerUri("https://idp.example/s\u00e9cr3t")));
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("iss", "issuer-uri has a character that is not ASCII")
+                    .doesNotContain("s\u00e9cr3t", "cr3t"));
+  }
+
+  @Test
+  void shouldLeaveOutAResourceValueWithANonAsciiCharacterAndNotLogIt() {
+    final var oidc = advertised(b -> b.type("public"));
+    oidc.setResource(List.of("https://api.example.com", "https://api.example.com/s\u00e9cr3t"));
+    final var providers = Map.of("res", oidc);
+
+    assertThat(ScopedClientRegistrationFactory.advertisableRegistrations(providers)).isEmpty();
+    factory.validateWithoutLoginRoutes(providers);
+
+    assertThat(advertiseWarnings())
+        .singleElement()
+        .satisfies(
+            message ->
+                assertThat(message)
+                    .contains("res", "resource value 1")
+                    .doesNotContain("resource value 0", "cr3t"));
+  }
+
   @Test
   void shouldReportEveryIssuerUriReasonInOneWarn() {
     final var providers =
