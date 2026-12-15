@@ -210,6 +210,14 @@ class DiscoveryDocumentBuilderTest {
   }
 
   @Test
+  void shouldBuildTheRequestFromTheScopePropertyWhenTheAuthorizeRequestBlockIsNull() {
+    final var oidc =
+        advertised(b -> b.scope(List.of("openid")).authorizeRequestConfiguration(null));
+
+    assertThat(authorizationRequest(oidc).get("scope").textValue()).isEqualTo("openid");
+  }
+
+  @Test
   void shouldWriteEachScopeOfThePropertyOnce() {
     final var oidc = advertised(b -> b.scope(List.of("openid", "profile", "openid")));
 

@@ -9,6 +9,7 @@ package io.camunda.security.spring.discovery;
 
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
 import io.camunda.security.api.model.config.AuthenticationMethod;
+import io.camunda.security.api.model.config.oidc.AuthorizeRequestConfiguration;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import io.camunda.security.spring.oidc.EffectiveResource;
 import io.camunda.security.spring.oidc.IssuerOwnership;
@@ -162,7 +163,9 @@ public final class DiscoveryDocumentBuilder {
   private static @Nullable AuthorizationRequest authorizationRequest(
       final String registrationId, final OidcConfiguration oidc) {
     final Map<String, Object> additional =
-        Optional.ofNullable(oidc.getAuthorizeRequest().getAdditionalParameters()).orElse(Map.of());
+        Optional.ofNullable(oidc.getAuthorizeRequest())
+            .map(AuthorizeRequestConfiguration::getAdditionalParameters)
+            .orElse(Map.of());
     final var parameters = new LinkedHashMap<String, Object>();
     final var scope = scope(registrationId, oidc, additional);
     if (StringUtils.hasText(scope)) {
