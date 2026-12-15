@@ -25,7 +25,7 @@ import java.util.List;
  * <p>Format assertion is on. In draft 2020-12 the keyword {@code format} is only an annotation by
  * default, so without it {@code "format": "uri"} would accept any string.
  */
-final class DiscoveryDocumentSchema {
+public final class DiscoveryDocumentSchema {
 
   static final String EXAMPLES_DIRECTORY = "schemas/camunda-auth/v1/examples/";
 
@@ -40,7 +40,7 @@ final class DiscoveryDocumentSchema {
   }
 
   /** Fails with the list of violations in the message when {@code json} is not valid. */
-  static void assertValid(String json) {
+  public static void assertValid(String json) {
     final List<com.networknt.schema.Error> errors = validate(json);
     if (!errors.isEmpty()) {
       throw new AssertionError("Expected a valid discovery document but got: " + errors);
