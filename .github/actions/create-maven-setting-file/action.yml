@@ -41,8 +41,8 @@ runs:
         jwtGithubAudience: ${{ inputs.VAULT_JWT_AUDIENCE }}
         exportEnv: false # we rely on step outputs, no need for environment variables
         secrets: |
-          secret/data/github.com/organizations/camunda NEXUS_USR;
-          secret/data/github.com/organizations/camunda NEXUS_PSW;
+          secret/data/products/identity/ci/nexus USER | NEXUS_USR;
+          secret/data/products/identity/ci/nexus PASSWORD | NEXUS_PSW;
 
     - name: Import Artifactory publish token
       id: artifactory-secrets
