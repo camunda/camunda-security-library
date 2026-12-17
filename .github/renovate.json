@@ -30,6 +30,20 @@
       "enabled": false
     },
     {
+      "description": "Hold TypeScript at 6.x for the security client: its boundary test uses the JavaScript compiler API, which TypeScript 7 does not offer.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["typescript/security-client/package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
+      "description": "Hold @types/node at the lowest supported Node.js line (22.x) for the security client, so that the types do not offer APIs that Node 22 lacks.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["typescript/security-client/package.json"],
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<23"
+    },
+    {
       "description": "Automerge patch/pin/digest updates that pass CI. Minor and major updates always require human review.",
       "matchUpdateTypes": ["patch", "pin", "digest"],
       "automerge": true,
