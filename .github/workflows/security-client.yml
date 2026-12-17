@@ -75,8 +75,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge commit of a pull request and its first parent (the base branch) for the diff.
+          # A push fetches the old tip in the script, so the job keeps the token for `git fetch`.
           fetch-depth: 2
-          persist-credentials: false
+          persist-credentials: true
       - id: select
         name: Select the systems
         working-directory: .
@@ -94,6 +95,7 @@ jobs:
           PLATFORM_SENSITIVE='^(typescript/security-client/(src/store/|src/defaults\.ts$|package(-lock)?\.json$|tests/|tsup\.config\.ts$|tsconfig[^/]*\.json$)|\.github/workflows/security-client\.yml$)'
           changed=true
           full=true
+          unknown=false
           if [ "$EVENT" = "pull_request" ]; then
             files=$(git diff --name-only HEAD^1 HEAD)
             full=false
@@ -103,15 +105,18 @@ jobs:
               full=true
             fi
           elif [ "$EVENT" = "push" ]; then
-            # The commits of the push. For a squash merge, the parent is enough. Use the parent
-            # too if the old commit is missing or the branch is new (all zeros).
-            base="$BEFORE"
-            if ! echo "$base" | grep -Eq '^[0-9a-f]*[1-9a-f][0-9a-f]*$' || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-              base=$(git rev-parse HEAD^1)
+            # All commits of the push: compare the old tip with the new tip. The old tip is
+            # outside the shallow clone for a push of many commits, so fetch it. If it is
+            # all zeros (a new branch) or cannot be fetched (a forced push), run everything.
+            if ! echo "$BEFORE" | grep -Eq '^[0-9a-f]*[1-9a-f][0-9a-f]*$' \
+              || ! git fetch --no-tags --depth=1 origin "$BEFORE"; then
+              echo "The old tip '$BEFORE' is not available. Run everything."
+              unknown=true
+            else
+              files=$(git diff --name-only "$BEFORE" "$SHA")
             fi
-            files=$(git diff --name-only "$base" "$SHA")
           fi
-          if [ -n "${files+x}" ] && ! echo "$files" | grep -Eq "$RELEVANT"; then
+          if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && ! echo "$files" | grep -Eq "$RELEVANT"; then
             changed=false
           fi
           linux='{"os":"ubuntu-latest","node":"22.20.0"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"24"}'
