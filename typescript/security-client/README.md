@@ -53,7 +53,8 @@ Windows if it changes one of these files, or if it has the label `ci:full-matrix
 - a file in `tests/`
 - the workflow file
 
-A push to `main` runs all three systems.
+A push to `main` runs all three systems if it changes the package, `schemas/camunda-auth/` or the
+workflow file. A manual run always runs all three systems.
 
 ## License
 
