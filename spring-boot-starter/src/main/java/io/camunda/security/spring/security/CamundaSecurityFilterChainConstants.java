@@ -43,6 +43,13 @@ public final class CamundaSecurityFilterChainConstants {
   public static final String WEBAPP_ENABLED_PROPERTY =
       "camunda.security.authentication.webapp-enabled";
 
+  /**
+   * The discovery chain (ADR-0056). It sorts before all other CSL chains, so no other chain claims
+   * a request for {@code /.well-known/camunda-auth} first. A host chain with a lower order, or a
+   * servlet filter, must not catch this path.
+   */
+  public static final int ORDER_DISCOVERY = -1;
+
   public static final int ORDER_UNPROTECTED = 0;
 
   /**

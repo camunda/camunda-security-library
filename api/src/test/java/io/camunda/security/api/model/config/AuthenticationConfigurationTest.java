@@ -8,8 +8,10 @@
 package io.camunda.security.api.model.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
+import io.camunda.security.api.model.config.oidc.OidcPrincipalClaims;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -303,6 +305,139 @@ class AuthenticationConfigurationTest {
     assertThat(config.isCamundaGroupsEnabled()).isTrue();
     assertThat(config.isExternalGroupsEnabled()).isFalse();
     assertThat(config.getGroupsClaim(null)).isNull();
+  }
+
+  @Test
+  void shouldReadTheDefaultPrincipalClaimsFromTheDefaultSlot() {
+    // given
+    final var config = oidc();
+    config.getOidc().setUsernameClaim("preferred_username");
+    config.getOidc().setClientIdClaim("azp");
+    config.getOidc().setPreferUsernameClaim(true);
+
+    // expect
+    assertThat(config.defaultPrincipalClaims())
+        .isEqualTo(new OidcPrincipalClaims("preferred_username", "azp", true));
+  }
+
+  @Test
+  void shouldGiveTheDefaultsWhenNoPrincipalClaimIsConfigured() {
+    // given
+    final var config = oidc();
+
+    // expect
+    assertThat(config.defaultPrincipalClaims())
+        .isEqualTo(new OidcPrincipalClaims(OidcConfiguration.DEFAULT_USERNAME_CLAIM, null, false));
+  }
+
+  @Test
+  void shouldGiveANamedProviderThePrincipalClaimsOfTheDefaultSlot() {
+    // given - the claims are configured only in the default slot
+    final var config = oidc();
+    config.getOidc().setUsernameClaim("preferred_username");
+    config.getOidc().setClientIdClaim("azp");
+    config.getOidc().setPreferUsernameClaim(true);
+    config.getProviders().getOidc().put("okta", provider(PARTNER, null));
+
+    // expect
+    assertThat(config.getPrincipalClaims("okta"))
+        .isEqualTo(new OidcPrincipalClaims("preferred_username", "azp", true));
+  }
+
+  @Test
+  void shouldResolveEachPrincipalClaimOfANamedProviderSeparately() {
+    // given - the provider sets only its username claim
+    final var config = oidc();
+    config.getOidc().setUsernameClaim("preferred_username");
+    config.getOidc().setClientIdClaim("azp");
+    final var okta = provider(PARTNER, null);
+    okta.setUsernameClaim("upn");
+    config.getProviders().getOidc().put("okta", okta);
+
+    // expect
+    assertThat(config.getPrincipalClaims("okta"))
+        .isEqualTo(new OidcPrincipalClaims("upn", "azp", false));
+  }
+
+  @Test
+  void shouldKeepAPrincipalClaimThatANamedProviderSetsToTheDefault() {
+    // given - the provider sets the default values, the default slot sets others
+    final var config = oidc();
+    config.getOidc().setUsernameClaim("preferred_username");
+    config.getOidc().setClientIdClaim("azp");
+    config.getOidc().setPreferUsernameClaim(true);
+    final var okta = provider(PARTNER, null);
+    okta.setUsernameClaim(OidcConfiguration.DEFAULT_USERNAME_CLAIM);
+    okta.setClientIdClaim(null);
+    okta.setPreferUsernameClaim(false);
+    config.getProviders().getOidc().put("okta", okta);
+
+    // expect
+    assertThat(config.getPrincipalClaims("okta"))
+        .isEqualTo(new OidcPrincipalClaims(OidcConfiguration.DEFAULT_USERNAME_CLAIM, null, false));
+  }
+
+  @Test
+  void shouldGiveTheDefaultSlotItsOwnPrincipalClaimsByItsRegistrationId() {
+    // given
+    final var config = oidc();
+    config.getOidc().setClientId("camunda");
+    config.getOidc().setRegistrationId("keycloak");
+    config.getOidc().setUsernameClaim("preferred_username");
+
+    // expect
+    assertThat(config.getPrincipalClaims("keycloak")).isEqualTo(config.defaultPrincipalClaims());
+  }
+
+  @Test
+  void shouldPreferANamedProviderWithTheRegistrationIdOfTheDefaultSlot() {
+    // given - a named provider replaces the default slot, as in the client registrations
+    final var config = oidc();
+    config.getOidc().setUsernameClaim("preferred_username");
+    final var replacement = provider(KEYCLOAK, null);
+    replacement.setClientIdClaim("azp");
+    config.getProviders().getOidc().put(OidcConfiguration.DEFAULT_REGISTRATION_ID, replacement);
+
+    // expect
+    assertThat(config.getPrincipalClaims(OidcConfiguration.DEFAULT_REGISTRATION_ID))
+        .isEqualTo(new OidcPrincipalClaims("preferred_username", "azp", false));
+  }
+
+  @Test
+  void shouldRejectAnUnknownRegistrationId() {
+    // given
+    final var config = oidc();
+    config.getProviders().getOidc().put("okta", provider(PARTNER, null));
+
+    // expect
+    assertThatThrownBy(() -> config.getPrincipalClaims("unknown"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("unknown");
+  }
+
+  @Test
+  void shouldRejectTheRegistrationIdOfADefaultSlotWithoutClientId() {
+    // given - the default slot holds only the global claims, so it is not a provider
+    final var config = oidc();
+    config.getOidc().setUsernameClaim("preferred_username");
+    config.getProviders().getOidc().put("okta", provider(PARTNER, null));
+
+    // expect
+    assertThatThrownBy(() -> config.getPrincipalClaims(OidcConfiguration.DEFAULT_REGISTRATION_ID))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(OidcConfiguration.DEFAULT_REGISTRATION_ID);
+  }
+
+  @Test
+  void shouldRejectARegistrationIdWithoutProvider() {
+    // given - a hand-built map can hold a null provider
+    final var config = oidc();
+    config.getProviders().getOidc().put("okta", null);
+
+    // expect
+    assertThatThrownBy(() -> config.getPrincipalClaims("okta"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("okta");
   }
 
   private static AuthenticationConfiguration oidc() {

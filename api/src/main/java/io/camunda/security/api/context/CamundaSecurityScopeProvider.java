@@ -14,6 +14,9 @@ import java.util.List;
  * Host-implemented SPI contributing additional path-scoped API security chains. CSL builds one
  * chain per returned descriptor alongside its own. Scope-agnostic: CSL never interprets the meaning
  * of a scope.
+ *
+ * <p>CSL reads the scopes one time at startup. CSL does not read them again. If the provider
+ * returns different scopes later, CSL does not use them.
  */
 public interface CamundaSecurityScopeProvider {
   List<ScopedSecurityDescriptor> get();
