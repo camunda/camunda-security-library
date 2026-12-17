@@ -6,7 +6,7 @@ name: security-client
 #
 # The workflow has no `paths` filter on its triggers. A workflow that a path filter skips never
 # reports its checks, and GitHub then shows a required check as pending for ever. Instead, the job
-# `select` reads the changed files and decides. The final job `security-client-gate` always runs.
+# `select` reads the changed files and decides. The final job `security-client-gate` runs in each run that is not cancelled.
 # It is the single check to require in the ruleset: it passes when the other jobs passed, or when
 # they were skipped because the package did not change.
 #
@@ -146,12 +146,12 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  # The one check to require in the ruleset. It runs always, also when a job failed or the package
-  # did not change.
+  # The one check to require in the ruleset. It runs also when a job failed or the package did not
+  # change. It does not run in a cancelled run, because a newer run reports the result.
   security-client-gate:
     name: security-client-gate
     needs: [select, lint, unit-test]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
