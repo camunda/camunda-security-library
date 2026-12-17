@@ -83,8 +83,8 @@ function memberName(node: ts.Node): string | undefined {
 /**
  * Find reads of the process and the console that the package must not do:
  * `process.env` and the other banned fields (also as `process["env"]` and
- * `globalThis.process.env`), any `console.*`, the destructuring of `process`, and an import of
- * `node:process` or `process`. Comments and string literals do not count.
+ * `globalThis.process.env`), any `console.*`, the destructuring of `process` or `console`, and a load
+ * of the module `node:process`, `process`, `node:console` or `console`. Comments and string literals do not count.
  */
 export function findForbiddenReads(
   fileName: string,
@@ -116,7 +116,8 @@ export function findForbiddenReads(
       ts.isVariableDeclaration(node) &&
       ts.isObjectBindingPattern(node.name) &&
       node.initializer &&
-      isGlobalRef(node.initializer, "process")
+      (isGlobalRef(node.initializer, "process") ||
+        isGlobalRef(node.initializer, "console"))
     ) {
       add(node);
     } else if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
@@ -124,7 +125,7 @@ export function findForbiddenReads(
       if (
         spec &&
         ts.isStringLiteralLike(spec) &&
-        /^(node:)?process$/.test(spec.text)
+        /^(node:)?(process|console)$/.test(spec.text)
       ) {
         add(node);
       }
@@ -138,7 +139,7 @@ export function findForbiddenReads(
         loads &&
         arg &&
         ts.isStringLiteralLike(arg) &&
-        /^(node:)?process$/.test(arg.text)
+        /^(node:)?(process|console)$/.test(arg.text)
       ) {
         add(node);
       }
