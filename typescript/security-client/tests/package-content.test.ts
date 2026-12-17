@@ -27,8 +27,6 @@ function isInside(parent: string, child: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-const toPosix = (path: string): string => path.replace(/\\/g, "/");
-
 const isAllowedPath = (path: string): boolean =>
   isInside(PACKAGE_DIR, path) || isInside(SCHEMAS_DIR, path);
 
@@ -47,32 +45,43 @@ after(() => {
   }
 });
 
-/** Build the bundle in a temporary folder and return the inputs of each output file. */
+/**
+ * Build the bundle with the production config of `tsup.config.ts` and return the inputs of each
+ * output file. The test changes only the output folder, the metafile and the type files, so it
+ * checks the same entries and options as the published build. The entry paths in the config are
+ * relative to the package folder, so the build runs there.
+ */
 async function bundleInputs(): Promise<string[]> {
   const outDir = mkdtempSync(join(tmpdir(), "security-client-bundle-"));
   tempDirs.push(outDir);
-  await build({
-    config: false,
-    silent: true,
-    // tsup matches `entry` with a glob library, which needs forward slashes (also on Windows).
-    entry: [toPosix(join(SRC_DIR, "index.ts"))],
-    format: ["esm", "cjs"],
-    platform: "node",
-    target: "node22",
-    sourcemap: false,
-    dts: false,
-    clean: false,
-    metafile: true,
-    outDir,
-  });
+  const config = (await import("../tsup.config.ts")).default;
+  assert.ok(
+    !Array.isArray(config) && typeof config !== "function",
+    "tsup.config.ts must export one options object.",
+  );
+  const previous = process.cwd();
+  process.chdir(PACKAGE_DIR);
+  try {
+    await build({
+      ...config,
+      config: false,
+      silent: true,
+      dts: false,
+      clean: false,
+      metafile: true,
+      outDir,
+    });
+  } finally {
+    process.chdir(previous);
+  }
   const inputs = new Set<string>();
   for (const name of readdirSync(outDir).filter((n) =>
     /^metafile-.*\.json$/.test(n),
   )) {
     const metafile = JSON.parse(readFileSync(join(outDir, name), "utf8"));
     for (const input of Object.keys(metafile.inputs)) {
-      // esbuild writes input paths relative to the working directory, with forward slashes.
-      inputs.add(resolve(process.cwd(), input));
+      // esbuild writes input paths relative to the working directory (the package folder), with forward slashes.
+      inputs.add(resolve(PACKAGE_DIR, input));
     }
   }
   assert.ok(

@@ -76,6 +76,36 @@ describe("boundary: src reads nothing but its context", () => {
       "const p = await import('process');",
       "import('process')",
     ],
+    [
+      "console destructuring",
+      "const { log } = console; log('x');",
+      "log } = console",
+    ],
+    [
+      "globalThis.console destructuring",
+      "const { warn } = globalThis.console;",
+      "warn } = globalThis.console",
+    ],
+    [
+      "import of node:console",
+      "import { log } from 'node:console';",
+      "import { log } from 'node:console';",
+    ],
+    [
+      "import of console",
+      "import { log } from 'console';",
+      "import { log } from 'console';",
+    ],
+    [
+      "require of node:console",
+      "const c = require('node:console');",
+      "require('node:console')",
+    ],
+    [
+      "dynamic import of node:console",
+      "const c = await import('node:console');",
+      "import('node:console')",
+    ],
   ];
 
   for (const [name, source, expected] of cases) {

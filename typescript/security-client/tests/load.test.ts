@@ -8,14 +8,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { npm } from "./helpers/exec.ts";
 import { PACKAGE_DIR } from "./helpers/paths.ts";
-
-const npm = (args: string[], cwd: string): string =>
-  execFileSync("npm", args, {
-    cwd,
-    encoding: "utf8",
-    shell: process.platform === "win32",
-  });
 
 describe("packed package", () => {
   let work = "";
