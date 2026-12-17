@@ -1,0 +1,52 @@
+name: credcheck
+# Throwaway: proves the team Nexus account reads through the CI mirror with a cold Maven cache. Never merge.
+on:
+  push:
+    branches: ['credcheck/**']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.5+100000002.0.LTS'
+      - name: Create Maven settings.xml
+        uses: ./.github/actions/create-maven-setting-file
+        with:
+          VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+          VAULT_JWT_ROLE: ${{ secrets.VAULT_JWT_ROLE }}
+          VAULT_JWT_PATH: ${{ secrets.VAULT_JWT_PATH }}
+          VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
+      - name: Probe Nexus with the mirror credentials
+        run: |
+          read -r NEXUS_USER NEXUS_PASS < <(python3 - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse(os.path.expanduser('~/.m2/settings.xml')).getroot()
+          tag = lambda e: e.tag.split('}')[-1]
+          for s in root.iter():
+              if tag(s) != 'server':
+                  continue
+              f = {tag(c): c.text for c in s}
+              if f.get('id') == 'nexus-mirror':
+                  print(f['username'], f['password'])
+          PY
+          )
+          echo "::add-mask::${NEXUS_PASS}"
+          URL=https://repository.nexus.camunda.cloud/content/groups/internal/org/apache/maven/maven/3.9.6/maven-3.9.6.pom
+          with=$(curl -s -o /dev/null -w '%{http_code}' -u "${NEXUS_USER}:${NEXUS_PASS}" "$URL")
+          without=$(curl -s -o /dev/null -w '%{http_code}' "$URL")
+          echo "with team account: HTTP ${with}; without credentials: HTTP ${without}"
+          [ "$with" = "200" ]
+      - name: Resolve with an empty local repository
+        run: |
+          MAVEN_ARGS='' ./mvnw -B -Dmaven.repo.local="$RUNNER_TEMP/m2-cold" -DskipTests verify 2>&1 | tee "$RUNNER_TEMP/mvn.log"
+          from_nexus=$(grep -c 'Downloaded from nexus-mirror' "$RUNNER_TEMP/mvn.log" || true)
+          unauthorized=$(grep -c -E 'status code: 401|401 Unauthorized|Unauthorized \(401\)' "$RUNNER_TEMP/mvn.log" || true)
+          echo "downloads via nexus-mirror: ${from_nexus}; 401/Unauthorized lines: ${unauthorized}"
+          [ "$from_nexus" -gt 0 ] && [ "$unauthorized" -eq 0 ]
