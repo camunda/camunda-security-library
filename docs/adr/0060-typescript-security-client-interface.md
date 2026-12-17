@@ -115,7 +115,7 @@ export interface StoredLogin {
 
 `login({ url, key?, id? })` reads the discovery document and starts the browser login. The host selects a client by `id`, the ID of the CSL registration. The package skips a discovery entry that has no `id`, no `issuer` or no `client_id`. It checks the host of `url` against `ctx.allowedHosts` of the issuer of the selected client. A host that is not on the list gives `host-not-allowed`. The login returns the key, the identity and the expiry. A login for an existing key replaces the stored data only after the new token passes the check of [#927](https://github.com/camunda/camunda-security-library/issues/927). `login({ key })` starts a browser login from the stored data and does the same host check for the stored `url`. If the key has no stored data, it fails with `login-required`. Then the host calls `login({ url, key })`.
 
-`getAccessToken` makes sure that the host of `targetUrl` is allowed for the issuer ([#954](https://github.com/camunda/camunda-security-library/issues/954)). It refuses an http `targetUrl` that is not a loopback URL, unless the stored `allowHttp` is set. Then it returns the stored token if it is valid. If the access token expired, it refreshes the token at the token endpoint and reads no discovery document. If the IdP rejects the refresh, or no refresh is possible, it fails with `login-required`. If the refresh request fails for a network error, a 5xx answer or a 429 answer, it fails with `refresh-failed` and keeps the stored tokens.
+`getAccessToken` makes sure that the host of `targetUrl` is allowed for the issuer ([#954](https://github.com/camunda/camunda-security-library/issues/954)). It refuses an http `targetUrl` that is not a loopback URL, unless the stored `allowHttp` is set. Then it returns the stored token if it is valid. If the access token expired, it refreshes the token at the token endpoint and reads no discovery document. If no refresh is possible, or the IdP rejects the refresh with a 4xx answer that has an OAuth error, it fails with `login-required`. If the refresh request fails for a network error, a 5xx answer or a 429 answer, it fails with `refresh-failed` and keeps the stored tokens. The HTTP status decides first.
 
 `logout({ key })` revokes the refresh token and removes the file of the key. `logoutAll` does this for each file. Both remove the stored login. They do not end the session at the IdP. If the revocation fails, the package still removes the file. It reports a warning in the result and as an event. One failure in `logoutAll`, for example `lock-timeout`, does not stop the other files. A corrupt or unreadable file stays on disk and appears as `unreadable`. `listLogins` gives each stored login (the key and its stored data) of each readable file, with no tokens.
 
@@ -164,7 +164,7 @@ export const AUTH_ERROR_CODES = [
   "discovery-not-found", "discovery-failed", "no-clients", "multiple-clients", "client-not-found",
   "unsupported-version", "idp-request-failed", "port-unavailable", "login-timeout",
   "login-cancelled", "aborted", "token-mismatch", "login-required", "refresh-failed",
-  "storage-unsafe", "lock-timeout", "insecure-url", "host-not-allowed",
+  "storage-unsafe", "storage-failed", "lock-timeout", "insecure-url", "host-not-allowed",
 ] as const;
 export type AuthErrorCode = (typeof AUTH_ERROR_CODES)[number];
 
@@ -176,8 +176,12 @@ export class AuthError<C extends AuthErrorCode = AuthErrorCode> extends Error {
 // One member for each code, so that a check of `code` narrows `details`.
 export type AnyAuthError = { [C in AuthErrorCode]: AuthError<C> }[AuthErrorCode];
 export function isAuthError(value: unknown): value is AnyAuthError;
-// Plain form of an error, for results and for a process boundary.
-export interface AuthErrorData { code: AuthErrorCode; message: string; details: unknown }
+// Maps each code to the type of its details. The table below lists the types.
+export interface AuthErrorDetails { /* one member for each code */ }
+// Plain form of an error, for results and for a process boundary. Narrows like AnyAuthError.
+export type AuthErrorData = {
+  [C in AuthErrorCode]: { code: C; message: string; details: AuthErrorDetails[C] };
+}[AuthErrorCode];
 ```
 
 `details` is plain, serializable data. The package uses `Symbol.for("@camunda8/security-client/AuthError")` as a brand on each error, and `isAuthError` checks the brand. It does not use `instanceof`, because `instanceof` fails if the ES module build and the CommonJS build are both loaded. The global symbol registry gives the same symbol to both builds. The brand and the class do not cross a process boundary, for example Electron IPC. Before such a boundary, the host maps the error to plain data (`AuthErrorData`).
@@ -196,14 +200,15 @@ export interface AuthErrorData { code: AuthErrorCode; message: string; details: 
 | `login-cancelled` | The user cancelled at the IdP, or the IdP returned an error to the redirect. | `{ error: string; errorDescription?: string }` |
 | `aborted` | The host cancelled the call through `ctx.signal`. | `{}` |
 | `token-mismatch` | The access token fails the check after the login. | `{ reason: "not-a-jwt" } \| { reason: "issuer-mismatch"; expected: string; actual: string } \| { reason: "audience-mismatch"; accepted: string[]; actual: string[] }` |
-| `login-required` | No valid token and no refresh is possible, or the key has no stored data. | `{ key: string; reason: "no-stored-data" \| "no-refresh-token" \| "refresh-rejected"; error?: string }` |
-| `refresh-failed` | The refresh request failed for a network error, a 5xx answer or a 429 answer. The stored tokens stay. | `{ key: string; status?: number }` |
+| `login-required` | No valid token and no refresh is possible, the IdP rejected the refresh with a 4xx answer that has an OAuth error, or the key has no stored data. | `{ key: string; reason: "no-stored-data" \| "no-refresh-token" \| "refresh-rejected"; error?: string }` |
+| `refresh-failed` | The refresh request failed for a network error, a 5xx answer or a 429 answer, whatever the body says. The stored tokens stay. | `{ key: string; status?: number }` |
 | `storage-unsafe` | A directory or a file of the token store has an unsafe owner, mode or type. | `{ path: string; reason: "symlink" \| "owner" \| "mode" \| "writable-by-others" }` |
+| `storage-failed` | A read, a write or a removal in the token store failed for a reason other than an unsafe path or a lock timeout. A corrupt or unreadable token file is not this error. It means "logged out". | `{ path: string; operation: "read" \| "write" \| "remove"; systemCode?: string }` (`systemCode` is the Node error code, for example `ENOSPC`) |
 | `lock-timeout` | The package could not get the lock of the file in time. | `{ key: string; timeoutMs: number }` |
 | `insecure-url` | The component URL, the issuer or the `targetUrl` uses http and the host is not a loopback host. `allowHttp` allows it. | `{ url: string; role: "component" \| "issuer" \| "target" }` |
 | `host-not-allowed` | The host is not on the list of the issuer. | `{ host: string; issuer: string }` |
 
-At refresh, any OAuth error answer of the token endpoint (`invalid_grant`, `invalid_client`, `unauthorized_client`) gives `login-required` with the reason `refresh-rejected` and the OAuth `error`. At the code exchange, an OAuth error answer uses `idp-request-failed` with the OAuth `error`, so the list has no extra code. A cancel by the host (`aborted`) and a cancel by the user at the IdP (`login-cancelled`) have different codes, because the host reacts in a different way. A warning is not an error. A failed revocation at logout is a warning.
+At refresh, the HTTP status decides first. A 5xx or a 429 answer gives `refresh-failed`, whatever the body says. A 4xx answer with an OAuth error (`invalid_grant`, `invalid_client`, `unauthorized_client`) gives `login-required` with the reason `refresh-rejected` and the OAuth `error`. At the code exchange, `idp-request-failed` covers every failure, with the `status` and the OAuth `error` in the details, so the list has no extra code. A cancel by the host (`aborted`) and a cancel by the user at the IdP (`login-cancelled`) have different codes, because the host reacts in a different way. A warning is not an error. A failed revocation at logout is a warning.
 
 **D7. The package has this layout.** `src/index.ts` exports only the public functions and types.
 
