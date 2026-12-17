@@ -45,7 +45,7 @@ class AuthorizationCheckerTest {
   void noScopesReturnedWhenOwnerIdsIsEmpty() {
     final var result =
         authorizationChecker.retrieveAuthorizedAuthorizationScopes(
-            CamundaAuthentication.of(a -> a), RequiredAuthorization.of(a -> a));
+            CamundaAuthentication.of(a -> a), RequiredAuthorization.of(a -> a.processDefinition()));
 
     assertThat(result).isEmpty();
   }
@@ -65,14 +65,16 @@ class AuthorizationCheckerTest {
 
     final var result =
         authorizationChecker.isAuthorized(
-            authScope, CamundaAuthentication.of(a -> a), RequiredAuthorization.of(a -> a));
+            authScope,
+            CamundaAuthentication.of(a -> a),
+            RequiredAuthorization.of(a -> a.processDefinition()));
 
     assertThat(result).isFalse();
   }
 
   @Test
   void noScopesReturnedForRoleWhenRoleIdIsNullOrBlank() {
-    final var authorization = RequiredAuthorization.of(a -> a);
+    final var authorization = RequiredAuthorization.of(a -> a.processDefinition());
 
     assertThat(
             authorizationChecker.retrieveAuthorizedAuthorizationScopesOfRole(null, authorization))

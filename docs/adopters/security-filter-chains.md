@@ -50,7 +50,7 @@ Hosts retain control of *which* paths to protect (`SecurityPathPort`), the value
    ```java
    @Configuration
    @Import({
-       BaseSecurityConfiguration.class,            // unprotected paths + catch-all deny
+       BaseSecurityConfiguration.class,            // discovery endpoint + unprotected paths + catch-all deny
        OidcWebappSecurityConfiguration.class,      // OIDC browser session chain
        OidcApiSecurityConfiguration.class,         // OIDC bearer-token API chain
        OidcBeansConfiguration.class,               // JwtDecoder / ClientRegistrationRepository / etc.
@@ -152,9 +152,29 @@ For most conditional use cases the CSL ships purpose-built meta-annotations (see
 | `registration-id` | string | `oidc` | Spring Security client registration id. |
 | `client-authentication-method` | string | `client_secret_basic` (`none` when `type: public` leaves it unset) | Spring Security `ClientAuthenticationMethod` literal. CSL supports `client_secret_basic`, `private_key_jwt` and `none`. Another literal that Spring accepts is used as configured and warned about. See [Client types](#client-types). |
 | `type` | string | `confidential` | The kind of OAuth2 client this registration describes: `confidential`, `public` or `hybrid`. See [Client types](#client-types). |
+| `advertise` | boolean | `false` | When `true`, CSL lists this registration in the public client discovery document, if the registration also passes the rules in [Advertised registrations](#advertised-registrations). The property does not change the login or the token check. See [ADR-0056](../adr/0056-public-client-discovery-endpoint.md). |
 | `username-claim` | string | `sub` | The claim that holds the user name of a token. See [Telling a user token from a machine token](#telling-a-user-token-from-a-machine-token). |
 | `client-id-claim` | string | unset | The claim that holds the client ID of a token. Unset means every token resolves to a user. See [Telling a user token from a machine token](#telling-a-user-token-from-a-machine-token). |
 | `prefer-username-claim` | boolean | `false` | When `true`, a token that carries both claims resolves to a user. See [Telling a user token from a machine token](#telling-a-user-token-from-a-machine-token). |
+
+### Advertised registrations
+
+`advertise` is a property of a registration. It works in the flat block (`camunda.security.authentication.oidc.advertise`) and in a provider entry (`camunda.security.authentication.providers.oidc.<id>.advertise`). The default is `false`, so an existing deployment advertises nothing.
+
+CSL advertises a registration only if all of these rules are true:
+
+- `advertise` is `true`.
+- CSL uses the registration. It has a registration ID, and its `type` does not contradict its other properties. See [Client types](#client-types).
+- `type` is `public` or `hybrid`.
+- `issuer-uri` is an absolute URI with a host and with no user information, no query and no fragment. OpenID Connect Discovery 1.0 requires this for an issuer. The endpoint has no authentication, so a user name or a password in the URI must not go into the document. The scheme is `http` or `https`, and a port, if the URI names one, is in the range 1-65535. A client cannot get the metadata of an issuer that breaks these rules. The URI has only ASCII characters, because the JSON Schema format `uri` (RFC 3986) does not allow other characters. CSL does not require `https`, so a local IdP with `http` stays possible.
+- `client-id` has text.
+- Each `resource` value is an absolute URI with no fragment (RFC 8707) and with only ASCII characters. CSL checks the values that the login sends: the `resource` property when it is not empty, else the key `resource` of `authorize-request.additional-parameters`. A value of that key must be a string, a number, a boolean, or a list of these. CSL converts it to strings, and a map value cannot be converted.
+
+A registration that sets its endpoints one by one and has no `issuer-uri` is not advertised.
+
+For each registration that has `advertise: true` and that CSL does not advertise, CSL logs a `WARN` at startup, when it validates the configuration, and not for each request. One message for each registration names the registration and all reasons. It names a bad `resource` value by its position in the list, and it never shows the value of `issuer-uri` or of a `resource`. A registration with `advertise: false` causes no new warning.
+
+A registration that CSL uses but does not advertise stays usable. It still serves the login and the token check. For example, an `issuer-uri` with user information, or a `resource` value that is not an absolute URI with no fragment, stops the advertising only.
 
 ### Client types
 
@@ -488,7 +508,7 @@ camunda:
 
 `issuer-uri` is set alongside `jwk-set-uri` here because `ClientRegistration` construction requires either `issuer-uri` (for discovery of authorization/token endpoints) or all three of `authorization-uri`/`token-uri`/`jwk-set-uri` explicitly. The `additional-jwk-set-uris` wiring is independent of which path you choose to populate the registration; the only constraint is that the registration ends up with a primary `jwk-set-uri`, whether you set it explicitly or discovery resolves it from `issuer-uri`.
 
-The default `JwtDecoder` queries the primary `jwk-set-uri` first, then each entry in `additional-jwk-set-uris` in declared order. The first source that resolves the token's `kid` wins. If an additional URI is unreachable, the failure is logged at WARN and the next source is tried — a failing additional URI does not break validation against the primary or other working URIs.
+The default `JwtDecoder` queries the primary `jwk-set-uri` first, then each entry in `additional-jwk-set-uris` in declared order. The first source that resolves the token's `kid` wins. If a source is unreachable, the failure is logged at WARN and the next source is tried. A failing source does not break validation against the other sources. If no source has the key and a source could not be reached, the request answers `503`.
 
 Two constraints to be aware of:
 
@@ -647,6 +667,35 @@ Each subkey configures one HTTP response header. Shapes:
 
 Defaults are the hardened production set (CSP locked down, HSTS at one year, COOP `SAME_ORIGIN_ALLOW_POPUPS`, etc.). Override only what you need.
 
+### Discovery endpoint
+
+`BaseSecurityConfiguration` has a chain that serves the public client discovery document (ADR-0056). A public client, for example c8ctl, reads the document to find the issuer and the client ID for a login. The chain has the order `CamundaSecurityFilterChainConstants.ORDER_DISCOVERY` (-1). It sorts before all other CSL chains. For the other orders, see `ORDER_UNPROTECTED` (0), `ORDER_API` (1), `ORDER_WEBAPP` (2) and `ORDER_UNHANDLED` (3).
+
+**Path and response**
+
+- A `GET` or `HEAD` request to each path that ends with `/.well-known/camunda-auth` goes to the chain. The match is case-sensitive. A trailing slash does not match. Other methods do not match.
+- The root path gives the document of the primary authentication configuration. The base path of a scope gives the document of that scope. Any other base path gets `404`. The chain writes the `404` itself, so the answer is the same when `catch-all-unhandled-paths-enabled=false`.
+- The response is `200` with `Content-Type: application/json` and `Cache-Control: public, max-age=300`. A `HEAD` request gets the same headers and no body.
+- The request needs no authentication. The chain ignores the `Authorization` header, so a request with an expired token also gets the document. The chain creates no session and does no CSRF check. The discovery filter runs before each filter that reads credentials, also one that the host adds with a `Customizer<HttpSecurity>` bean.
+- With the method `basic`, or with no method, the `clients` array is empty.
+- The document comes from the `camunda.security.authentication` properties and from the scopes. It does not come from an `OidcProviderConfigurationPort` that the host replaces. A host that replaces that port must keep both in line.
+- A `basePath` (servlet path) on the `PathPatternRequestMatcher.Builder` of the host moves the endpoint, as it moves the other chains. The path is then `<context path><servlet path><base path>/.well-known/camunda-auth`.
+- The chain applies the settings of the host as the unprotected chain does: each `HttpsRedirectCustomizer`, `camunda.security.http-headers.*` and each `SecurityHeadersCustomizer`. The only exception is the header `Cache-Control`: the filter sets it, and the `404` answer has `Cache-Control: no-store`. A filter that an `HttpsRedirectCustomizer` adds before `SecurityContextHolderFilter` runs before the discovery filter.
+- CSL makes each document one time, at startup. A scope that a host adds later has no document until the next start. If the host does not import `ScopedSecurityChainConfiguration`, only the root has a document.
+
+**What the host app must do**
+
+- The host app adds no path and no configuration for the endpoint. It cannot replace the chain or turn it off.
+- A host chain with an order lower than -1 must not catch the path `*/.well-known/camunda-auth`. A servlet filter, for example a request rewrite filter, must not catch or change this path.
+
+**The advertised `scope`**
+
+The document gives the `scope` of the login of the registration, from `scope` or from `authorize-request.additional-parameters`. Many IdPs issue a refresh token only when the scope has `offline_access`. If the client must refresh its token, add `offline_access` to the `scope` of the registration.
+
+**Limitation**
+
+Two registrations can have the same issuer. Then the first registration gives the audiences for both entries in the document. See [One registration per issuer](#one-registration-per-issuer).
+
 ## Required and supplied beans
 
 ### Required from the host
@@ -700,7 +749,7 @@ CSL supplies `TokenClaimsConvertersByIssuer` as a bean (when `MembershipPort` an
 
 Every decoder CSL builds — the default `JwtDecoder` and the decoder of each scoped API chain — returns its tokens as a `VerifiedJwt`, which carries the principal claims of the provider whose registration verified the token, from that decoder's own scope. The converter uses those claims, so a scoped token is never mapped with the claim settings of a provider of another scope that declares the same issuer. A token from a `JwtDecoder` the host builds itself is looked up by its exact `iss` in the configured issuer-uris instead. A host that wraps CSL's decoder must return the `VerifiedJwt` it receives, not a rebuilt `Jwt`, or its tokens fall back to that lookup by issuer. See [ADR-0038](../adr/0038-verified-token-carries-its-provider-claims.md).
 
-A named provider uses the claims of the flat block for each of `username-claim`, `client-id-claim` and `prefer-username-claim` that it does not set. A value that the provider sets wins, also when it is the default (for example `username-claim: sub`). A host that builds claim converters from providers itself must apply the same rule with `OidcPrincipalClaims.resolve(provider, flatBlock)`. See [ADR-0034](../adr/0034-named-providers-inherit-principal-claims.md).
+A named provider uses the claims of the flat block for each of `username-claim`, `client-id-claim` and `prefer-username-claim` that it does not set. A value that the provider sets wins, also when it is the default (for example `username-claim: sub`). A host that builds claim converters from providers itself must get the claims from `AuthenticationConfiguration#getPrincipalClaims(registrationId)`, or `#defaultPrincipalClaims()` for the flat block. Do not read the claims from the getters of a named provider. The getters give the defaults for a claim that the provider does not set. Only a host that pairs a provider with the default slot of another configuration calls `OidcPrincipalClaims.resolve(provider, defaultSlot)`. See [ADR-0034](../adr/0034-named-providers-inherit-principal-claims.md) and [ADR-0059](../adr/0059-hosts-read-principal-claims-from-the-authentication-configuration.md).
 
 **Registering `OidcUserAuthenticationConverter`.** The login-flow counterpart: it converts the `OAuth2AuthenticationToken` of a browser session by decoding the stored access token, so authorization-relevant claims come from the access token rather than the ID token.
 
@@ -1292,7 +1341,22 @@ The 401 vs 403 split:
 - 401 — no authentication present, or authentication failed.
 - 403 — authentication present but insufficient permissions.
 
-For OIDC API chains, bearer-token failures additionally pass through `LoggingAuthenticationFailureHandler`, which routes `AuthenticationServiceException` (technical / IdP-side problems) to a 500 response with a `WARN` log so the source of the failure is captured. Other authentication failures keep the standard 401 response.
+For OIDC API chains, bearer-token failures also pass through `LoggingAuthenticationFailureHandler`. It answers as follows:
+
+- `503` with `Retry-After: 5` and the message `Identity provider is unavailable`, when the identity provider cannot be reached. The message names no URL or host. This applies when:
+  - The provider of the issuer cannot be reached to resolve it: an I/O error or a server error. Other resolution failures answer `500`.
+  - The JWK Set cannot be fetched: a connect or read timeout, an I/O error, an HTTP error status, or a wait for a cache refresh that ran out of time. A wrong `jwk-set-uri` is in this group, so it answers `503` until the configuration is fixed.
+  - With additional JWK Set URIs, a source cannot be reached and no source has the key.
+- `500` for other technical problems (`AuthenticationServiceException`), such as a JWK Set that is fetched but cannot be parsed. A retry does not fix an unparsable JWK Set.
+- `401` for all other authentication failures.
+
+The log shows:
+
+- For an unreachable provider, one `WARN` each minute for each provider, with a stack trace.
+- For an unreachable JWK Set endpoint, one `WARN` each minute for each endpoint, without a stack trace. It names the endpoint by scheme, host, port and path only. Check that endpoint first.
+- For an unparsable JWK Set, the same rate-limited `WARN`, also when an additional JWK Set URI supplies the key. The handler logs the `500` at `DEBUG` only.
+- For a failed background refresh of the cached keys, a separate `WARN` that names the endpoint.
+- For other `500` cases, a `WARN` with a stack trace for each request.
 
 To return a different problem-detail schema, register your own `AuthFailureHandler` bean. The library's default backs off automatically.
 

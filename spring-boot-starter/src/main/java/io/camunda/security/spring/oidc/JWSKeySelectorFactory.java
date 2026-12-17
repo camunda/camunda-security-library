@@ -21,7 +21,6 @@ import com.nimbusds.jose.util.events.EventListener;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -122,6 +121,11 @@ public class JWSKeySelectorFactory {
 
   private final Set<JWSAlgorithm> jwsAlgorithms;
 
+  /**
+   * Limits the request-path WARN of each JWK Set endpoint, see {@link JwksFailureLoggingSource}.
+   */
+  private final LogRateLimiter jwksWarnings = LogRateLimiter.perMinute();
+
   public JWSKeySelectorFactory() {
     this(DEFAULT_JWS_ALGORITHMS);
   }
@@ -143,7 +147,7 @@ public class JWSKeySelectorFactory {
     }
 
     final var url = toURL(jwkSetUri);
-    final var jwkSource = createJWKSource(url);
+    final var jwkSource = withFailureLogging(createJWKSource(url), url);
     final var jwsAlgorithms = getJWSAlgorithms();
     return new JWSVerificationKeySelector<>(jwsAlgorithms, jwkSource);
   }
@@ -171,7 +175,11 @@ public class JWSKeySelectorFactory {
     final var sources =
         Stream.concat(
                 Stream.of(jwkSetUri), additionalJwkSetUris.stream().filter(StringUtils::hasText))
-            .map(uri -> createJWKSource(toURL(uri)))
+            .map(
+                uri -> {
+                  final var url = toURL(uri);
+                  return withFailureLogging(createJWKSource(url), url);
+                })
             .toList();
 
     final var compositeSource = new CompositeJWKSource<>(sources);
@@ -210,6 +218,9 @@ public class JWSKeySelectorFactory {
    * left to Nimbus, whose own defaults are <em>non-daemon</em> single-thread pools per source that
    * nothing shuts down — they would keep a host's JVM from exiting after its Spring context closes.
    *
+   * <p>The factory wraps the returned source, so its failures are reported at WARN. An override
+   * does not need to do this.
+   *
    * @see org.springframework.security.oauth2.jwt.NimbusJwtDecoder.JwkSetUriJwtDecoderBuilder
    * @param jwkSetUri the JWK Set URI
    * @return a {@link JWKSource} for use in verifying JWT signatures
@@ -236,6 +247,12 @@ public class JWSKeySelectorFactory {
             false)
         .rateLimited(false)
         .build();
+  }
+
+  /** Reports the source's failures at WARN, also when a host overrides createJWKSource. */
+  private JWKSource<SecurityContext> withFailureLogging(
+      final JWKSource<SecurityContext> source, final URL jwkSetUri) {
+    return new JwksFailureLoggingSource<>(source, jwkSetUri, jwksWarnings);
   }
 
   /**
@@ -270,7 +287,7 @@ public class JWSKeySelectorFactory {
             "Scheduling the background refresh of the JWK Set at '{}' failed ({}); the cached keys"
                 + " will expire unrefreshed unless a later refresh succeeds",
             redactedUri,
-            describe(failed.getException()));
+            FailureDescription.describe(failed.getException()));
       } else if (event instanceof UnableToRefreshAheadOfExpirationEvent<SecurityContext>) {
         LOG.warn(
             "Background refresh of the JWK Set at '{}' failed; keeps serving the cached keys until"
@@ -278,19 +295,6 @@ public class JWSKeySelectorFactory {
             redactedUri);
       }
     };
-  }
-
-  /**
-   * The exception types in a cause chain, outermost first, e.g. {@code JWKSetRetrievalException <-
-   * SocketTimeoutException}. Types only: an HTTP client's message and stack can embed the full URL,
-   * but the types are what tell a timeout from a refused connection or a bad certificate.
-   */
-  private static String describe(final Throwable failure) {
-    final var types = new ArrayList<String>();
-    for (var cause = failure; cause != null && types.size() < 5; cause = cause.getCause()) {
-      types.add(cause.getClass().getSimpleName());
-    }
-    return String.join(" <- ", types);
   }
 
   /** The HTTP connect timeout for JWK Set retrieval, in milliseconds. */

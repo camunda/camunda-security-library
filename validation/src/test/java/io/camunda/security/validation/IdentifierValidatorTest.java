@@ -238,6 +238,18 @@ class IdentifierValidatorTest {
   // ---- validateMemberId dispatch ----
 
   @Test
+  void shouldValidateMemberIdAsEntityIdWhenEntityTypeIsNull() {
+    // given
+    final var violations = new ArrayList<String>();
+
+    // when
+    VALIDATOR.validateMemberId(null, null, violations);
+
+    // then
+    assertThat(violations).containsExactly(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted("entityId"));
+  }
+
+  @Test
   void shouldDispatchUserMemberIdAsUsername() {
     // given
     final var violations = new ArrayList<String>();

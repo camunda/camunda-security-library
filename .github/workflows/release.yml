@@ -226,6 +226,7 @@ jobs:
           java-version: '25.0.5+100000002.0.LTS'
           cache: maven
 
+      # Also adds the Artifactory deploy server (identity's scoped token) for release:perform
       - name: Create Maven settings.xml
         uses: ./.github/actions/create-maven-setting-file
         with:
@@ -235,6 +236,7 @@ jobs:
           VAULT_JWT_AUDIENCE: ${{ secrets.VAULT_JWT_AUDIENCE }}
           MAVEN_CENTRAL_DEPLOYMENT_USR: ${{ steps.secrets.outputs.MAVEN_CENTRAL_DEPLOYMENT_USR }}
           MAVEN_CENTRAL_DEPLOYMENT_PSW: ${{ steps.secrets.outputs.MAVEN_CENTRAL_DEPLOYMENT_PSW }}
+          ARTIFACTORY_PUBLISH: 'true'
 
       - name: Maven Prepare Release
         env:

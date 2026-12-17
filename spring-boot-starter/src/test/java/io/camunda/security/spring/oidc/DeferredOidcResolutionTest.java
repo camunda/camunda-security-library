@@ -180,7 +180,7 @@ final class DeferredOidcResolutionTest {
     // several threads at a time
     try (final var threads = Executors.newFixedThreadPool(8)) {
       final var failures = new ArrayList<Future<?>>();
-      for (int i = 0; i < DeferredOidcResolution.MAX_TRACKED_SUBJECTS * 4; i++) {
+      for (int i = 0; i < LogRateLimiter.MAX_TRACKED_KEYS * 4; i++) {
         final var subject = "scope-" + UUID.randomUUID();
         failures.add(
             threads.submit(
@@ -201,7 +201,7 @@ final class DeferredOidcResolutionTest {
 
     // then the limit holds for parallel failures as well, so no burst of new scopes passes it
     assertThat(DeferredOidcResolution.trackedSubjectCount())
-        .isLessThanOrEqualTo(DeferredOidcResolution.MAX_TRACKED_SUBJECTS);
+        .isLessThanOrEqualTo(LogRateLimiter.MAX_TRACKED_KEYS);
   }
 
   @Test

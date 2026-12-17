@@ -13,6 +13,7 @@ import static io.camunda.security.validation.ErrorMessages.ERROR_MESSAGE_TOO_MAN
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public final class RoleValidator {
 
@@ -22,26 +23,29 @@ public final class RoleValidator {
     this.identifierValidator = identifierValidator;
   }
 
-  public List<String> validate(final String roleId, final String name) {
+  public List<String> validate(final @Nullable String roleId, final @Nullable String name) {
     final List<String> violations = new ArrayList<>();
     validateRoleId(roleId, violations);
     validateRoleName(name, violations);
     return violations;
   }
 
-  public List<String> validateMembers(final List<String> memberIds, final EntityType memberType) {
+  public List<String> validateMembers(
+      final @Nullable List<String> memberIds, final @Nullable EntityType memberType) {
     return identifierValidator.validateMembers(memberIds, memberType);
   }
 
   public List<String> validateMember(
-      final String roleId, final String memberId, final EntityType memberType) {
+      final @Nullable String roleId,
+      final @Nullable String memberId,
+      final @Nullable EntityType memberType) {
     final List<String> violations = new ArrayList<>();
     validateRoleId(roleId, violations);
     identifierValidator.validateMemberId(memberId, memberType, violations);
     return violations;
   }
 
-  private static void validateRoleName(final String name, final List<String> violations) {
+  private static void validateRoleName(final @Nullable String name, final List<String> violations) {
     if (name == null || name.isBlank()) {
       violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted("name"));
     } else if (name.length() > ValidationConstants.MAX_FIELD_LENGTH) {
@@ -51,7 +55,7 @@ public final class RoleValidator {
     }
   }
 
-  private void validateRoleId(final String id, final List<String> violations) {
+  private void validateRoleId(final @Nullable String id, final List<String> violations) {
     identifierValidator.validateId(id, "roleId", violations);
   }
 }

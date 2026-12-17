@@ -8,6 +8,7 @@
 package io.camunda.security.spring.security;
 
 import static io.camunda.security.spring.security.CamundaSecurityFilterChainConstants.LOGIN_URL;
+import static io.camunda.security.spring.security.CamundaSecurityFilterChainConstants.ORDER_DISCOVERY;
 import static io.camunda.security.spring.security.CamundaSecurityFilterChainConstants.ORDER_UNHANDLED;
 import static io.camunda.security.spring.security.CamundaSecurityFilterChainConstants.ORDER_UNPROTECTED;
 
@@ -15,6 +16,12 @@ import io.camunda.security.core.port.out.SecurityPathPort;
 import io.camunda.security.spring.CamundaSecurityLibraryProperties;
 import io.camunda.security.spring.cors.NoOpCorsConfigurationSource;
 import io.camunda.security.spring.csrf.CsrfProtectionRequestMatcher;
+import io.camunda.security.spring.discovery.DiscoveryDocumentBuilder;
+import io.camunda.security.spring.discovery.DiscoveryDocuments;
+import io.camunda.security.spring.discovery.DiscoveryFilter;
+import io.camunda.security.spring.discovery.DiscoveryRequestMatcher;
+import io.camunda.security.spring.oidc.ScopedClientRegistrationFactory;
+import io.camunda.security.spring.scope.ScopedSecurityDescriptors;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -29,7 +36,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.ExceptionHandlingConfigurer;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
@@ -49,6 +58,60 @@ import org.springframework.web.cors.CorsConfigurationSource;
 public class BaseSecurityConfiguration {
 
   private static final Logger LOG = LoggerFactory.getLogger(BaseSecurityConfiguration.class);
+
+  /**
+   * Serves {@code /.well-known/camunda-auth} at the root and at the base path of each scope
+   * (ADR-0056). The chain has no authentication filter, no session, no CSRF check, no request cache
+   * and no security context. It ignores the {@code Authorization} header, so a request with an
+   * expired token also gets the document. A host cannot replace or turn off the chain.
+   *
+   * <p>The chain makes each document one time, when it starts. If the bean {@link
+   * ScopedSecurityDescriptors} does not exist, only the root has a document.
+   */
+  @Bean
+  @Order(ORDER_DISCOVERY)
+  public SecurityFilterChain discoverySecurityFilterChain(
+      final HttpSecurity http,
+      final CamundaSecurityLibraryProperties properties,
+      final ObjectProvider<ScopedSecurityDescriptors> scopesProvider,
+      final ObjectProvider<ScopedClientRegistrationFactory> registrationFactoryProvider,
+      final ObjectProvider<HttpsRedirectCustomizer> httpsRedirectCustomizers,
+      final ObjectProvider<SecurityHeadersCustomizer> securityHeadersCustomizers)
+      throws Exception {
+    final var matcher =
+        new DiscoveryRequestMatcher(SecurityFilterChainSupport.pathMatcherBuilder(http));
+    // The builder only calls flatten, which does not use the servlet context path.
+    final var registrationFactory =
+        registrationFactoryProvider.getIfAvailable(ScopedClientRegistrationFactory::new);
+    final var documents =
+        DiscoveryDocuments.create(
+            new DiscoveryDocumentBuilder(registrationFactory),
+            properties.getAuthentication(),
+            scopesProvider.getIfAvailable(ScopedSecurityDescriptors::empty));
+    // After HeaderWriterFilter: the HTTPS redirect (ChannelProcessingFilter) and the headers
+    // apply, and before each filter that reads credentials, also one that a host adds with a
+    // Customizer<HttpSecurity>, so the Authorization header cannot reject the request.
+    http.securityMatcher(matcher)
+        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+        .addFilterAfter(new DiscoveryFilter(matcher, documents), HeaderWriterFilter.class)
+        .csrf(AbstractHttpConfigurer::disable)
+        .sessionManagement(AbstractHttpConfigurer::disable)
+        .securityContext(AbstractHttpConfigurer::disable)
+        .requestCache(AbstractHttpConfigurer::disable)
+        .formLogin(AbstractHttpConfigurer::disable)
+        .httpBasic(AbstractHttpConfigurer::disable)
+        .logout(AbstractHttpConfigurer::disable)
+        .anonymous(AbstractHttpConfigurer::disable);
+    SecurityFilterChainSupport.applyHttpsRedirectCustomizers(http, httpsRedirectCustomizers);
+    SecurityFilterChainSupport.setupSecureHeaders(http, properties.getHttpHeaders());
+    SecurityFilterChainSupport.applySecurityHeadersCustomizers(http, securityHeadersCustomizers);
+    // Last, so the Cache-Control of the filter is the only one. Only when the headers are still
+    // on: a host customizer can turn them off, and a call to headers() would turn them on again.
+    if (http.getConfigurer(HeadersConfigurer.class) != null) {
+      http.headers(headers -> headers.cacheControl(cache -> cache.disable()));
+    }
+    return http.build();
+  }
 
   @Bean
   @Order(ORDER_UNPROTECTED)

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "clients": [
+    {
+      "id": "saas",
+      "name": "Camunda SaaS",
+      "issuer": "https://login.cloud.example.com/",
+      "client_id": "shared-public-client",
+      "authorization_request": {
+        "scope": "openid offline_access",
+        "audience": "cloud.example"
+      },
+      "accepted_audiences": ["cloud.example"]
+    }
+  ]
+}

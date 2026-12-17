@@ -161,22 +161,6 @@ class ResourceAccessChecksTest {
           .extractingByKey(AuthorizationResourceType.PROCESS_DEFINITION.name(), as(LIST))
           .containsExactly("pd-1");
     }
-
-    @Test
-    void shouldIgnoreAuthorizationsWithoutResourceTypeIds() {
-      // given
-      final var withoutResourceType =
-          RequiredAuthorization.of(builder -> builder.resourceIds(List.of("x-1", "x-2")));
-      final var condition = AuthorizationConditions.single(withoutResourceType);
-      final var checks =
-          ResourceAccessChecks.of(AuthorizationCheck.enabled(condition), TenantCheck.disabled());
-
-      // when
-      final var result = checks.getAuthorizedResourceIdsByType();
-
-      // then
-      assertThat(result).isEmpty();
-    }
   }
 
   @Nested

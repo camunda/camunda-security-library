@@ -143,8 +143,12 @@ public final class WebAppAuthorizationCheckFilter extends OncePerRequestFilter {
       return;
     }
 
+    if (!authenticationProvider.hasAuthentication()) {
+      filterChain.doFilter(request, response);
+      return;
+    }
     final CamundaAuthentication authentication = authenticationProvider.getCamundaAuthentication();
-    if (authentication == null || authentication.isAnonymous()) {
+    if (authentication.isAnonymous()) {
       filterChain.doFilter(request, response);
       return;
     }

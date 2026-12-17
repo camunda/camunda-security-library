@@ -187,6 +187,12 @@
       "sourceType": "io.camunda.security.api.model.config.oidc.OidcConfiguration"
     },
     {
+      "name": "camunda.security.authentication.oidc.advertise",
+      "type": "java.lang.Boolean",
+      "sourceType": "io.camunda.security.api.model.config.oidc.OidcConfiguration",
+      "defaultValue": false
+    },
+    {
       "name": "camunda.security.authentication.oidc.assertion.kid-case",
       "type": "io.camunda.security.api.model.config.AssertionConfiguration$KidCase",
       "sourceType": "io.camunda.security.api.model.config.AssertionConfiguration"

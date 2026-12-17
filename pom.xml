@@ -13,7 +13,7 @@
 
     <groupId>io.camunda</groupId>
     <artifactId>camunda-security-library</artifactId>
-    <version>1.5.0-SNAPSHOT</version>
+    <version>3.1.1-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>Camunda Security Library</name>
@@ -41,8 +41,9 @@
         <errorprone.version>2.50.0</errorprone.version>
         <nullaway.version>0.14.4</nullaway.version>
         <testcontainers.version>2.0.5</testcontainers.version>
-        <nimbus-jose-jwt.version>10.11</nimbus-jose-jwt.version>
+        <nimbus-jose-jwt.version>10.11.1</nimbus-jose-jwt.version>
         <oauth2-oidc-sdk.version>11.39.1</oauth2-oidc-sdk.version>
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <plugin.version.enforcer>3.7.0</plugin.version.enforcer>
         <plugin.version.spotless>3.12.0</plugin.version.spotless>
         <plugin.version.google-java-format>1.35.0</plugin.version.google-java-format>
@@ -141,6 +142,16 @@
                 <artifactId>commons-validator</artifactId>
                 <version>1.11.0</version>
             </dependency>
+            <!--
+              Test-only. Validates the discovery document against its JSON Schema. 3.x
+              reads JSON with Jackson 3 (tools.jackson), the same version that the Spring
+              Boot BOM manages, so no extra Jackson version enters the build.
+            -->
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -150,7 +161,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.6.1</version>
+                    <version>3.7.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

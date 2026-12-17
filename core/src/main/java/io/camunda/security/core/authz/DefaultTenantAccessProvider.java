@@ -29,7 +29,7 @@ public final class DefaultTenantAccessProvider implements TenantAccessProvider {
   public TenantAccess resolveTenantAccess(final CamundaAuthentication authentication) {
     final var authenticatedTenantIds = authentication.authenticatedTenantIds();
     if (authenticatedTenantIds == null || authenticatedTenantIds.isEmpty()) {
-      return TenantAccess.denied(null);
+      return TenantAccess.denied(List.of());
     }
     return TenantAccess.allowed(authenticatedTenantIds);
   }
@@ -49,7 +49,7 @@ public final class DefaultTenantAccessProvider implements TenantAccessProvider {
   public TenantAccess hasTenantAccessByTenantId(
       final CamundaAuthentication authentication, final @Nullable String tenantId) {
     if (tenantId == null) {
-      return TenantAccess.denied(null);
+      return TenantAccess.denied(List.of());
     }
 
     final var authenticatedTenantIds = authentication.authenticatedTenantIds();

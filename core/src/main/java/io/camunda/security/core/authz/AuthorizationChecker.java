@@ -87,7 +87,7 @@ public final class AuthorizationChecker {
           final var scopes =
               scopeRepository.findAuthorizedScopes(
                   ownerIds,
-                  Objects.requireNonNull(authorization.resourceType()),
+                  authorization.resourceType(),
                   Objects.requireNonNull(authorization.permissionType()));
           LOG.debug(
               "Retrieved {} authorization scope(s) for resource type [{}], permission [{}]",
@@ -117,7 +117,7 @@ public final class AuthorizationChecker {
     }
     return scopeRepository.findAuthorizedScopes(
         Map.of(EntityType.ROLE, Set.of(roleId)),
-        Objects.requireNonNull(authorization.resourceType()),
+        authorization.resourceType(),
         Objects.requireNonNull(authorization.permissionType()));
   }
 
@@ -160,7 +160,7 @@ public final class AuthorizationChecker {
           final var scopes =
               scopeRepository.findAuthorizedPropertyScopes(
                   ownerIds,
-                  Objects.requireNonNull(authorization.resourceType()),
+                  authorization.resourceType(),
                   Objects.requireNonNull(authorization.permissionType()),
                   propertyNames);
           LOG.debug(
@@ -209,7 +209,7 @@ public final class AuthorizationChecker {
         ownerIds ->
             scopeRepository.hasAuthorizedScope(
                 ownerIds,
-                Objects.requireNonNull(authorization.resourceType()),
+                authorization.resourceType(),
                 Objects.requireNonNull(authorization.permissionType()),
                 List.of(
                     AuthorizationScope.WILDCARD.getResourceId(),

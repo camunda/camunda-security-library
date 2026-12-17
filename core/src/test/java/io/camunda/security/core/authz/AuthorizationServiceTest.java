@@ -200,10 +200,14 @@ class AuthorizationServiceTest {
   }
 
   @Test
-  void scopeCheckReturnsRightWhenResourceIdsIsEmpty() {
+  void scopeCheckWithoutResourceIdsAsksForTheWildcardScope() {
+    when(authorizationChecker.isAuthorized(eq(AuthorizationScope.WILDCARD), eq(alice), any()))
+        .thenReturn(true);
     final var req = RequiredAuthorization.of(b -> b.processDefinition().readProcessDefinition());
+
     assertThat(service(true, false).check(alice, req).isRight()).isTrue();
-    verifyNoInteractions(authorizationChecker);
+
+    verify(authorizationChecker).isAuthorized(eq(AuthorizationScope.WILDCARD), eq(alice), any());
   }
 
   @Test
@@ -242,17 +246,14 @@ class AuthorizationServiceTest {
   }
 
   @Test
-  void propertyCheckReturnsRightWhenNoPropertyNamesSet() {
+  void propertyCheckWithoutPropertyNamesDelegatesToTheResourceIdCheck() {
+    when(authorizationChecker.isAuthorized(eq(AuthorizationScope.id("t1")), eq(alice), any()))
+        .thenReturn(true);
     final var req = RequiredAuthorization.of(b -> b.userTask().readUserTask().resourceId("t1"));
-    assertThat(service(true, false).check(alice, req, "task-1").isRight()).isTrue();
-    verifyNoInteractions(authorizationChecker, propertyEvaluatorRegistry);
-  }
 
-  @Test
-  void propertyCheckReturnsRightWhenResourceTypeAndPropertyNamesAreNotSet() {
-    final var req = RequiredAuthorization.<String>of(b -> b.resourceId("t1"));
     assertThat(service(true, false).check(alice, req, "task-1").isRight()).isTrue();
-    verifyNoInteractions(authorizationChecker, propertyEvaluatorRegistry);
+
+    verifyNoInteractions(propertyEvaluatorRegistry);
   }
 
   @Test
@@ -426,6 +427,50 @@ class AuthorizationServiceTest {
     assertThatThrownBy(() -> service(true, false).check(Map.of("x", "y"), req))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Neither username claim");
+  }
+
+  // --- checks without resources ---
+
+  @Test
+  void everyCheckWithoutResourcesSkipsTheStoreWhenAuthorizationIsDisabled() {
+    // given
+    final var req = RequiredAuthorization.<String>of(b -> b.userTask().readUserTask());
+    final var service = service(false, false);
+
+    // when / then
+    assertThat(service.check(alice, req).isRight()).isTrue();
+    assertThat(service.check(Map.<String, Object>of("sub", "alice"), req).isRight()).isTrue();
+    assertThat(service.check(alice, req, "task-1").isRight()).isTrue();
+    verifyNoInteractions(authorizationChecker, propertyEvaluatorRegistry, membershipPort);
+  }
+
+  @Test
+  void claimsCheckWithoutResourceIdsResolvesTheClaims() {
+    // given
+    final var withoutIds = RequiredAuthorization.of(b -> b.userTask().readUserTask());
+    final var withId = RequiredAuthorization.of(b -> b.userTask().readUserTask().resourceId("t1"));
+    final var claimsWithoutPrincipal = Map.<String, Object>of("x", "y");
+
+    // when / then: the claims are resolved, as for a check with an ID
+    assertThatThrownBy(() -> service(true, false).check(claimsWithoutPrincipal, withId))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Neither username claim");
+    assertThatThrownBy(() -> service(true, false).check(claimsWithoutPrincipal, withoutIds))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Neither username claim");
+  }
+
+  @Test
+  void propertyCheckWithoutPropertyNamesRecordsLatencyOnce() {
+    // given
+    when(authorizationChecker.isAuthorized(any(), any(), any())).thenReturn(true);
+    final var req = RequiredAuthorization.of(b -> b.userTask().readUserTask().resourceId("t1"));
+
+    // when
+    serviceWithRecorder(true, false).check(alice, req, "task-1");
+
+    // then
+    verify(latencyRecorder, times(1)).record(anyLong());
   }
 
   // --- latency recorder ---

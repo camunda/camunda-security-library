@@ -53,12 +53,13 @@ class OidcCamundaUserServiceTest {
 
   @Test
   void returnsNullWhenAuthenticationAbsent() {
-    when(authenticationProvider.getCamundaAuthentication()).thenReturn(null);
+    when(authenticationProvider.hasAuthentication()).thenReturn(false);
     assertThat(service.getCurrentUser()).isNull();
   }
 
   @Test
   void returnsNullWhenAuthenticationIsAnonymous() {
+    when(authenticationProvider.hasAuthentication()).thenReturn(true);
     when(authenticationProvider.getCamundaAuthentication())
         .thenReturn(CamundaAuthentication.anonymous());
     assertThat(service.getCurrentUser()).isNull();
@@ -73,6 +74,7 @@ class OidcCamundaUserServiceTest {
                     .tenants(List.of("tenant-1", "tenant-2"))
                     .group("group-1")
                     .role("role-1"));
+    when(authenticationProvider.hasAuthentication()).thenReturn(true);
     when(authenticationProvider.getCamundaAuthentication()).thenReturn(authentication);
     when(authorizedComponentsPort.resolve(authentication)).thenReturn(List.of("operate", "admin"));
 

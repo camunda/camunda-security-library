@@ -64,8 +64,13 @@ This section contains detailed Architectural Decision Records (ADRs) for the Cam
 - [ADR-0049: A Spring-free client adds credentials to calls to CSL-protected services](../adr/0049-spring-free-client-for-csl-protected-services.md)
 - [ADR-0050: `TokenValidatorFactory` is final, and hosts add token checks through extra validators](../adr/0050-token-validator-factory-is-final.md)
 - [ADR-0051: The filter is the source of truth for a resource-access result](../adr/0051-filter-is-the-source-of-truth-for-resource-access.md)
-- [ADR-0052: Hosts own the authorization type catalogues; CSL reasons over abstract resource and permission types](../adr/0052-hosts-own-the-authorization-type-catalogues.md)
+- [ADR-0052: Hosts own the authorization type catalogues; CSL reasons over abstract resource and permission types](../adr/0052-hosts-own-the-authorization-type-catalogues.md) (rejected)
 - [ADR-0053: Declare nullness with JSpecify and check it with NullAway](../adr/0053-jspecify-nullness-and-nullaway.md)
+- [ADR-0054: Hub resource types get Zeebe-protocol counterparts, not a host-only category](../adr/0054-hub-resource-types-get-zeebe-protocol-counterparts.md)
+- [ADR-0055: An unreachable JWK Set answers 503 and is reported once per endpoint](../adr/0055-unreachable-jwk-set-answers-503.md)
+- [ADR-0056: CSL serves the public client discovery endpoint from its own security chain](../adr/0056-public-client-discovery-endpoint.md)
+- [ADR-0058: One shared access-management UI package, in its own repo, for Hub, the Orchestration Cluster and Optimize](../adr/0058-shared-access-management-ui-package.md)
+- [ADR-0059: Hosts read the principal claims from the authentication configuration](../adr/0059-hosts-read-principal-claims-from-the-authentication-configuration.md)
 
 ### 9.2 Vision documents (proposed, not yet decided)
 

@@ -1,12 +1,13 @@
 ---
-status: Accepted
+status: Superseded by ADR-0058
 ---
 
 # ADR-0002: Frontend integration approach for Hub and Orchestration Cluster Admin UI
 
 ## Status
 
-Accepted
+Superseded by [ADR-0058](0058-shared-access-management-ui-package.md), which keeps the npm
+package model but moves the package to its own repo and adds Optimize as a third product.
 
 ## Context
 

@@ -46,7 +46,7 @@ class DefaultTenantAccessProviderTest {
     assertThat(result.denied()).isTrue();
     assertThat(result.allowed()).isFalse();
     assertThat(result.wildcard()).isFalse();
-    assertThat(result.tenantIds()).isNull();
+    assertThat(result.tenantIds()).isEmpty();
   }
 
   @Test
@@ -61,7 +61,7 @@ class DefaultTenantAccessProviderTest {
     assertThat(result.denied()).isTrue();
     assertThat(result.allowed()).isFalse();
     assertThat(result.wildcard()).isFalse();
-    assertThat(result.tenantIds()).isNull();
+    assertThat(result.tenantIds()).isEmpty();
   }
 
   @Test
@@ -201,7 +201,7 @@ class DefaultTenantAccessProviderTest {
     assertThat(result.denied()).isTrue();
     assertThat(result.allowed()).isFalse();
     assertThat(result.wildcard()).isFalse();
-    assertThat(result.tenantIds()).isNull();
+    assertThat(result.tenantIds()).isEmpty();
   }
 
   record TenantOwnedTestResource(String id, String anotherValue, String tenantId)

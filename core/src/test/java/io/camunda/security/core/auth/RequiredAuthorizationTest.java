@@ -14,6 +14,7 @@ import static io.camunda.security.api.model.authz.PermissionType.READ;
 import static io.camunda.security.api.model.authz.PermissionType.READ_PROCESS_DEFINITION;
 import static io.camunda.security.api.model.authz.PermissionType.UPDATE_USER_TASK;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.camunda.security.api.model.authz.AuthorizationScope;
 import java.util.ArrayList;
@@ -31,6 +32,20 @@ class RequiredAuthorizationTest {
   }
 
   // ---------- compact constructor ----------
+
+  @Test
+  void compactConstructorRejectsMissingResourceType() {
+    assertThatThrownBy(() -> new RequiredAuthorization<>(null, READ, null, null, null, null, false))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("resourceType must be set");
+  }
+
+  @Test
+  void builderRejectsMissingResourceType() {
+    assertThatThrownBy(() -> RequiredAuthorization.of(b -> b.permissionType(READ)))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("resourceType must be set");
+  }
 
   @Test
   void compactConstructorPreservesNullResourceIds() {

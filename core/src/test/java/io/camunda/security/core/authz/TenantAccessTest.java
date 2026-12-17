@@ -8,13 +8,33 @@
 package io.camunda.security.core.authz;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class TenantAccessTest {
+
+  static Stream<Arguments> verdictsBuiltWithoutTenantIds() {
+    return Stream.of(
+        arguments("allowed", TenantAccess.allowed(null)),
+        arguments("denied", TenantAccess.denied(null)),
+        arguments("wildcard", TenantAccess.wildcard(null)),
+        arguments("constructor", new TenantAccess(true, false, null)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("verdictsBuiltWithoutTenantIds")
+  void shouldStoreMissingTenantIdsAsEmptyList(final String source, final TenantAccess access) {
+    // when - then
+    assertThat(access.tenantIds()).isEmpty();
+  }
 
   @Nested
   class IsAuthorizedForTenantId {

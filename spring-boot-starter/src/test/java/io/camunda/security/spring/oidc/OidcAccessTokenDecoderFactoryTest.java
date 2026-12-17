@@ -10,20 +10,29 @@ package io.camunda.security.spring.oidc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.source.JWKSetParseException;
+import com.nimbusds.jose.jwk.source.JWKSetRetrievalException;
+import com.nimbusds.jose.jwk.source.JWKSetUnavailableException;
 import io.camunda.security.api.model.config.oidc.OidcConfiguration;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.text.ParseException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
@@ -114,6 +123,61 @@ class OidcAccessTokenDecoderFactoryTest {
     final var wrapped = OidcAccessTokenDecoderFactory.wrapKeySourceFailuresAsBadJwt(delegate);
 
     assertThatThrownBy(() -> wrapped.decode("any-token")).isSameAs(original);
+  }
+
+  @ParameterizedTest
+  @MethodSource("jwksRetrievalFailures")
+  void shouldMapJwksRetrievalFailuresToIdentityProviderUnavailable(final KeySourceException cause) {
+    // given a delegate that fails like NimbusJwtDecoder when the JWK Set cannot be fetched, with a
+    // message that quotes the endpoint with credentials
+    final var original = new JwtException("decode failed: " + cause.getMessage(), cause);
+    final JwtDecoder delegate =
+        token -> {
+          throw original;
+        };
+    final var wrapped = OidcAccessTokenDecoderFactory.wrapKeySourceFailuresAsBadJwt(delegate);
+
+    // when the token is decoded
+    final var failure = catchThrowable(() -> wrapped.decode("any-token"));
+
+    // then the failure is an unavailable identity provider, and its message does not repeat the
+    // text of the cause
+    assertThat(failure)
+        .isInstanceOf(IdentityProviderUnavailableException.class)
+        .hasCause(cause)
+        .message()
+        .doesNotContain("s3cret");
+  }
+
+  static Stream<KeySourceException> jwksRetrievalFailures() {
+    return Stream.of(
+        new JWKSetRetrievalException(
+            "GET https://user:s3cret@idp.example.com/jwks failed",
+            new SocketTimeoutException("Read timed out")),
+        new JWKSetUnavailableException(
+            "Timeout while waiting for cache refresh (https://user:s3cret@idp.example.com/jwks)"));
+  }
+
+  @Test
+  void shouldKeepAnUnparsableJwkSetAsAServerError() {
+    // given the endpoint answered, but not with a JWK Set. Retrying does not help, so the answer
+    // stays a server error rather than a retryable 503
+    final var original =
+        new JwtException(
+            "decode failed",
+            new JWKSetParseException("Unable to parse JWK Set", new ParseException("bad", 0)));
+    final JwtDecoder delegate =
+        token -> {
+          throw original;
+        };
+
+    final var wrapped = OidcAccessTokenDecoderFactory.wrapKeySourceFailuresAsBadJwt(delegate);
+
+    // when the token is decoded
+    final var failure = catchThrowable(() -> wrapped.decode("any-token"));
+
+    // then the original failure is rethrown unchanged
+    assertThat(failure).isSameAs(original);
   }
 
   @Test

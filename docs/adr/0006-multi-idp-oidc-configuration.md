@@ -1,5 +1,5 @@
 ---
-status: Accepted (partially superseded by ADR-0046 and ADR-0050)
+status: Accepted (partially superseded by ADR-0046, ADR-0050 and ADR-0055)
 ---
 
 # ADR-0006: Additive multi-IdP OIDC configuration with an issuer-aware `JwtDecoder`
@@ -8,7 +8,7 @@ status: Accepted (partially superseded by ADR-0046 and ADR-0050)
 
 ## Status
 
-Accepted. Partially superseded by [ADR-0046](0046-resilient-jwks-refresh-and-timeouts.md): only the `JWKSource` construction settings (`refreshAheadCache(false)` and Nimbus's default HTTP timeouts) are replaced. Partially superseded by [ADR-0050](0050-token-validator-factory-is-final.md): ADR-0050 replaces only the per-registration clock skew override in the consequences. Every other decision in this record stays in force.
+Accepted. Partially superseded by [ADR-0046](0046-resilient-jwks-refresh-and-timeouts.md): only the `JWKSource` construction settings (`refreshAheadCache(false)` and Nimbus's default HTTP timeouts) are replaced. Partially superseded by [ADR-0050](0050-token-validator-factory-is-final.md): ADR-0050 replaces only the per-registration clock skew override in the consequences. Partially superseded by [ADR-0055](0055-unreachable-jwk-set-answers-503.md): ADR-0055 replaces only points 2 and 5 of `CompositeJWKSource.get`, the WARN for each failed source and the rethrow of the last failure. Every other decision in this record stays in force.
 
 ## Context
 

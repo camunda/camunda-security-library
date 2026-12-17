@@ -11,6 +11,8 @@ import io.camunda.security.api.context.CamundaAuthenticationConverter;
 import io.camunda.security.api.context.CamundaAuthenticationHolder;
 import io.camunda.security.api.context.CamundaAuthenticationProvider;
 import io.camunda.security.api.model.CamundaAuthentication;
+import io.camunda.security.api.model.exception.CamundaAuthenticationException;
+import io.camunda.security.api.model.exception.MissingCamundaAuthenticationException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,8 +36,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
  *       with the current Spring {@link Authentication} (which may be {@code null}). This path also
  *       covers unauthenticated requests where an {@code UnprotectedCamundaAuthenticationConverter}
  *       is active and produces an anonymous {@link CamundaAuthentication}.
- *   <li><b>No authentication:</b> If the converter returns {@code null}, the holder is cleared and
- *       {@code null} is returned to the caller.
+ *   <li><b>No authentication:</b> If the converter returns {@code null}, the holder is cleared.
+ *       {@link #getCamundaAuthentication()} then throws {@link
+ *       MissingCamundaAuthenticationException}, and {@link #hasAuthentication()} returns {@code
+ *       false}.
  * </ol>
  *
  * <p>After a successful converter call the result is stored in the holder so that subsequent calls
@@ -71,11 +75,28 @@ public class DefaultCamundaAuthenticationProvider implements CamundaAuthenticati
    *       {@code null} result clears the holder.
    * </ul>
    *
-   * @return the resolved {@link CamundaAuthentication}, or {@code null} if neither the holder nor
-   *     the converter can produce one
+   * @return the resolved {@link CamundaAuthentication}
+   * @throws MissingCamundaAuthenticationException if neither the holder nor the converter can
+   *     produce one
+   * @throws CamundaAuthenticationException if the converter cannot convert the Spring
+   *     authentication
    */
   @Override
-  public @Nullable CamundaAuthentication getCamundaAuthentication() {
+  public CamundaAuthentication getCamundaAuthentication() {
+    final var result = resolve();
+    if (result == null) {
+      throw new MissingCamundaAuthenticationException(
+          "No camunda authentication available for the current request");
+    }
+    return result;
+  }
+
+  @Override
+  public boolean hasAuthentication() {
+    return resolve() != null;
+  }
+
+  private @Nullable CamundaAuthentication resolve() {
     final var springBasedAuthentication = SecurityContextHolder.getContext().getAuthentication();
 
     final var fromHolder = holder.get();

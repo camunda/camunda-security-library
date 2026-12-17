@@ -26,9 +26,8 @@ import org.springframework.util.StringUtils;
  * response client builds {@code invalid_token_response} descriptions from that message; and an IdP
  * may echo request parameters into {@code error_description}.
  *
- * <p>Shared by {@code RefreshTokenRevocationLogoutHandler} and {@code OAuth2RefreshTokenFilter}, so
- * the two places that report a failed exchange with the token or revocation endpoint apply one
- * policy.
+ * <p>Used wherever a failed exchange with an identity provider is logged, such as the token,
+ * revocation and JWK Set endpoints, so every place applies one policy.
  */
 public final class FailureDescription {
 

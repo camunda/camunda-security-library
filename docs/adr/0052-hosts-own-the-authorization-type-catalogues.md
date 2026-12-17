@@ -4,7 +4,7 @@
 
 **Deciders**: Ben Sheppard (Ben-Sheppard), Bojan Mudric (bmudric), Steve Pascoe (StevePascoe)
 
-**Status**: Accepted (1.4.0). This ADR supersedes [ADR-0008](0008-authz-enum-ownership-and-layered-usage.md).
+**Status**: Rejected. The team accepted this ADR for 1.4.0, and then rejected it before the implementation merged. The migration has too many steps and needs too much work for the current team capacity. [ADR-0008](0008-authz-enum-ownership-and-layered-usage.md) stays in effect: CSL keeps the complete set of resource types and permission types for all hosts. The goal of host-owned catalogues stays. A later epic in the centralized governance stream examines it again.
 
 **Purpose**: Defines which layer owns the resource-type and permission-type catalogues, and how CSL evaluates authorization without knowledge of the concrete types.
 

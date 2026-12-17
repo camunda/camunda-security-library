@@ -40,7 +40,8 @@ import org.testcontainers.utility.MountableFile;
  * <p>The realm {@code csl-public} holds the user {@code alice}, a public client that uses the
  * authorization code flow with PKCE, and three confidential clients with a service account. The
  * realm {@code csl-confidential} holds a confidential client for the login tests, and serves as a
- * second issuer.
+ * second issuer. The realm {@code csl-discovery} holds the public client {@code c8ctl} with the
+ * optional client scope {@code camunda-api}, for the test of the discovery document.
  *
  * <p>These tests need Docker. {@code ./mvnw verify} runs them, and {@code ./mvnw verify -DskipITs}
  * leaves them out.
@@ -49,6 +50,7 @@ public final class KeycloakTestServer {
 
   public static final String PUBLIC_REALM = "csl-public";
   public static final String CONFIDENTIAL_REALM = "csl-confidential";
+  public static final String DISCOVERY_REALM = "csl-discovery";
   public static final String USERNAME = "alice";
   public static final String PASSWORD = "s3cret";
 
@@ -69,6 +71,9 @@ public final class KeycloakTestServer {
           .withCopyFileToContainer(
               MountableFile.forClasspathResource("keycloak/csl-confidential-realm.json"),
               "/opt/keycloak/data/import/csl-confidential-realm.json")
+          .withCopyFileToContainer(
+              MountableFile.forClasspathResource("keycloak/csl-discovery-realm.json"),
+              "/opt/keycloak/data/import/csl-discovery-realm.json")
           .withCommand("start-dev", "--import-realm")
           .waitingFor(
               Wait.forHttp("/realms/" + PUBLIC_REALM + "/.well-known/openid-configuration")

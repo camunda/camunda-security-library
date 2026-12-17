@@ -12,6 +12,7 @@ import static io.camunda.security.validation.ErrorMessages.ERROR_MESSAGE_EMPTY_A
 import io.camunda.security.api.model.authz.EntityType;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public final class GroupValidator {
 
@@ -21,30 +22,34 @@ public final class GroupValidator {
     this.identifierValidator = identifierValidator;
   }
 
-  public List<String> validate(final String groupId, final String name) {
+  public List<String> validate(final @Nullable String groupId, final @Nullable String name) {
     final List<String> violations = new ArrayList<>();
     validateGroupId(groupId, violations);
     validateGroupName(name, violations);
     return violations;
   }
 
-  public List<String> validateMembers(final List<String> memberIds, final EntityType memberType) {
+  public List<String> validateMembers(
+      final @Nullable List<String> memberIds, final @Nullable EntityType memberType) {
     return identifierValidator.validateMembers(memberIds, memberType);
   }
 
   public List<String> validateMember(
-      final String groupId, final String memberId, final EntityType memberType) {
+      final @Nullable String groupId,
+      final @Nullable String memberId,
+      final @Nullable EntityType memberType) {
     final List<String> violations = new ArrayList<>();
     validateGroupId(groupId, violations);
     identifierValidator.validateMemberId(memberId, memberType, violations);
     return violations;
   }
 
-  private void validateGroupId(final String id, final List<String> violations) {
+  private void validateGroupId(final @Nullable String id, final List<String> violations) {
     identifierValidator.validateGroupId(id, violations);
   }
 
-  private static void validateGroupName(final String name, final List<String> violations) {
+  private static void validateGroupName(
+      final @Nullable String name, final List<String> violations) {
     if (name == null || name.isBlank()) {
       violations.add(ERROR_MESSAGE_EMPTY_ATTRIBUTE.formatted("name"));
     } else if (name.length() > ValidationConstants.MAX_FIELD_LENGTH) {
