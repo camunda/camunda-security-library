@@ -93,22 +93,24 @@ jobs:
           # file paths, the package and build files, the tests, and this workflow file (so that a
           # change of the matrix tests itself).
           PLATFORM_SENSITIVE='^(typescript/security-client/(src/store/|src/defaults\.ts$|package(-lock)?\.json$|tests/|tsup\.config\.ts$|tsconfig[^/]*\.json$)|\.github/workflows/security-client\.yml$)'
+          # Use here-strings, not "echo | grep -q": with pipefail, grep -q can end the pipe early and
+          # echo then fails with SIGPIPE on a long file list, which reads as "no match".
           changed=true
           full=true
           unknown=false
           if [ "$EVENT" = "pull_request" ]; then
             files=$(git diff --name-only HEAD^1 HEAD)
             full=false
-            if echo "$LABELS" | grep -q '"ci:full-matrix"'; then
+            if grep -q '"ci:full-matrix"' <<<"$LABELS"; then
               full=true
-            elif echo "$files" | grep -Eq "$PLATFORM_SENSITIVE"; then
+            elif grep -Eq "$PLATFORM_SENSITIVE" <<<"$files"; then
               full=true
             fi
           elif [ "$EVENT" = "push" ]; then
             # All commits of the push: compare the old tip with the new tip. The old tip is
             # outside the shallow clone for a push of many commits, so fetch it. If it is
             # all zeros (a new branch) or cannot be fetched (a forced push), run everything.
-            if ! echo "$BEFORE" | grep -Eq '^[0-9a-f]*[1-9a-f][0-9a-f]*$' \
+            if ! grep -Eq '^[0-9a-f]*[1-9a-f][0-9a-f]*$' <<<"$BEFORE" \
               || ! git fetch --no-tags --depth=1 origin "$BEFORE"; then
               echo "The old tip '$BEFORE' is not available. Run everything."
               unknown=true
@@ -116,7 +118,7 @@ jobs:
               files=$(git diff --name-only "$BEFORE" "$SHA")
             fi
           fi
-          if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && ! echo "$files" | grep -Eq "$RELEVANT"; then
+          if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && ! grep -Eq "$RELEVANT" <<<"$files"; then
             changed=false
           fi
           linux='{"os":"ubuntu-latest","node":"22.20.0"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"24"}'
