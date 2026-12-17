@@ -1,4 +1,4 @@
-# ADR-0056: Hosts read the principal claims from the authentication configuration
+# ADR-0059: Hosts read the principal claims from the authentication configuration
 
 **DRI**: Patrick Wunderlich (p-wunderlich)
 
