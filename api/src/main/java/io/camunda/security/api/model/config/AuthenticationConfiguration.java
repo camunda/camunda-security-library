@@ -211,7 +211,7 @@ public class AuthenticationConfiguration {
   /**
    * The principal claims of the provider with a registration ID. For each claim, this uses the
    * value of the provider if it sets one. Else it uses the value of the default slot ({@code
-   * oidc.*}), and else the default. See ADR-0034 and ADR-0056.
+   * oidc.*}), and else the default. See ADR-0034 and ADR-0059.
    *
    * <p>A host that builds claim converters itself must use this method, or {@link
    * #defaultPrincipalClaims()}. The getters of {@link OidcConfiguration} give the defaults for a

@@ -29,7 +29,7 @@ public record OidcPrincipalClaims(
    * <p>A host that has an {@link io.camunda.security.api.model.config.AuthenticationConfiguration}
    * uses its {@code getPrincipalClaims(String)} or {@code defaultPrincipalClaims()} instead. These
    * pair the provider with the default slot of the same configuration. A host that pairs a provider
-   * with the default slot of another configuration uses this method. See ADR-0056.
+   * with the default slot of another configuration uses this method. See ADR-0059.
    *
    * @param provider the configuration of the provider
    * @param defaultSlot the default slot of the same scope, which holds the global claims
