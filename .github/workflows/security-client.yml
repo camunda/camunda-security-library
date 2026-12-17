@@ -75,9 +75,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge commit of a pull request and its first parent (the base branch) for the diff.
-          # A push fetches the old tip in the script, so the job keeps the token for `git fetch`.
+          # A push fetches the old tip in the script. The repository is public, so no token is needed.
           fetch-depth: 2
-          persist-credentials: true
+          persist-credentials: false
       - id: select
         name: Select the systems
         working-directory: .
