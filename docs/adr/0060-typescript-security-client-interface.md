@@ -33,7 +33,7 @@ Which functions, which data and which errors does the package expose?
 
 **D1. Each function is `fn(input, ctx)`.** Inputs and results are plain, serializable objects. The package reads no environment variable and no argument. It does not read the working directory. It does not print, prompt or exit. The host gives all host data in `ctx`.
 
-**D2. The key is the only handle of the host, and the key is opaque to the client.** `login` returns the key. The host stores only the key, for example with its profile. The package has no session object. The host can give its own key. Without a key from the host, the key is the issuer, the client ID and all request parameters. c8ctl uses the ID of the profile as the key, and its own key for Hub.
+**D2. The key is the only handle of the host, and the key is opaque to the client.** `login` returns the key. The host stores only the key, for example with its profile. The package has no object that the host keeps. A stored login is the stored data of one key. The host can give its own key. Without a key from the host, the key is the issuer, the client ID and all request parameters. c8ctl uses the ID of the profile as the key, and its own key for Hub.
 
 **D3. The token file of a key holds all data for later calls.** The name of the file is the SHA-256 hash of the key. The file also holds the key itself. The file holds:
 
@@ -55,14 +55,14 @@ export function login(input: LoginInput, ctx: AuthContext): Promise<LoginResult>
 export function getAccessToken(input: GetAccessTokenInput, ctx: AuthContext): Promise<AccessTokenResult>;
 export function logout(input: { key: string }, ctx: AuthContext): Promise<LogoutResult>;
 export function logoutAll(input: Record<string, never>, ctx: AuthContext): Promise<LogoutAllResult>;
-export function listSessions(input: Record<string, never>, ctx: AuthContext): Promise<ListSessionsResult>;
+export function listLogins(input: Record<string, never>, ctx: AuthContext): Promise<ListLoginsResult>;
 export function defaultTokenDir(env: Record<string, string | undefined>, platform: string): string;
 
 export type LoginInput =
   | {
       url: string;          // component URL; the package reads its discovery document
       key?: string;         // key of the host; the default is described in D2
-      id?: string;          // selects one advertised client
+      id?: string;          // ID of the CSL registration (not the OAuth client ID); selects one advertised client
       allowHttp?: boolean;  // allows http for hosts that are not loopback hosts
       port?: number;        // one fixed loopback port, for an IdP that needs it
       prompt?: "login";     // asks the IdP for credentials; sent for this login only
@@ -94,12 +94,12 @@ export type LogoutEntry = { fileHash: string; key?: string } & (
 );
 export interface LogoutAllResult { entries: LogoutEntry[] }
 
-export interface ListSessionsResult {
-  sessions: SessionInfo[];
+export interface ListLoginsResult {
+  logins: StoredLogin[];
   unreadable: { fileHash: string }[]; // reported, never skipped silently
 }
 // A subset of D3 with no tokens and no endpoints.
-export interface SessionInfo {
+export interface StoredLogin {
   key: string;
   url: string;
   issuer: string;
@@ -113,11 +113,11 @@ export interface SessionInfo {
 
 `identity` comes from the claims of the ID token if the IdP returns one. Otherwise it comes from the access token (`sub`, `iss`). The package does not verify the signature, so a host uses the values for display only.
 
-`login({ url, key?, id? })` reads the discovery document and starts the browser login. It checks the host of `url` against `ctx.allowedHosts` of the issuer of the selected client. A host that is not on the list gives `host-not-allowed`. The login returns the key, the identity and the expiry. A login for an existing key replaces the stored data only after the new token passes the check of [#927](https://github.com/camunda/camunda-security-library/issues/927). `login({ key })` starts a browser login from the stored data and does the same host check for the stored `url`. If the key has no stored data, it fails with `login-required`. Then the host calls `login({ url, key })`.
+`login({ url, key?, id? })` reads the discovery document and starts the browser login. The host selects a client by `id`, the ID of the CSL registration. The package skips a discovery entry that has no `id`, no `issuer` or no `client_id`. It checks the host of `url` against `ctx.allowedHosts` of the issuer of the selected client. A host that is not on the list gives `host-not-allowed`. The login returns the key, the identity and the expiry. A login for an existing key replaces the stored data only after the new token passes the check of [#927](https://github.com/camunda/camunda-security-library/issues/927). `login({ key })` starts a browser login from the stored data and does the same host check for the stored `url`. If the key has no stored data, it fails with `login-required`. Then the host calls `login({ url, key })`.
 
 `getAccessToken` makes sure that the host of `targetUrl` is allowed for the issuer ([#954](https://github.com/camunda/camunda-security-library/issues/954)). It refuses an http `targetUrl` that is not a loopback URL, unless the stored `allowHttp` is set. Then it returns the stored token if it is valid. If the access token expired, it refreshes the token at the token endpoint and reads no discovery document. If the IdP rejects the refresh, or no refresh is possible, it fails with `login-required`. If the refresh request fails for a network error, a 5xx answer or a 429 answer, it fails with `refresh-failed` and keeps the stored tokens.
 
-`logout({ key })` revokes the refresh token and removes the file of the key. `logoutAll` does this for each file. If the revocation fails, the package still removes the file. It reports a warning in the result and as an event. One failure in `logoutAll`, for example `lock-timeout`, does not stop the other files. A corrupt or unreadable file stays on disk and appears as `unreadable`. `listSessions` gives the key and the stored data of each readable file, with no tokens.
+`logout({ key })` revokes the refresh token and removes the file of the key. `logoutAll` does this for each file. Both remove the stored login. They do not end the session at the IdP. If the revocation fails, the package still removes the file. It reports a warning in the result and as an event. One failure in `logoutAll`, for example `lock-timeout`, does not stop the other files. A corrupt or unreadable file stays on disk and appears as `unreadable`. `listLogins` gives each stored login (the key and its stored data) of each readable file, with no tokens.
 
 **D5. `AuthContext` holds all host data.**
 
@@ -187,7 +187,7 @@ export interface AuthErrorData { code: AuthErrorCode; message: string; details: 
 | `discovery-not-found` | The component answers 404 for the discovery document. | `{ url }` |
 | `discovery-failed` | The discovery request failed: network error, 5xx answer or invalid JSON. | `{ url; status?: number }` |
 | `no-clients` | The document has no client. | `{ url }` |
-| `multiple-clients` | The document has more than one client and the input has no `id`. | `{ clients: { id?: string; name?: string; issuer: string; clientId: string }[] }` |
+| `multiple-clients` | The document has more than one client and the input has no `id`. | `{ clients: { id: string; name?: string; issuer: string; clientId: string }[] }` |
 | `client-not-found` | The input `id` matches no advertised client. | `{ id: string; available: string[] }` |
 | `unsupported-version` | A `version` is higher than the known version, in the document or in the token file. The package does not change the file. | `{ source: "discovery" \| "token-file"; found: number; supported: number }` |
 | `idp-request-failed` | The package cannot read the OpenID configuration, or the code exchange fails: network error, 5xx answer or an OAuth error answer. | `{ step: "openid-configuration" \| "code-exchange"; status?: number; error?: string }` |
@@ -212,7 +212,7 @@ src/
   index.ts      public functions and types only
   context.ts    AuthContext
   errors.ts     AuthError and the codes
-  services/     login, getAccessToken, logout, logoutAll, listSessions
+  services/     login, getAccessToken, logout, logoutAll, listLogins
   discovery/    read and check /.well-known/camunda-auth
   oidc/         OpenID configuration, PKCE, authorization URL, token exchange, refresh, revocation, iss and aud check
   loopback/     listener and the static pages
@@ -222,7 +222,7 @@ src/
 
 ## Alternatives Considered
 
-- **A session object that the host keeps.** Rejected. It is not plain data, and the host must store more than one value. The key is a string that the host stores with its profile.
+- **An object that the host keeps.** Rejected. It is not plain data, and the host must store more than one value. The key is a string that the host stores with its profile.
 - **The issuer and the client ID as the key.** Rejected. A physical tenant and the root share both values and need different tokens. The host knows which one it wants.
 - **Error codes of c8ctl.** Rejected. The package must not know its hosts. The host maps the codes.
 - **`instanceof AuthError` for the check.** Rejected. It fails with two builds of the package.
@@ -233,7 +233,7 @@ src/
 
 - c8ctl wraps each function with no adapter logic. It maps each `AuthErrorCode` to a `C8ctlError` code and each `AuthEvent` to a `C8ctlEvent`.
 - The host stores one string for each login. The host must keep it, because the package does not find a token without it. A host that loses the key calls `login` again.
-- `listSessions` gives no tokens, so a host can show the sessions with no risk of a leak.
+- `listLogins` gives no tokens, so a host can show the stored logins with no risk of a leak.
 - A new error code is a change of the public interface. A host that uses an exhaustive check of `code` must handle it. The package uses a `0.x` version, and consumers pin an exact version.
 - A file with a newer `version` blocks an older client until the user updates it. The older client does not change the file, so the newer client still works.
 - The package does not run in a browser or in an Electron renderer. It needs a file system and a loopback listener.
