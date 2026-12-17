@@ -1,0 +1,822 @@
+import assert from "node:assert";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import addFormatsModule from "ajv-formats";
+import { discoverClient } from "../src/discovery/index.ts";
+import {
+  type AnyAuthError,
+  type AuthErrorCode,
+  isAuthError,
+} from "../src/errors.ts";
+import {
+  fakeFetch,
+  jsonResponse,
+  type Responder,
+} from "./helpers/fake-fetch.ts";
+import { SCHEMAS_DIR } from "./helpers/paths.ts";
+
+const SCHEMA_DIR = join(SCHEMAS_DIR, "camunda-auth", "v1");
+const EXAMPLES_DIR = join(SCHEMA_DIR, "examples");
+interface ExampleClient {
+  id: string;
+  name?: string;
+  issuer: string;
+  client_id: string;
+  authorization_request?: Record<string, string | string[]>;
+  accepted_audiences?: string[];
+}
+interface ExampleDoc {
+  version: number;
+  clients: ExampleClient[];
+}
+const readJson = (path: string): ExampleDoc =>
+  JSON.parse(readFileSync(path, "utf8"));
+const example = (name: string): ExampleDoc =>
+  readJson(join(EXAMPLES_DIR, `${name}.json`));
+
+const URL_OF_COMPONENT = "https://oc.example.com";
+const DISCOVERY_URL = "https://oc.example.com/.well-known/camunda-auth";
+
+const doc = (clients: unknown[], extra: object = {}) => ({
+  version: 1,
+  clients,
+  ...extra,
+});
+const client = (extra: object = {}) => ({
+  id: "a",
+  issuer: "https://idp.example.com",
+  client_id: "cli",
+  ...extra,
+});
+
+async function discover(
+  responder: Responder,
+  input: { url?: string; id?: string } = {},
+  signal?: AbortSignal,
+) {
+  const fake = fakeFetch(responder);
+  const promise = discoverClient(
+    { url: URL_OF_COMPONENT, ...input },
+    { fetch: fake.fetch, signal },
+  );
+  return { promise, calls: fake.calls };
+}
+
+async function rejection(promise: Promise<unknown>): Promise<AnyAuthError> {
+  try {
+    await promise;
+  } catch (error) {
+    assert.ok(isAuthError(error), `not an AuthError: ${String(error)}`);
+    return error;
+  }
+  throw new assert.AssertionError({ message: "The promise did not reject." });
+}
+
+async function failsWith(
+  responder: Responder,
+  code: AuthErrorCode,
+  input: { url?: string; id?: string } = {},
+): Promise<AnyAuthError> {
+  const { promise } = await discover(responder, input);
+  const error = await rejection(promise);
+  assert.strictEqual(error.code, code);
+  return error;
+}
+
+const answer = (body: unknown) => () => jsonResponse(body);
+
+describe("discovery: request", () => {
+  test("appends the well-known path", async () => {
+    const { promise, calls } = await discover(answer(doc([client()])));
+    await promise;
+    assert.deepStrictEqual(
+      calls.map((c) => c.url),
+      [DISCOVERY_URL],
+    );
+  });
+
+  test("removes a trailing slash", async () => {
+    const { promise, calls } = await discover(answer(doc([client()])), {
+      url: "https://oc.example.com/base/",
+    });
+    const result = await promise;
+    assert.strictEqual(
+      calls[0]?.url,
+      "https://oc.example.com/base/.well-known/camunda-auth",
+    );
+    assert.strictEqual(result.componentUrl, "https://oc.example.com/base");
+  });
+
+  test("keeps a path without a trailing slash", async () => {
+    const { promise, calls } = await discover(answer(doc([client()])), {
+      url: "https://oc.example.com/physical-tenants/t1",
+    });
+    await promise;
+    assert.strictEqual(
+      calls[0]?.url,
+      "https://oc.example.com/physical-tenants/t1/.well-known/camunda-auth",
+    );
+  });
+
+  test("sends no Authorization header and passes the signal", async () => {
+    const controller = new AbortController();
+    const { promise, calls } = await discover(
+      answer(doc([client()])),
+      {},
+      controller.signal,
+    );
+    await promise;
+    const headers = new Headers(calls[0]?.init?.headers);
+    assert.strictEqual(headers.has("authorization"), false);
+    assert.strictEqual(calls[0]?.init?.signal, controller.signal);
+  });
+
+  test("uses the global fetch when the context has none", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      jsonResponse(doc([client()]))) as typeof fetch;
+    try {
+      const result = await discoverClient({ url: URL_OF_COMPONENT }, {});
+      assert.strictEqual(result.client.id, "a");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe("discovery: URL of the component", () => {
+  const requested = async (url: string): Promise<string | undefined> => {
+    const { promise, calls } = await discover(answer(doc([client()])), { url });
+    const result = await promise;
+    assert.strictEqual(
+      result.discoveryUrl,
+      calls[0]?.url,
+      "the result names the URL that was requested",
+    );
+    return calls[0]?.url;
+  };
+
+  test("strips a fragment", async () => {
+    assert.strictEqual(
+      await requested("https://oc.example.com/base#section"),
+      "https://oc.example.com/base/.well-known/camunda-auth",
+    );
+  });
+
+  test("treats the part before /.well-known/camunda-auth as the component URL", async () => {
+    for (const url of [
+      "https://oc.example.com/base/.well-known/camunda-auth",
+      "https://oc.example.com/base/.well-known/camunda-auth/",
+    ]) {
+      const { promise, calls } = await discover(answer(doc([client()])), {
+        url,
+      });
+      const result = await promise;
+      assert.strictEqual(
+        calls[0]?.url,
+        "https://oc.example.com/base/.well-known/camunda-auth",
+      );
+      assert.strictEqual(result.componentUrl, "https://oc.example.com/base");
+    }
+  });
+
+  test("accepts http, a port and an origin without a path", async () => {
+    assert.strictEqual(
+      await requested("http://localhost:8080/"),
+      "http://localhost:8080/.well-known/camunda-auth",
+    );
+  });
+
+  const rejected: [string, string][] = [
+    ["a user name and a password", "https://user:s3cret@oc.example.com"],
+    ["a user name", "https://token@oc.example.com/base"],
+    ["a query", "https://oc.example.com/base?access_token=s3cret"],
+    ["ftp", "ftp://oc.example.com"],
+    ["file", "file:///etc/passwd"],
+    ["javascript", "javascript:alert(1)"],
+    ["not a URL", "oc.example.com"],
+    ["an empty string", ""],
+  ];
+  for (const [name, url] of rejected) {
+    test(`rejects ${name} before any request, and does not echo secrets`, async () => {
+      const { promise, calls } = await discover(answer(doc([client()])), {
+        url,
+      });
+      const error = await rejection(promise);
+      assert.strictEqual(error.code, "discovery-failed");
+      assert.strictEqual(calls.length, 0);
+      const text = JSON.stringify({ m: error.message, d: error.details });
+      for (const secret of ["s3cret", "user:", "token@", "access_token"]) {
+        assert.ok(!text.includes(secret), `${secret} in ${text}`);
+      }
+    });
+  }
+
+  test("an error names the cleaned URL", async () => {
+    const error = await failsWith(
+      () => new Response("", { status: 500 }),
+      "discovery-failed",
+      { url: "https://oc.example.com/base#frag" },
+    );
+    assert.deepStrictEqual(error.details, {
+      url: "https://oc.example.com/base/.well-known/camunda-auth",
+      status: 500,
+    });
+  });
+});
+
+describe("discovery: redirects, body and abort", () => {
+  test("asks fetch to fail on a redirect", async () => {
+    const { promise, calls } = await discover(answer(doc([client()])));
+    await promise;
+    assert.strictEqual(calls[0]?.init?.redirect, "error");
+  });
+
+  test("a redirect that fetch refuses gives discovery-failed", async () => {
+    const cause = new TypeError("fetch failed");
+    const error = await failsWith(({ init }) => {
+      assert.strictEqual(init?.redirect, "error");
+      throw cause;
+    }, "discovery-failed");
+    assert.strictEqual(error.cause, cause);
+  });
+
+  const oneMiB = 1024 * 1024;
+  const padded = (bytes: number): string =>
+    JSON.stringify({ version: 1, clients: [client()], pad: "x".repeat(bytes) });
+
+  test("reads a body just under the limit", async () => {
+    const text = padded(oneMiB - 1000);
+    assert.ok(text.length < oneMiB);
+    const { promise } = await discover(() => new Response(text));
+    assert.strictEqual((await promise).client.id, "a");
+  });
+
+  test("discovery-failed for a content-length above the limit, without a read", async () => {
+    // The body is a small valid document, so only the header can make this fail.
+    let cancelled = false;
+    const valid = new TextEncoder().encode(padded(10));
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(valid);
+        controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const error = await failsWith(
+      () =>
+        new Response(body, {
+          headers: { "content-length": String(oneMiB + 1) },
+        }),
+      "discovery-failed",
+    );
+    assert.ok(error.message.includes("larger"));
+    assert.ok(cancelled, "the stream is cancelled");
+  });
+
+  test("discovery-failed for a stream above the limit, with no content-length", async () => {
+    let cancelled = false;
+    const chunk = new Uint8Array(64 * 1024).fill(32);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        // The stream ends after 4 MiB, so a missing limit fails the test and does not hang it.
+        if (sent >= 4 * oneMiB) {
+          controller.close();
+          return;
+        }
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const error = await failsWith(() => new Response(body), "discovery-failed");
+    assert.ok(error.message.includes("larger"));
+    assert.ok(cancelled, "the stream is cancelled");
+  });
+
+  test("aborted when the abort happens while the body is read", async () => {
+    const controller = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        controller.signal.addEventListener("abort", () =>
+          stream.error(new DOMException("aborted", "AbortError")),
+        );
+      },
+      pull() {
+        controller.abort();
+        return new Promise(() => undefined);
+      },
+    });
+    const { promise } = await discover(
+      () => new Response(body),
+      {},
+      controller.signal,
+    );
+    const error = await rejection(promise);
+    assert.strictEqual(error.code, "aborted");
+  });
+
+  test("cancels the body of a 404 and of a non-2xx answer", async () => {
+    for (const status of [404, 500]) {
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled = true;
+        },
+      });
+      await failsWith(
+        () => new Response(body, { status }),
+        status === 404 ? "discovery-not-found" : "discovery-failed",
+      );
+      assert.ok(cancelled, `status ${status}`);
+    }
+  });
+});
+
+describe("discovery: errors", () => {
+  test("discovery-not-found for 404", async () => {
+    const error = await failsWith(
+      () => new Response("", { status: 404 }),
+      "discovery-not-found",
+    );
+    assert.deepStrictEqual(error.details, { url: DISCOVERY_URL });
+  });
+
+  test("discovery-failed for a network error keeps the cause", async () => {
+    const cause = new TypeError("fetch failed");
+    const error = await failsWith(() => {
+      throw cause;
+    }, "discovery-failed");
+    assert.deepStrictEqual(error.details, { url: DISCOVERY_URL });
+    assert.strictEqual(error.cause, cause);
+  });
+
+  for (const status of [500, 503, 401, 403]) {
+    test(`discovery-failed for status ${status}`, async () => {
+      const error = await failsWith(
+        () => new Response("", { status }),
+        "discovery-failed",
+      );
+      assert.deepStrictEqual(error.details, { url: DISCOVERY_URL, status });
+    });
+  }
+
+  test("discovery-failed for invalid JSON, with the status", async () => {
+    const error = await failsWith(
+      () => new Response("<html>", { status: 200 }),
+      "discovery-failed",
+    );
+    assert.deepStrictEqual(error.details, { url: DISCOVERY_URL, status: 200 });
+    assert.ok(error.cause instanceof SyntaxError);
+  });
+
+  for (const [name, body] of [
+    ["null", null],
+    ["an array", []],
+    ["a string", "x"],
+    ["an object without clients", { version: 1 }],
+    ["clients that is not an array", { version: 1, clients: {} }],
+    ["no version", { clients: [] }],
+    ["a version that is not a whole number", { version: "1", clients: [] }],
+    ["a version of 1.5", { version: 1.5, clients: [] }],
+    ["a version of 0", { version: 0, clients: [] }],
+  ] as const) {
+    test(`discovery-failed for a body that is ${name}`, async () => {
+      await failsWith(answer(body), "discovery-failed");
+    });
+  }
+
+  test("no-clients for an empty list", async () => {
+    const error = await failsWith(answer(doc([])), "no-clients");
+    assert.deepStrictEqual(error.details, { url: DISCOVERY_URL });
+  });
+
+  test("unsupported-version for a version above 1, before the clients check", async () => {
+    const error = await failsWith(
+      answer({ version: 2, shape: "new" }),
+      "unsupported-version",
+    );
+    assert.deepStrictEqual(error.details, {
+      source: "discovery",
+      found: 2,
+      supported: 1,
+    });
+  });
+
+  test("multiple-clients lists the clients", async () => {
+    const error = await failsWith(
+      answer(
+        doc([client({ name: "One" }), client({ id: "b", client_id: "other" })]),
+      ),
+      "multiple-clients",
+    );
+    assert.deepStrictEqual(error.details, {
+      clients: [
+        {
+          id: "a",
+          name: "One",
+          issuer: "https://idp.example.com",
+          clientId: "cli",
+        },
+        { id: "b", issuer: "https://idp.example.com", clientId: "other" },
+      ],
+    });
+  });
+
+  test("client-not-found lists the available ids (two clients)", async () => {
+    const error = await failsWith(
+      answer(doc([client(), client({ id: "b" })])),
+      "client-not-found",
+      { id: "zzz" },
+    );
+    assert.deepStrictEqual(error.details, {
+      id: "zzz",
+      available: ["a", "b"],
+    });
+  });
+
+  test("client-not-found for one client and a wrong id", async () => {
+    await failsWith(answer(doc([client()])), "client-not-found", { id: "x" });
+  });
+
+  test("aborted when the signal is aborted before the call", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { promise, calls } = await discover(
+      answer(doc([client()])),
+      {},
+      controller.signal,
+    );
+    assert.strictEqual((await rejection(promise)).code, "aborted");
+    assert.strictEqual(calls.length, 0);
+  });
+
+  test("aborted when the abort happens during the fetch", async () => {
+    const controller = new AbortController();
+    const { promise } = await discover(
+      ({ init }) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+          controller.abort();
+        }),
+      {},
+      controller.signal,
+    );
+    const error = await rejection(promise);
+    assert.strictEqual(error.code, "aborted");
+    assert.ok(error.cause instanceof DOMException);
+  });
+
+  test("aborted when a fetch ignores the signal and the abort comes first", async () => {
+    const controller = new AbortController();
+    const { promise } = await discover(
+      () => {
+        controller.abort();
+        return jsonResponse(doc([client()]));
+      },
+      {},
+      controller.signal,
+    );
+    assert.strictEqual((await rejection(promise)).code, "aborted");
+  });
+});
+
+describe("discovery: selection and normalization", () => {
+  test("one client and no id gives that client", async () => {
+    const { promise } = await discover(
+      answer(
+        doc([
+          client({
+            name: "N",
+            authorization_request: { scope: "openid", audience: "x" },
+            accepted_audiences: ["x"],
+          }),
+        ]),
+      ),
+    );
+    const result = await promise;
+    assert.deepStrictEqual(result, {
+      componentUrl: URL_OF_COMPONENT,
+      discoveryUrl: DISCOVERY_URL,
+      client: {
+        id: "a",
+        name: "N",
+        issuer: "https://idp.example.com",
+        clientId: "cli",
+        authorizationRequest: { scope: "openid", audience: "x" },
+        acceptedAudiences: ["x"],
+      },
+    });
+  });
+
+  test("defaults for missing optional members", async () => {
+    const { promise } = await discover(answer(doc([client()])));
+    const { client: selected } = await promise;
+    assert.deepStrictEqual(selected, {
+      id: "a",
+      issuer: "https://idp.example.com",
+      clientId: "cli",
+      authorizationRequest: {},
+      acceptedAudiences: [],
+    });
+    assert.ok(!("name" in selected));
+  });
+
+  test("an id selects one of several clients", async () => {
+    const { promise } = await discover(
+      answer(doc([client(), client({ id: "b", client_id: "second" })])),
+      { id: "b" },
+    );
+    assert.strictEqual((await promise).client.clientId, "second");
+  });
+
+  test("ignores unknown members at each level", async () => {
+    const { promise } = await discover(
+      answer({
+        ...doc([client({ future: { x: 1 } })]),
+        extra: true,
+      }),
+    );
+    assert.strictEqual((await promise).client.id, "a");
+  });
+});
+
+describe("discovery: skip rule", () => {
+  const invalid: [string, unknown][] = [
+    ["no id", { issuer: "https://i", client_id: "c" }],
+    ["no issuer", { id: "x", client_id: "c" }],
+    ["no client_id", { id: "x", issuer: "https://i" }],
+    [
+      "an id that is not a string",
+      { id: 1, issuer: "https://i", client_id: "c" },
+    ],
+    ["an issuer that is not a string", { id: "x", issuer: 1, client_id: "c" }],
+    [
+      "a client_id that is not a string",
+      { id: "x", issuer: "https://i", client_id: {} },
+    ],
+    ["an empty id", { id: "", issuer: "https://i", client_id: "c" }],
+    ["an empty issuer", { id: "x", issuer: "", client_id: "c" }],
+    ["an empty client_id", { id: "x", issuer: "https://i", client_id: "" }],
+    ["a null entry", null],
+    ["a string entry", "x"],
+    ["an array entry", []],
+  ];
+
+  for (const [name, entry] of invalid) {
+    test(`skips an entry with ${name}`, async () => {
+      const { promise } = await discover(
+        answer(doc([entry, client({ id: "good" })])),
+      );
+      assert.strictEqual((await promise).client.id, "good");
+    });
+
+    test(`gives no-clients when the only entry has ${name}`, async () => {
+      await failsWith(answer(doc([entry])), "no-clients");
+    });
+  }
+
+  test("a skipped entry does not count for multiple-clients or the available list", async () => {
+    const { promise } = await discover(
+      answer(doc([{ issuer: "https://i", client_id: "c" }, client()])),
+    );
+    assert.strictEqual((await promise).client.id, "a");
+    const error = await failsWith(
+      answer(doc([{ issuer: "https://i", client_id: "c" }, client()])),
+      "client-not-found",
+      { id: "x" },
+    );
+    assert.deepStrictEqual(error.details, { id: "x", available: ["a"] });
+  });
+
+  test("keeps the first entry when two entries share an id", async () => {
+    const { promise } = await discover(
+      answer(
+        doc([client({ client_id: "first" }), client({ client_id: "second" })]),
+      ),
+    );
+    assert.strictEqual((await promise).client.clientId, "first");
+  });
+});
+
+describe("discovery: authorization_request", () => {
+  const request = async (authorization_request: unknown) => {
+    const { promise } = await discover(
+      answer(doc([client({ authorization_request })])),
+    );
+    return (await promise).client.authorizationRequest;
+  };
+
+  test("keeps strings and arrays of strings", async () => {
+    assert.deepStrictEqual(
+      await request({
+        scope: "openid offline_access",
+        resource: ["https://a.example.com", "https://b.example.com"],
+        audience: "api",
+        clusterid: "c1",
+        empty: [],
+      }),
+      {
+        scope: "openid offline_access",
+        resource: ["https://a.example.com", "https://b.example.com"],
+        audience: "api",
+        clusterid: "c1",
+        empty: [],
+      },
+    );
+  });
+
+  test("drops a key with another value type and keeps the client", async () => {
+    assert.deepStrictEqual(
+      await request({
+        scope: "openid",
+        num: 1,
+        flag: true,
+        nothing: null,
+        map: { a: "b" },
+        mixed: ["a", 1],
+      }),
+      { scope: "openid" },
+    );
+  });
+
+  test("scope is always a string: an array scope is dropped", async () => {
+    assert.deepStrictEqual(
+      await request({ scope: ["openid"], audience: "a" }),
+      {
+        audience: "a",
+      },
+    );
+  });
+
+  test("a value that is not an object gives an empty request", async () => {
+    for (const value of [null, "x", ["scope"], 5]) {
+      assert.deepStrictEqual(await request(value), {});
+    }
+  });
+
+  test("a key named __proto__ stays plain data", async () => {
+    const { promise } = await discover(
+      () =>
+        new Response(
+          '{"version":1,"clients":[{"id":"a","issuer":"https://i","client_id":"c","authorization_request":{"__proto__":"x","scope":"s"}}]}',
+        ),
+    );
+    const parsed = (await promise).client.authorizationRequest;
+    assert.strictEqual(Object.getPrototypeOf(parsed), Object.prototype);
+    assert.deepStrictEqual(Object.keys(parsed).sort(), ["__proto__", "scope"]);
+  });
+
+  test("drops the parameters that the client owns", async () => {
+    const owned = [
+      "response_type",
+      "client_id",
+      "redirect_uri",
+      "state",
+      "nonce",
+      "code_challenge",
+      "code_challenge_method",
+      "response_mode",
+      "request",
+      "request_uri",
+      "prompt",
+    ];
+    const params = Object.fromEntries(owned.map((k) => [k, "evil"]));
+    assert.deepStrictEqual(
+      await request({
+        ...params,
+        scope: "openid",
+        audience: "a",
+        prompt_x: "ok",
+      }),
+      { scope: "openid", audience: "a", prompt_x: "ok" },
+    );
+  });
+
+  test("accepted_audiences keeps only strings", async () => {
+    const { promise } = await discover(
+      answer(doc([client({ accepted_audiences: ["a", 1, "b"] })])),
+    );
+    assert.deepStrictEqual((await promise).client.acceptedAudiences, [
+      "a",
+      "b",
+    ]);
+    const { promise: other } = await discover(
+      answer(doc([client({ accepted_audiences: "a" })])),
+    );
+    assert.deepStrictEqual((await other).client.acceptedAudiences, []);
+  });
+
+  test("name that is not a string is left out", async () => {
+    const { promise } = await discover(answer(doc([client({ name: 5 })])));
+    assert.ok(!("name" in (await promise).client));
+  });
+});
+
+describe("discovery: the examples of the schema", () => {
+  const names = readdirSync(EXAMPLES_DIR)
+    .filter((n) => n.endsWith(".json"))
+    .map((n) => n.slice(0, -".json".length));
+
+  test("there are examples", () => {
+    assert.ok(names.length >= 4);
+  });
+
+  const expectedIds: Record<string, string[]> = {
+    "public-client": ["oidc"],
+    "shared-saas-client": ["saas"],
+    "two-clients-same-issuer": ["cli", "modeler"],
+    "no-clients": [],
+  };
+
+  for (const name of names) {
+    test(`${name}: the parser gives the documented result`, async () => {
+      const body = example(name);
+      const ids: string[] =
+        expectedIds[name] ?? assert.fail(`no expectation for ${name}`);
+      if (ids.length === 0) {
+        await failsWith(answer(body), "no-clients");
+        return;
+      }
+      if (ids.length > 1) {
+        const error = await failsWith(answer(body), "multiple-clients");
+        assert.deepStrictEqual(
+          (error.details as { clients: { id: string }[] }).clients.map(
+            (c) => c.id,
+          ),
+          ids,
+        );
+      }
+      for (const id of ids) {
+        const { promise } = await discover(answer(body), { id });
+        const { client: selected } = await promise;
+        const source =
+          body.clients.find((c) => c.id === id) ?? assert.fail(`no ${id}`);
+        assert.strictEqual(selected.id, source.id);
+        assert.strictEqual(selected.name, source.name);
+        assert.strictEqual(selected.issuer, source.issuer);
+        assert.strictEqual(selected.clientId, source.client_id);
+        assert.deepStrictEqual(
+          selected.authorizationRequest,
+          source.authorization_request,
+        );
+        assert.deepStrictEqual(
+          selected.acceptedAudiences,
+          source.accepted_audiences,
+        );
+      }
+    });
+  }
+
+  test("a single-client example needs no id", async () => {
+    const { promise } = await discover(answer(example("public-client")));
+    assert.strictEqual((await promise).client.id, "oidc");
+  });
+});
+
+describe("discovery: the JSON Schema", () => {
+  // The CommonJS export of ajv-formats lands in `default` under Node.js ESM.
+  const addFormats = ((addFormatsModule as unknown as { default?: unknown })
+    .default ?? addFormatsModule) as (ajv: Ajv2020) => Ajv2020;
+  // Format assertion is on, so that a resource that is not an absolute URI fails.
+  const ajv = addFormats(new Ajv2020({ strict: true, validateFormats: true }));
+  const validate = ajv.compile(readJson(join(SCHEMA_DIR, "schema.json")));
+
+  for (const file of readdirSync(EXAMPLES_DIR).filter((n) =>
+    n.endsWith(".json"),
+  )) {
+    test(`${file} is valid`, () => {
+      const ok = validate(readJson(join(EXAMPLES_DIR, file)));
+      assert.ok(ok, JSON.stringify(validate.errors));
+    });
+  }
+
+  test("a resource that is not an absolute URI is invalid", () => {
+    const bad = doc([
+      client({ authorization_request: { resource: ["not a uri"] } }),
+    ]);
+    assert.strictEqual(validate(bad), false);
+    assert.ok(
+      validate.errors?.some((e) => e.keyword === "format"),
+      JSON.stringify(validate.errors),
+    );
+  });
+
+  test("a relative resource is invalid", () => {
+    assert.strictEqual(
+      validate(
+        doc([client({ authorization_request: { resource: ["/api"] } })]),
+      ),
+      false,
+    );
+  });
+});

@@ -24,6 +24,29 @@ The package is for Node.js. It does not run in a browser.
 - The package uses no code from other folders of the repository. It uses only `schemas/`. A test
   checks this for `src` and for the packed package.
 
+## Errors
+
+A function of the package fails with an `AuthError`. It is a subclass of `Error`. It has a stable
+`code`, a `details` object and, if there is one, a `cause`. The codes are in `AUTH_ERROR_CODES`.
+A check of `code` narrows the type of `details`.
+
+```ts
+import { isAuthError } from "@camunda8/security-client";
+
+try {
+  await someFunction(input, ctx);
+} catch (error) {
+  if (isAuthError(error) && error.code === "multiple-clients") {
+    console.log(error.details.clients);
+  }
+}
+```
+
+Use `isAuthError`, not `instanceof`. `isAuthError` also works when the ES module build and the
+CommonJS build of the package are both loaded. Before an error crosses a process boundary, such as
+Electron IPC, call `toAuthErrorData(error)`. It gives a plain object with `code`, `message` and
+`details`. The package puts no token in an error.
+
 ## Build and test
 
 Run the commands in this folder.
