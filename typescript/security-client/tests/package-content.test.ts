@@ -27,6 +27,8 @@ function isInside(parent: string, child: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+const toPosix = (path: string): string => path.replace(/\\/g, "/");
+
 const isAllowedPath = (path: string): boolean =>
   isInside(PACKAGE_DIR, path) || isInside(SCHEMAS_DIR, path);
 
@@ -52,7 +54,8 @@ async function bundleInputs(): Promise<string[]> {
   await build({
     config: false,
     silent: true,
-    entry: [join(SRC_DIR, "index.ts")],
+    // tsup matches `entry` with a glob library, which needs forward slashes (also on Windows).
+    entry: [toPosix(join(SRC_DIR, "index.ts"))],
     format: ["esm", "cjs"],
     platform: "node",
     target: "node22",
@@ -68,7 +71,8 @@ async function bundleInputs(): Promise<string[]> {
   )) {
     const metafile = JSON.parse(readFileSync(join(outDir, name), "utf8"));
     for (const input of Object.keys(metafile.inputs)) {
-      inputs.add(resolve(PACKAGE_DIR, input));
+      // esbuild writes input paths relative to the working directory, with forward slashes.
+      inputs.add(resolve(process.cwd(), input));
     }
   }
   assert.ok(
