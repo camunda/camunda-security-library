@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { describe, test } from "node:test";
+import { describe, mock, test } from "node:test";
 import { isAuthError } from "../../src/errors.ts";
 import { MAX_BODY_BYTES } from "../../src/internal/http.ts";
 import { readOpenIdConfiguration } from "../../src/oidc/openid-configuration.ts";
@@ -110,5 +110,44 @@ describe("readOpenIdConfiguration", () => {
       1000,
     );
     assert.strictEqual(https.revocationEndpoint, `${ISSUER}/revoke`);
+  });
+
+  test("a cancel right after the body is parsed gives aborted, not idp-request-failed", async () => {
+    const controller = new AbortController();
+    const realParse = JSON.parse;
+    const parse = mock.method(JSON, "parse", (text: string) => {
+      const value = realParse(text);
+      controller.abort();
+      return value;
+    });
+    try {
+      await assert.rejects(
+        readOpenIdConfiguration(
+          ISSUER,
+          false,
+          {
+            fetch: (() => Promise.resolve(jsonResponse({}))) as typeof fetch,
+            signal: controller.signal,
+          },
+          1000,
+        ),
+        (error) => isAuthError(error) && error.code === "aborted",
+      );
+    } finally {
+      parse.mock.restore();
+    }
+  });
+
+  test("the status of the answer goes into the error of a document that does not fit", async () => {
+    const odd = (() =>
+      Promise.resolve(new Response("{}", { status: 203 }))) as typeof fetch;
+    await assert.rejects(
+      readOpenIdConfiguration(ISSUER, false, { fetch: odd }, 1000),
+      (error) => {
+        assert.ok(isAuthError(error) && error.code === "idp-request-failed");
+        assert.strictEqual(error.details.status, 203);
+        return true;
+      },
+    );
   });
 });

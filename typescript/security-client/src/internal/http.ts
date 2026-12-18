@@ -12,7 +12,7 @@ import { safeCause } from "./plain.ts";
  */
 export const REQUEST_TIMEOUT_MS = 10_000;
 
-/** The largest answer that the package reads from a token endpoint. */
+/** The largest answer that the package reads: a token response, or a discovery or OpenID document. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 export interface FormAnswer {
@@ -282,8 +282,8 @@ async function readJsonText(
 }
 
 /**
- * Get a JSON document, with the status of the answer. The request has no `Authorization` header and no redirect. The body has a
- * size limit and the time limit. The function throws `aborted` when the host signal fires, in
+ * Get a JSON document, with the status of the answer. The request has no `Authorization` header
+ * and no redirect. The body has a size limit and the time limit. The function throws `aborted` when the host signal fires, in
  * every step, before it reports another failure. Any other failure goes through `fail`, which
  * returns the error that the caller wants. The response text never reaches `fail`, because the
  * message of a JSON error can hold a part of it.
