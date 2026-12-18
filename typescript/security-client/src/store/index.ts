@@ -1,0 +1,190 @@
+/**
+ * The token store: one file for each key, with its own lock. Internal. The login (#927) uses
+ * `saveLogin` and `readLogin`. See ADR-0060, decision D3.
+ */
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import type { AuthContext } from "../context.ts";
+import { AuthError, isAuthError } from "../errors.ts";
+import { resolveInternals, type StoreInternals } from "./internals.ts";
+import { FILE_NAME_PATTERN, fileHashOf, tokenFileName } from "./key.ts";
+import { type HeldLock, type LockOwner, withLock } from "./lock.ts";
+import {
+  failed,
+  prepareDir,
+  readFileSafe,
+  removeFile,
+  removeTempFiles,
+  writeFileAtomic,
+} from "./safe-fs.ts";
+import { FILE_VERSION, parseTokenFile, type TokenFile } from "./schema.ts";
+
+export type { StoreInternals } from "./internals.ts";
+export { defaultKey, fileHashOf } from "./key.ts";
+export type { HeldLock, LockOwner } from "./lock.ts";
+export type { TokenFile } from "./schema.ts";
+
+type StoreContext = Pick<AuthContext, "tokenDir" | "signal">;
+
+export type ReadResult =
+  | { kind: "missing" }
+  /** The file is corrupt or no data. It means "logged out". The store never removes it. */
+  | { kind: "unreadable" }
+  /** The file has a newer `version`. The store never changes it. */
+  | { kind: "newer"; found: number }
+  | { kind: "ok"; file: TokenFile };
+
+export const ownerOf = (key: string): LockOwner => ({
+  hash: fileHashOf(key),
+  key,
+});
+
+/** The error for a file with a newer version. */
+export const unsupportedVersion = (
+  found: number,
+): AuthError<"unsupported-version"> =>
+  new AuthError(
+    "unsupported-version",
+    `The token file has the version ${found}. This client knows the version ${FILE_VERSION}. Update the client.`,
+    { source: "token-file", found, supported: FILE_VERSION },
+  );
+
+/**
+ * Read the token file of a hash. It needs no lock, because a write replaces the file with one
+ * rename. A directory that does not exist gives `missing`.
+ *
+ * @throws AuthError `storage-unsafe` or `storage-failed`.
+ */
+export function readLogin(
+  ctx: StoreContext,
+  hash: string,
+  internals?: StoreInternals,
+): ReadResult {
+  const env = resolveInternals(internals);
+  if (!prepareDir(ctx.tokenDir, false, "read", env)) {
+    return { kind: "missing" };
+  }
+  const raw = readFileSafe(join(ctx.tokenDir, tokenFileName(hash)), env);
+  if (raw.kind !== "text") {
+    return raw;
+  }
+  const parsed = parseTokenFile(raw.text);
+  if (parsed.kind === "invalid") {
+    return { kind: "unreadable" };
+  }
+  if (parsed.kind === "newer") {
+    return parsed;
+  }
+  // The name of the file must match the key inside. Else another file was renamed to this name.
+  return fileHashOf(parsed.file.key) === hash ? parsed : { kind: "unreadable" };
+}
+
+/** Write the file of a key. The caller holds the lock of the key. */
+export async function writeLogin(
+  ctx: Pick<AuthContext, "tokenDir">,
+  file: TokenFile,
+  internals?: StoreInternals,
+): Promise<void> {
+  const env = resolveInternals(internals);
+  prepareDir(ctx.tokenDir, true, "write", env);
+  const hash = fileHashOf(file.key);
+  removeTempFiles(ctx.tokenDir, hash);
+  // No signal: a cancel by the host must not stop a write that holds a rotated refresh token.
+  await writeFileAtomic(
+    ctx.tokenDir,
+    tokenFileName(hash),
+    `${JSON.stringify(file)}\n`,
+    env,
+  );
+}
+
+/** Remove the file of a hash. The caller holds the lock of the key. */
+export async function removeLogin(
+  ctx: Pick<AuthContext, "tokenDir">,
+  hash: string,
+  internals?: StoreInternals,
+): Promise<void> {
+  const env = resolveInternals(internals);
+  removeTempFiles(ctx.tokenDir, hash);
+  await removeFile(join(ctx.tokenDir, tokenFileName(hash)), env);
+}
+
+/** Run `fn` while this process holds the lock of the key. */
+export function withLoginLock<T>(
+  ctx: StoreContext,
+  who: LockOwner,
+  fn: (lock: HeldLock) => Promise<T>,
+  internals?: StoreInternals,
+): Promise<T> {
+  return withLock(
+    ctx.tokenDir,
+    who,
+    resolveInternals(internals),
+    ctx.signal,
+    fn,
+  );
+}
+
+/**
+ * Write the login of a key and replace all stored data of the key. It holds the lock of the key.
+ * The login (#927) calls it after the new token passes the check.
+ *
+ * A file of the key that is corrupt is replaced. A file with a newer version is not changed: the
+ * call fails with `unsupported-version`. A file with an unsafe mode or owner is replaced too,
+ * because the write is a rename of a new file with the mode 0600, and a rename never follows a
+ * link.
+ */
+export function saveLogin(
+  ctx: StoreContext,
+  file: TokenFile,
+  internals?: StoreInternals,
+): Promise<void> {
+  return withLoginLock(
+    ctx,
+    ownerOf(file.key),
+    (lock) => {
+      refuseNewerFile(ctx, ownerOf(file.key).hash, internals);
+      lock.assertHeld();
+      return writeLogin(ctx, file, internals);
+    },
+    internals,
+  );
+}
+
+function refuseNewerFile(
+  ctx: StoreContext,
+  hash: string,
+  internals: StoreInternals | undefined,
+): void {
+  let existing: ReadResult;
+  try {
+    existing = readLogin(ctx, hash, internals);
+  } catch (error) {
+    if (isAuthError(error) && error.code === "storage-unsafe") {
+      return;
+    }
+    throw error;
+  }
+  if (existing.kind === "newer") {
+    throw unsupportedVersion(existing.found);
+  }
+}
+
+/** The hashes of all token files. Lock files and temporary files do not count. Sorted. */
+export function listHashes(
+  ctx: StoreContext,
+  internals?: StoreInternals,
+): string[] {
+  const env = resolveInternals(internals);
+  if (!prepareDir(ctx.tokenDir, false, "read", env)) {
+    return [];
+  }
+  try {
+    return readdirSync(ctx.tokenDir)
+      .filter((name) => FILE_NAME_PATTERN.test(name))
+      .map((name) => name.slice(0, -".json".length))
+      .sort();
+  } catch (cause) {
+    throw failed(ctx.tokenDir, "read", cause);
+  }
+}

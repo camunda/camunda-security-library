@@ -1,0 +1,150 @@
+/** A small form POST with a size limit and a time limit, for the token and revocation endpoints. */
+import type { AuthContext } from "../context.ts";
+
+/** The largest answer that the package reads from a token endpoint. */
+export const MAX_BODY_BYTES = 1024 * 1024;
+
+export interface FormAnswer {
+  response: Response;
+  /**
+   * Fires on the time limit only. A cancel by the host ends the request until the answer has
+   * arrived, and no longer after that. Use this signal for the read of the body, so that a cancel
+   * by the host cannot cut off an answer that holds a rotated refresh token.
+   */
+  signal: AbortSignal;
+}
+
+/**
+ * Wait for the answer of `fetch`, or for `signal`. A `fetch` that ignores the signal cannot hang
+ * the call. If the answer arrives late, the function drops it.
+ */
+async function raceWithSignal(
+  pending: Promise<Response>,
+  signal: AbortSignal,
+): Promise<Response> {
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) {
+      onAbort();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+  pending.then(
+    (late) => {
+      if (signal.aborted) {
+        discard(late);
+      }
+    },
+    () => undefined,
+  );
+  try {
+    return await Promise.race([pending, aborted]);
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
+/**
+ * Send a form. A redirect is an error, because it could send the secrets in the form to another
+ * host. The request gets no `Authorization` header (the client is public).
+ */
+export async function postForm(
+  url: string,
+  form: Record<string, string>,
+  ctx: Pick<AuthContext, "fetch" | "signal">,
+  timeoutMs: number,
+): Promise<FormAnswer> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const host = new AbortController();
+  const onHost = () => host.abort(ctx.signal?.reason);
+  if (ctx.signal?.aborted) {
+    onHost();
+  }
+  ctx.signal?.addEventListener("abort", onHost, { once: true });
+  const request = AbortSignal.any([host.signal, timeout]);
+  const doFetch = ctx.fetch ?? globalThis.fetch;
+  try {
+    const response = await raceWithSignal(
+      doFetch(url, {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams(form).toString(),
+        redirect: "error",
+        signal: request,
+      }),
+      request,
+    );
+    return { response, signal: timeout };
+  } finally {
+    ctx.signal?.removeEventListener("abort", onHost);
+  }
+}
+
+/**
+ * Free the connection of an answer that the package does not read. The cancel starts but nothing
+ * waits for it: the cancel of one branch of a tee waits for the other branch, so it can never
+ * settle.
+ */
+export function discard(response: Response): void {
+  // The answer is dropped. A failed cancel changes nothing for the caller.
+  response.body?.cancel().catch(() => undefined);
+}
+
+async function readChunks(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): Promise<string | undefined> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * Read the body up to {@link MAX_BODY_BYTES}. It returns `undefined` for a body that is too large.
+ * A fired signal cancels the reader, so a stream that ignores the signal cannot hang the call. The
+ * function throws when the stream fails.
+ */
+export async function readLimitedText(
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<string | undefined> {
+  const declared = Number(response.headers.get("content-length"));
+  if (declared > MAX_BODY_BYTES) {
+    discard(response);
+    return undefined;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    return "";
+  }
+  const onAbort = () => {
+    reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    if (signal?.aborted) {
+      onAbort();
+    }
+    return await readChunks(reader);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+}

@@ -4,6 +4,8 @@
  */
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
+import { throwIfAborted } from "../internal/abort.ts";
+import { discard, MAX_BODY_BYTES, readLimitedText } from "../internal/http.ts";
 import {
   type DiscoveredClient,
   parseDocument,
@@ -11,6 +13,9 @@ import {
 } from "./document.ts";
 
 export type { DiscoveredClient, RequestParameters } from "./document.ts";
+
+/** The largest answer that the package reads. A real document is a few KiB. */
+export { MAX_BODY_BYTES };
 
 export interface DiscoveryInput {
   /** The URL of the component. */
@@ -29,18 +34,6 @@ export interface DiscoveryResult {
 type DiscoveryContext = Pick<AuthContext, "fetch" | "signal">;
 
 const WELL_KNOWN_PATH = "/.well-known/camunda-auth";
-
-/** The largest answer that the package reads. A real document is a few KiB. */
-export const MAX_BODY_BYTES = 1024 * 1024;
-
-const aborted = (cause?: unknown): AuthError<"aborted"> =>
-  new AuthError("aborted", "The call was cancelled.", {}, { cause });
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) {
-    throw aborted(signal.reason);
-  }
-}
 
 /** The text for `details.url` when the input is not a usable URL. It never echoes the input. */
 const UNUSABLE_URL = "(invalid URL)";
@@ -87,15 +80,6 @@ function componentUrlOf(input: string): string {
   return `${url.origin}${path}`;
 }
 
-/**
- * Free the connection of an answer that the package does not read. The cancel starts but is not
- * awaited: the cancel of one branch of a tee waits for the other branch, so it can never settle.
- */
-function discard(response: Response): void {
-  // The answer is dropped. A failed cancel changes nothing for the caller.
-  response.body?.cancel().catch(() => undefined);
-}
-
 /** Send the request. A failure gives `aborted` or `discovery-failed`. */
 async function request(
   discoveryUrl: string,
@@ -122,59 +106,6 @@ async function request(
   }
 }
 
-/** Read chunks up to {@link MAX_BODY_BYTES}. Cancels the stream when the body is larger. */
-async function readChunks(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-): Promise<string | undefined> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      reader.cancel().catch(() => undefined);
-      return undefined;
-    }
-    chunks.push(value);
-  }
-  // TextDecoder strips a leading byte-order mark, like Response.json().
-  return new TextDecoder("utf-8").decode(Buffer.concat(chunks));
-}
-
-/**
- * Read the body up to {@link MAX_BODY_BYTES}. An abort cancels the reader, so a stream that
- * ignores the signal cannot hang the call. The caller checks the signal after the read.
- */
-async function readText(
-  response: Response,
-  signal: AbortSignal | undefined,
-): Promise<string | undefined> {
-  const declared = Number(response.headers.get("content-length"));
-  if (declared > MAX_BODY_BYTES) {
-    discard(response);
-    return undefined;
-  }
-  const reader = response.body?.getReader();
-  if (!reader) {
-    return "";
-  }
-  const onAbort = () => {
-    reader.cancel().catch(() => undefined);
-  };
-  signal?.addEventListener("abort", onAbort, { once: true });
-  try {
-    if (signal?.aborted) {
-      onAbort();
-    }
-    return await readChunks(reader);
-  } finally {
-    signal?.removeEventListener("abort", onAbort);
-  }
-}
-
 async function readBody(
   response: Response,
   discoveryUrl: string,
@@ -183,7 +114,7 @@ async function readBody(
   const details = { url: discoveryUrl, status: response.status };
   let text: string | undefined;
   try {
-    text = await readText(response, signal);
+    text = await readLimitedText(response, signal);
   } catch (cause) {
     throwIfAborted(signal);
     throw new AuthError(
