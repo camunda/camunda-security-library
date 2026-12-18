@@ -4,6 +4,8 @@
  * repository, item 7, and the JSON Schema in `schemas/camunda-auth/v1/`.
  */
 
+import { isPlain } from "../internal/plain.ts";
+
 /** The version of the document that this package knows. */
 export const SUPPORTED_VERSION = 1;
 
@@ -26,12 +28,6 @@ export type ParsedDocument =
   | { kind: "ok"; version: number; clients: DiscoveredClient[] }
   | { kind: "unsupported-version"; version: number }
   | { kind: "invalid" };
-
-type PlainObject = Record<string, unknown>;
-
-function isPlainObject(value: unknown): value is PlainObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
@@ -65,7 +61,7 @@ const CLIENT_OWNED_PARAMETERS: ReadonlySet<string> = new Set([
  * string. `Object.fromEntries` makes own data properties, so a key `__proto__` stays plain data.
  */
 function readAuthorizationRequest(value: unknown): RequestParameters {
-  if (!isPlainObject(value)) {
+  if (!isPlain(value)) {
     return {};
   }
   const entries = Object.entries(value).filter(
@@ -95,7 +91,7 @@ function isSafeIssuer(issuer: string): boolean {
 
 /** Read one entry. Returns `undefined` for an entry that the client skips. */
 function readClient(entry: unknown): DiscoveredClient | undefined {
-  if (!isPlainObject(entry)) {
+  if (!isPlain(entry)) {
     return undefined;
   }
   const { id, name, issuer, client_id: clientId } = entry;
@@ -126,7 +122,7 @@ function readClient(entry: unknown): DiscoveredClient | undefined {
  * document can change that shape. Of two entries with the same `id`, the first one stays.
  */
 export function parseDocument(body: unknown): ParsedDocument {
-  if (!isPlainObject(body)) {
+  if (!isPlain(body)) {
     return { kind: "invalid" };
   }
   const { version, clients } = body;
