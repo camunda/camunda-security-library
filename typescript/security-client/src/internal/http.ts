@@ -119,10 +119,17 @@ export function discard(response: Response): void {
   response.body?.cancel().catch(() => undefined);
 }
 
+/** The text of a body. `cutOff` is true when the signal fired before the stream ended. */
+export interface LimitedBody {
+  /** `undefined` when the body is too large. */
+  text: string | undefined;
+  cutOff: boolean;
+}
+
 async function readChunks(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   signal: AbortSignal | undefined,
-): Promise<string | undefined> {
+): Promise<LimitedBody> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -133,34 +140,35 @@ async function readChunks(
     size += value.byteLength;
     if (size > MAX_BODY_BYTES) {
       reader.cancel().catch(() => undefined);
-      return undefined;
+      return { text: undefined, cutOff: false };
     }
     chunks.push(value);
   }
-  // A cancel of the reader ends a pending read with `done`. The bytes so far are not the answer.
-  signal?.throwIfAborted();
-  return Buffer.concat(chunks).toString("utf8");
+  // A cancel of the reader ends a pending read with `done`. The bytes so far can be incomplete.
+  return {
+    text: Buffer.concat(chunks).toString("utf8"),
+    cutOff: signal?.aborted === true,
+  };
 }
 
 /**
- * Read the body up to {@link MAX_BODY_BYTES}. It returns `undefined` for a body that is too large.
- * A fired signal cancels the reader, so a stream that ignores the signal cannot hang the call. The
- * function then throws the reason of the signal, even when the bytes so far look complete. It also
- * throws when the stream fails.
+ * Read the body up to {@link MAX_BODY_BYTES}. A fired signal cancels the reader, so a stream that
+ * ignores the signal cannot hang the call. The function then returns the bytes so far with
+ * `cutOff` set, so the caller decides if they are enough. It throws when the stream fails.
  */
-export async function readLimitedText(
+export async function readLimitedBody(
   response: Response,
   signal: AbortSignal | undefined,
-): Promise<string | undefined> {
+): Promise<LimitedBody> {
   const declared = Number(response.headers.get("content-length"));
   if (declared > MAX_BODY_BYTES) {
     discard(response);
-    return undefined;
+    return { text: undefined, cutOff: false };
   }
   const reader = response.body?.getReader();
   if (!reader) {
     releaseLoop(response);
-    return "";
+    return { text: "", cutOff: false };
   }
   const onAbort = () => {
     reader.cancel().catch(() => undefined);
@@ -175,4 +183,20 @@ export async function readLimitedText(
     signal?.removeEventListener("abort", onAbort);
     releaseLoop(response);
   }
+}
+
+/**
+ * Read the body up to {@link MAX_BODY_BYTES}. It returns `undefined` for a body that is too large.
+ * The function throws the reason of the signal when the signal fired before the stream ended, even
+ * when the bytes so far look complete. It also throws when the stream fails.
+ */
+export async function readLimitedText(
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<string | undefined> {
+  const body = await readLimitedBody(response, signal);
+  if (body.cutOff) {
+    signal?.throwIfAborted();
+  }
+  return body.text;
 }

@@ -454,9 +454,10 @@ describe("getAccessToken: the answer of the IdP", () => {
     assert.strictEqual((await failure(run())).code, "refresh-failed");
   });
 
-  test("a complete answer that never ends does not succeed after the time limit", async () => {
-    const tokenDir = await setup();
-    const neverEnds = () =>
+  /** A complete token answer on a stream that never ends. `onOpen` runs when the body starts. */
+  const neverEnds =
+    (onOpen: () => void = () => undefined) =>
+    () =>
       new Response(
         new ReadableStream<Uint8Array>({
           start(stream) {
@@ -464,17 +465,59 @@ describe("getAccessToken: the answer of the IdP", () => {
               new TextEncoder().encode(
                 JSON.stringify({
                   access_token: "access-new",
+                  refresh_token: "refresh-new",
                   expires_in: 3600,
                 }),
               ),
             );
+            onOpen();
           },
         }),
         { headers: { "content-type": "application/json" } },
       );
+
+  test("a complete answer that never ends is stored, and the call fails at the time limit", async () => {
+    const tokenDir = await setup();
     const { run } = await call(
       tokenDir,
-      neverEnds,
+      neverEnds(),
+      {},
+      { ...FAST, requestTimeoutMs: 30 },
+    );
+    assert.strictEqual((await failure(run())).code, "refresh-failed");
+    // The answer holds a rotated refresh token, so the package keeps it.
+    assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-new");
+    assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
+  });
+
+  test("a cancel by the host during that read is stored, and the call gives aborted", async () => {
+    const tokenDir = await setup();
+    const controller = new AbortController();
+    const { run } = await call(
+      tokenDir,
+      neverEnds(() => {
+        setTimeout(() => controller.abort(), 5);
+      }),
+      { signal: controller.signal },
+      { ...FAST, requestTimeoutMs: 60 },
+    );
+    assert.strictEqual((await failure(run())).code, "aborted");
+    assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
+  });
+
+  test("an incomplete answer that never ends is not stored", async () => {
+    const tokenDir = await setup();
+    const partial = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(stream) {
+            stream.enqueue(new TextEncoder().encode('{"access_token":"a'));
+          },
+        }),
+      );
+    const { run } = await call(
+      tokenDir,
+      partial,
       {},
       { ...FAST, requestTimeoutMs: 30 },
     );

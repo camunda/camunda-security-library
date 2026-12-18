@@ -147,6 +147,10 @@ async function refreshUnderLock(
   await writeLogin(ctx, next, internals);
   // The write is done. Only now does a cancel by the host count.
   throwIfAborted(ctx.signal);
+  if (fresh.lateFailure) {
+    // The answer was complete but did not end in time. The tokens are stored. The call still fails.
+    throw fresh.lateFailure;
+  }
   return result(next);
 }
 
