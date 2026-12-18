@@ -251,6 +251,48 @@ describe("logout", () => {
     assert.strictEqual(existsSync(file), true);
   });
 
+  describe("a host abort in the revocation-failed warning", () => {
+    const failingRevoke = () => new Response(null, { status: 500 });
+    const abortOnWarning = (controller: AbortController) => ({
+      signal: controller.signal,
+      onEvent: (e: AuthEvent) => {
+        if (e.type === "warning") controller.abort();
+      },
+    });
+
+    test("logout gives aborted and the file stays", async () => {
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, loginFile("a"));
+      const controller = new AbortController();
+      const { ctx } = context(
+        tokenDir,
+        failingRevoke,
+        abortOnWarning(controller),
+      );
+      await assert.rejects(
+        logoutWith({ key: "a" }, ctx, FAST),
+        (e) => isAuthError(e) && e.code === "aborted",
+      );
+      assert.strictEqual(existsSync(fileOf(tokenDir, "a")), true);
+    });
+
+    test("logoutAll with one login gives aborted and the file stays", async () => {
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, loginFile("a"));
+      const controller = new AbortController();
+      const { ctx } = context(
+        tokenDir,
+        failingRevoke,
+        abortOnWarning(controller),
+      );
+      await assert.rejects(
+        logoutAllWith({}, ctx, FAST),
+        (e) => isAuthError(e) && e.code === "aborted",
+      );
+      assert.strictEqual(existsSync(fileOf(tokenDir, "a")), true);
+    });
+  });
+
   test(
     "a file that is not safe and not readable as data is removed with a warning",
     posixOnly,
