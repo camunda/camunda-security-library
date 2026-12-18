@@ -109,3 +109,26 @@ describe("assertHostAllowed: wildcard patterns", () => {
     assert.ok(!allowed("https://..example.com", ["*.example.com"]));
   });
 });
+
+describe("assertHostAllowed: malformed entries", () => {
+  const malformed = [
+    "oc.example.com:443/",
+    "*.example.com:443?",
+    "oc.example.com:443#x",
+    "oc.example.com /",
+    "oc.example.com\t",
+    "oc.example.com\u0000",
+    "oc.example.com\u007f",
+    "user@oc.example.com:443",
+    "oc.example.com:443\\",
+    "oc.example.com:443:8443",
+    "oc.example.com:443:443",
+  ];
+
+  for (const entry of malformed) {
+    test(`the entry ${JSON.stringify(entry)} matches nothing`, () => {
+      assert.ok(!allowed("https://oc.example.com:8443", [entry]));
+      assert.ok(!allowed("https://oc.example.com", [entry]));
+    });
+  }
+});
