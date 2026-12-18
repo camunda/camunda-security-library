@@ -20,7 +20,10 @@ import {
   saveLogin,
   writeLogin,
 } from "../../src/store/index.ts";
-import { requirePrivate } from "../../src/store/safe-fs.ts";
+import {
+  requirePrivate,
+  requireTrustedAncestor,
+} from "../../src/store/safe-fs.ts";
 import {
   freshTokenDir,
   loginFile,
@@ -576,4 +579,45 @@ describe("save over an existing file", () => {
       assert.strictEqual(readFileSync(file, "utf8"), content);
     },
   );
+});
+
+describe("ancestor rules", () => {
+  const entry = (uid: number, mode: number, link = false) => ({
+    uid,
+    mode,
+    isSymbolicLink: () => link,
+  });
+  const platform = { platform: "linux", uid: 1000 };
+  const check = (stat: ReturnType<typeof entry>) =>
+    requireTrustedAncestor("/x", stat, platform);
+
+  test("a link of another user is refused, whatever its mode", () => {
+    expectAuthError(
+      () => check(entry(2000, 0o120777, true)),
+      "storage-unsafe",
+      {
+        reason: "owner",
+      },
+    );
+  });
+
+  test("a link of root or of the current user is allowed, with a mode of 0777", () => {
+    check(entry(0, 0o120777, true));
+    check(entry(1000, 0o120777, true));
+  });
+
+  test("a directory of another user is refused, and root and the current user pass", () => {
+    expectAuthError(() => check(entry(2000, 0o040755)), "storage-unsafe", {
+      reason: "owner",
+    });
+    check(entry(0, 0o040755));
+    check(entry(1000, 0o040755));
+  });
+
+  test("a directory that others can write to needs the sticky bit", () => {
+    expectAuthError(() => check(entry(0, 0o040777)), "storage-unsafe", {
+      reason: "writable-by-others",
+    });
+    check(entry(0, 0o041777));
+  });
 });
