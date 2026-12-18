@@ -132,3 +132,16 @@ describe("assertHostAllowed: malformed entries", () => {
     });
   }
 });
+
+describe("assertHostAllowed: leading zeros in a port", () => {
+  test("a port with leading zeros equals the same port without them", () => {
+    assert.ok(allowed("https://oc.example.com", ["oc.example.com:0443"]));
+    assert.ok(allowed("https://oc.example.com:443", ["oc.example.com:0443"]));
+    assert.ok(!allowed("https://oc.example.com:8444", ["oc.example.com:0443"]));
+  });
+
+  test("a wildcard port with leading zeros equals the same port without them", () => {
+    assert.ok(allowed("https://a.example.com:8443", ["*.example.com:08443"]));
+    assert.ok(!allowed("https://a.example.com:8444", ["*.example.com:08443"]));
+  });
+});

@@ -60,7 +60,8 @@ function normalizeHost(text: string): string | undefined {
 
 /**
  * The parts of a list entry, or undefined for an entry that does not parse. The host part is
- * normalized like the host of a URL. An entry with a URL delimiter, a space or a control
+ * normalized like the host of a URL. The port is decimal text without leading zeros, so `0443`
+ * equals `443`. An entry with a URL delimiter, a space or a control
  * character does not parse, because the rest of the entry would lose its meaning (for example
  * `oc.example.com:443/` would lose its port).
  */
@@ -70,10 +71,11 @@ function parseEntry(entry: unknown): Entry | undefined {
   }
   const match = PORT_SUFFIX.exec(entry);
   const hostPart = match?.[1] ?? entry;
-  const port = match?.[2];
-  if (port !== undefined && Number(port) > 65535) {
+  const portNumber = match === null ? undefined : Number(match[2]);
+  if (portNumber !== undefined && portNumber > 65535) {
     return undefined;
   }
+  const port = portNumber === undefined ? undefined : String(portNumber);
   const wildcard = hostPart.startsWith("*.");
   const host = normalizeHost(wildcard ? hostPart.slice(2) : hostPart);
   if (host === undefined || (wildcard && IP_ADDRESS.test(host))) {
