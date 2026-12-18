@@ -67,7 +67,8 @@ function unreadableWarning(key: string, ctx: LogoutContext): AuthWarning {
 
 /**
  * Log out one file. The function holds the lock of the key from the read to the removal, so a
- * refresh cannot write the file back. It returns `undefined` when there is no usable file.
+ * refresh cannot write the file back. It returns `undefined` when the file is gone, and
+ * `"unreadable"` when it is corrupt and the caller must keep it.
  */
 async function logoutFile(
   hash: string,
@@ -75,7 +76,7 @@ async function logoutFile(
   ctx: LogoutContext,
   internals: StoreInternals | undefined,
   removeUnreadable: boolean,
-): Promise<AuthWarning[] | undefined> {
+): Promise<AuthWarning[] | "unreadable" | undefined> {
   const who: LockOwner = { hash, key };
   return withLoginLock(
     ctx,
@@ -95,6 +96,10 @@ async function logoutFile(
         lock.assertHeld();
         await removeLogin(ctx, hash, internals);
         return [warning];
+      }
+      if (current.kind === "unreadable") {
+        // Only `logoutAll` gets here. The file changed while the call waited for the lock.
+        return "unreadable";
       }
       if (current.kind !== "ok") {
         return undefined;
@@ -132,7 +137,7 @@ export async function logoutWith(
     return { key, status: "not-found", warnings: [] };
   }
   const warnings = await logoutFile(hash, key, ctx, internals, true);
-  return warnings
+  return Array.isArray(warnings)
     ? { key, status: "logged-out", warnings }
     : { key, status: "not-found", warnings: [] };
 }
@@ -156,6 +161,9 @@ async function logoutEntry(
   const key = first.file.key;
   try {
     const warnings = await logoutFile(hash, key, ctx, internals, false);
+    if (warnings === "unreadable") {
+      return { fileHash: hash, status: "unreadable" };
+    }
     return {
       fileHash: hash,
       key,
@@ -190,6 +198,7 @@ export async function logoutAllWith(
   ctx: LogoutContext,
   internals?: StoreInternals,
 ): Promise<LogoutAllResult> {
+  throwIfAborted(ctx.signal);
   const entries: LogoutEntry[] = [];
   const hashes = listHashes(ctx, internals);
   for (const hash of hashes) {
@@ -245,13 +254,14 @@ const toStoredLogin = (file: TokenFile): StoredLogin => ({
  * List the stored logins, with no tokens and no endpoints. A file that is corrupt, too new or not
  * safe appears in `unreadable`.
  *
- * @throws AuthError `storage-unsafe` or `storage-failed` for the directory.
+ * @throws AuthError `aborted`, `storage-unsafe` or `storage-failed` for the directory.
  */
 export async function listLoginsWith(
   _input: Record<string, never>,
-  ctx: Pick<AuthContext, "tokenDir">,
+  ctx: Pick<AuthContext, "tokenDir" | "signal">,
   internals?: StoreInternals,
 ): Promise<ListLoginsResult> {
+  throwIfAborted(ctx.signal);
   const result: ListLoginsResult = { logins: [], unreadable: [] };
   for (const hash of listHashes(ctx, internals)) {
     const read = readOrUnreadable(ctx, hash, internals);

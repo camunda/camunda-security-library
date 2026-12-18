@@ -175,6 +175,31 @@ describe("logout", () => {
     assert.strictEqual(fake.calls.length, 0);
   });
 
+  const early: [string, object][] = [
+    ["no refresh token", { tokens: { accessToken: "x", expiresAt: 1 } }],
+    ["no revocation endpoint", { revocationEndpoint: undefined }],
+  ];
+  for (const [name, overrides] of early) {
+    test(`a cancel from the revocation event keeps the file of a login with ${name}`, async () => {
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, loginFile("a", overrides));
+      const controller = new AbortController();
+      const { ctx } = context(tokenDir, undefined, {
+        signal: controller.signal,
+        onEvent: (event: AuthEvent) => {
+          if (event.type === "progress") {
+            controller.abort();
+          }
+        },
+      });
+      await assert.rejects(
+        logoutWith({ key: "a" }, ctx, FAST),
+        (e) => isAuthError(e) && e.code === "aborted",
+      );
+      assert.ok(existsSync(fileOf(tokenDir, "a")));
+    });
+  }
+
   const corrupt: [string, (key: string) => string][] = [
     ["a file that is not JSON", () => "{oops"],
     [
@@ -487,6 +512,47 @@ describe("logoutAll", () => {
     );
   });
 
+  test("a file that becomes unreadable while the call waits for its lock is unreadable, and stays", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const release = deferred();
+    const started = deferred();
+    const holder = withLoginLock(
+      { tokenDir },
+      ownerOf("a"),
+      async () => {
+        started.resolve();
+        await release.promise;
+      },
+      FAST,
+    );
+    await started.promise;
+    const { ctx, fake } = context(tokenDir);
+    const result = logoutAllWith({}, ctx, {
+      ...FAST,
+      onLockContended: () => {
+        writeFileSync(fileOf(tokenDir, "a"), "{oops");
+        release.resolve();
+      },
+    });
+    assert.deepStrictEqual(await result, {
+      entries: [{ fileHash: ownerOf("a").hash, status: "unreadable" }],
+    });
+    await holder;
+    assert.strictEqual(readFileSync(fileOf(tokenDir, "a"), "utf8"), "{oops");
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("an aborted signal stops the call at once, even with no directory", async () => {
+    const { ctx } = context(freshTokenDir(), undefined, {
+      signal: AbortSignal.abort(),
+    });
+    await assert.rejects(
+      logoutAllWith({}, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
+  });
+
   test("an empty or a missing directory gives no entries", async () => {
     const { ctx } = context(freshTokenDir());
     assert.deepStrictEqual(await logoutAllWith({}, ctx, FAST), { entries: [] });
@@ -543,6 +609,24 @@ describe("listLogins", () => {
     ]) {
       assert.ok(!text.includes(secret), secret);
     }
+  });
+
+  test("an aborted signal gives aborted before any file access", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    await assert.rejects(
+      listLoginsWith({}, { tokenDir, signal: AbortSignal.abort() }, FAST),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
+    // The directory is not even checked: a path that is no directory still gives aborted.
+    await assert.rejects(
+      listLoginsWith(
+        {},
+        { tokenDir: "relative", signal: AbortSignal.abort() },
+        FAST,
+      ),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
   });
 
   test("extra properties of the identity are not listed", async () => {
