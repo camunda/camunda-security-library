@@ -310,6 +310,90 @@ describe("login: the browser login", () => {
     assert.strictEqual(urls.length, 1);
   });
 
+  test("if openUrl rejects after the login timed out, no login URL goes out", async () => {
+    const reject = deferred();
+    const events: string[] = [];
+    const t = await run(fakeIdp(), undefined, {
+      ctx: {
+        openUrl: () =>
+          reject.promise.then(() => Promise.reject(new Error("late"))),
+        onEvent: (event) => events.push(event.type),
+      },
+      internals: { loginTimeoutMs: 30 },
+    });
+    assert.strictEqual((await rejection(t.call())).code, "login-timeout");
+    reject.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(!events.includes("login-url"));
+  });
+
+  test("if the host cancels in the browser progress event, openUrl is not called and no login URL goes out", async () => {
+    const controller = new AbortController();
+    const events: string[] = [];
+    let opened = 0;
+    const t = await run(fakeIdp(), undefined, {
+      ctx: {
+        signal: controller.signal,
+        openUrl: () => {
+          opened += 1;
+          return Promise.resolve();
+        },
+        onEvent: (event) => {
+          events.push(event.type);
+          if (event.type === "progress" && event.phase === "browser") {
+            controller.abort();
+          }
+        },
+      },
+    });
+    assert.strictEqual((await rejection(t.call())).code, "aborted");
+    assert.strictEqual(opened, 0);
+    assert.ok(!events.includes("login-url"));
+  });
+
+  test("if the host cancels before the port is bound, no login URL goes out", async () => {
+    const controller = new AbortController();
+    const events: string[] = [];
+    const t = await run(fakeIdp(), undefined, {
+      ctx: {
+        signal: controller.signal,
+        openUrl: undefined,
+        onEvent: (event) => {
+          events.push(event.type);
+          if (
+            event.type === "progress" &&
+            event.phase === "openid-configuration"
+          ) {
+            controller.abort();
+          }
+        },
+      },
+    });
+    assert.strictEqual((await rejection(t.call())).code, "aborted");
+    assert.ok(!events.includes("login-url"));
+  });
+
+  test("if the host cancels while openUrl runs and then it rejects, no login URL goes out", async () => {
+    const controller = new AbortController();
+    const reject = deferred();
+    const events: string[] = [];
+    const t = await run(fakeIdp(), undefined, {
+      ctx: {
+        signal: controller.signal,
+        openUrl: () => {
+          controller.abort();
+          return reject.promise.then(() => Promise.reject(new Error("late")));
+        },
+        onEvent: (event) => events.push(event.type),
+      },
+    });
+    const login = rejection(t.call());
+    reject.resolve();
+    assert.strictEqual((await login).code, "aborted");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(!events.includes("login-url"));
+  });
+
   test("the fixed port of the host is the only port, and the stored data keeps it", async () => {
     const port = await freePort();
     const t = await run(fakeIdp(), { url: COMPONENT, key: KEY, port });
