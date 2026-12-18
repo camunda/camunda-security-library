@@ -13,8 +13,8 @@ export const SUPPORTED_VERSION = 1;
 
 /** One advertised client, in the normalized shape. */
 export interface DiscoveredClient {
-  /** The ID of the registration in CSL. */
-  id: string;
+  /** The ID of the registration in CSL: the `id` member of the client entry in the document. */
+  discoveryClientId: string;
   name?: string;
   issuer: string;
   /** The ID of the public client at the IdP. */
@@ -88,7 +88,7 @@ function readClient(entry: unknown): DiscoveredClient | undefined {
   }
   const accepted = entry.accepted_audiences;
   return {
-    id,
+    discoveryClientId: id,
     ...(typeof name === "string" ? { name } : {}),
     issuer,
     clientId,
@@ -122,8 +122,8 @@ export function parseDocument(body: unknown): ParsedDocument {
   const usable: DiscoveredClient[] = [];
   for (const entry of clients) {
     const parsed = readClient(entry);
-    if (parsed && !seen.has(parsed.id)) {
-      seen.add(parsed.id);
+    if (parsed && !seen.has(parsed.discoveryClientId)) {
+      seen.add(parsed.discoveryClientId);
       usable.push(parsed);
     }
   }

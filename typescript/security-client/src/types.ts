@@ -38,8 +38,11 @@ export type LoginInput =
       url: string;
       /** The key of the host. The default is the issuer, the client ID and the request parameters. */
       key?: string;
-      /** The ID of the CSL registration (not the OAuth client ID). It selects one advertised client. */
-      id?: string;
+      /**
+       * The ID of the CSL registration, not the OAuth client ID. It is the `id` member of a client
+       * entry in the discovery document. It selects one advertised client.
+       */
+      discoveryClientId?: string;
       /** Allows http for hosts that are not loopback hosts. The stored data of the key keeps it. */
       allowHttp?: boolean;
       /** One fixed loopback port, for an IdP that needs it. The stored data of the key keeps it. */

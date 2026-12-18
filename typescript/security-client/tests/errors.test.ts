@@ -96,14 +96,14 @@ describe("toAuthErrorData", () => {
     const error = new AuthError(
       "client-not-found",
       "no such client",
-      { id: "a", available: ["b"] },
+      { discoveryClientId: "a", available: ["b"] },
       { cause: new Error("hidden") },
     );
     const data = toAuthErrorData(error);
     assert.deepStrictEqual(data, {
       code: "client-not-found",
       message: "no such client",
-      details: { id: "a", available: ["b"] },
+      details: { discoveryClientId: "a", available: ["b"] },
     });
     assert.deepStrictEqual(JSON.parse(JSON.stringify(data)), data);
   });
@@ -114,7 +114,7 @@ describe("narrowing", () => {
   test("a check of code narrows details", () => {
     const firstId = (error: AnyAuthError): string | undefined => {
       if (error.code === "multiple-clients") {
-        return error.details.clients[0]?.id;
+        return error.details.clients[0]?.discoveryClientId;
       }
       if (error.code === "client-not-found") {
         return error.details.available[0];
@@ -122,7 +122,7 @@ describe("narrowing", () => {
       return undefined;
     };
     const many = new AuthError("multiple-clients", "many", {
-      clients: [{ id: "a", issuer: "https://i", clientId: "c" }],
+      clients: [{ discoveryClientId: "a", issuer: "https://i", clientId: "c" }],
     });
     assert.strictEqual(firstId(many), "a");
   });
@@ -142,8 +142,11 @@ describe("narrowing", () => {
   });
 
   test("a wrong details type does not compile", () => {
-    // @ts-expect-error `available` must be an array of strings.
-    new AuthError("client-not-found", "m", { id: "a", available: "b" });
+    new AuthError("client-not-found", "m", {
+      discoveryClientId: "a",
+      // @ts-expect-error `available` must be an array of strings.
+      available: "b",
+    });
     // @ts-expect-error `url` is missing.
     new AuthError("no-clients", "m", {});
     const code: AuthErrorCode = "aborted";
