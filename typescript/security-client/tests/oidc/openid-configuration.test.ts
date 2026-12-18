@@ -1,7 +1,9 @@
 import assert from "node:assert";
 import { describe, test } from "node:test";
 import { isAuthError } from "../../src/errors.ts";
+import { MAX_BODY_BYTES } from "../../src/internal/http.ts";
 import { readOpenIdConfiguration } from "../../src/oidc/openid-configuration.ts";
+import { jsonResponse } from "../helpers/fake-fetch.ts";
 
 const ISSUER = "https://idp.example/realm";
 /** A `fetch` that ignores its signal and never answers. */
@@ -63,5 +65,68 @@ describe("readOpenIdConfiguration", () => {
       );
       assert.strictEqual(requests, 0, issuer);
     }
+  });
+
+  test("a body that cannot be read gives idp-request-failed with a safe cause", async () => {
+    const broken = (() =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start: (c) => c.error(new Error("secret-body-text")),
+          }),
+        ),
+      )) as typeof fetch;
+    await assert.rejects(
+      readOpenIdConfiguration(ISSUER, false, { fetch: broken }, 1000),
+      (error) => {
+        assert.ok(isAuthError(error) && error.code === "idp-request-failed");
+        assert.strictEqual(error.details.status, 200);
+        assert.doesNotMatch(String(error.cause), /secret/);
+        return true;
+      },
+    );
+  });
+
+  test("a body that is too large gives idp-request-failed", async () => {
+    const large = (() =>
+      Promise.resolve(
+        new Response("x".repeat(MAX_BODY_BYTES + 1)),
+      )) as typeof fetch;
+    await assert.rejects(
+      readOpenIdConfiguration(ISSUER, false, { fetch: large }, 1000),
+      (error) => {
+        assert.ok(isAuthError(error) && error.code === "idp-request-failed");
+        assert.match(error.message, /too large/);
+        assert.strictEqual(error.details.status, 200);
+        return true;
+      },
+    );
+  });
+
+  test("a revocation endpoint with http is dropped, because it gets the refresh token", async () => {
+    const answer = (revocation: string) =>
+      (() =>
+        Promise.resolve(
+          jsonResponse({
+            issuer: ISSUER,
+            authorization_endpoint: `${ISSUER}/auth`,
+            token_endpoint: `${ISSUER}/token`,
+            revocation_endpoint: revocation,
+          }),
+        )) as typeof fetch;
+    const http = await readOpenIdConfiguration(
+      ISSUER,
+      false,
+      { fetch: answer("http://idp.example/revoke") },
+      1000,
+    );
+    assert.strictEqual(http.revocationEndpoint, undefined);
+    const https = await readOpenIdConfiguration(
+      ISSUER,
+      false,
+      { fetch: answer(`${ISSUER}/revoke`) },
+      1000,
+    );
+    assert.strictEqual(https.revocationEndpoint, `${ISSUER}/revoke`);
   });
 });
