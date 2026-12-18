@@ -11,8 +11,6 @@ import type { RequestParameters } from "../types.ts";
 /** The version of the document that this package knows. */
 export const SUPPORTED_VERSION = 1;
 
-/** A request parameter with a constant value: a string, or an array of strings. */
-
 /** One advertised client, in the normalized shape. */
 export interface DiscoveredClient {
   /** The ID of the registration in CSL. */

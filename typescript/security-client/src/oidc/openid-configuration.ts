@@ -1,6 +1,7 @@
 /** Read the OpenID configuration of an issuer. See ADR-0060, error `idp-request-failed`. */
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
+import { throwIfAborted } from "../internal/abort.ts";
 import { getJson } from "../internal/http.ts";
 import { isPlain } from "../internal/plain.ts";
 import {
@@ -39,41 +40,39 @@ const failed = (
     cause === undefined ? undefined : { cause },
   );
 
-const fetchDocument = async (
+const fetchDocument = (
   url: string,
   ctx: ConfigContext,
   timeoutMs: number,
-): Promise<unknown> =>
-  (
-    await getJson(url, ctx, timeoutMs, (failure) => {
-      switch (failure.kind) {
-        case "request":
-          return failed(
-            `The request for ${url} failed.`,
-            undefined,
-            failure.cause,
-          );
-        case "status":
-          return failed(
-            `${url} answered with the status ${failure.status}.`,
-            failure.status,
-          );
-        case "unreadable":
-          return failed(
-            `The answer of ${url} cannot be read.`,
-            failure.status,
-            failure.cause,
-          );
-        case "too-large":
-          return failed(`The answer of ${url} is too large.`, failure.status);
-        case "not-json":
-          return failed(
-            `The answer of ${url} is not valid JSON.`,
-            failure.status,
-          );
-      }
-    })
-  ).body;
+): Promise<{ body: unknown; status: number }> =>
+  getJson(url, ctx, timeoutMs, (failure) => {
+    switch (failure.kind) {
+      case "request":
+        return failed(
+          `The request for ${url} failed.`,
+          undefined,
+          failure.cause,
+        );
+      case "status":
+        return failed(
+          `${url} answered with the status ${failure.status}.`,
+          failure.status,
+        );
+      case "unreadable":
+        return failed(
+          `The answer of ${url} cannot be read.`,
+          failure.status,
+          failure.cause,
+        );
+      case "too-large":
+        return failed(`The answer of ${url} is too large.`, failure.status);
+      case "not-json":
+        return failed(
+          `The answer of ${url} is not valid JSON.`,
+          failure.status,
+        );
+    }
+  });
 
 /**
  * The client always sends `code_challenge_method=S256` (RFC 9700, section 2.1.1). When the IdP
@@ -111,18 +110,20 @@ export async function readOpenIdConfiguration(
 ): Promise<OpenIdConfiguration> {
   assertPlainIssuer(issuer);
   const url = `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
-  const body = await fetchDocument(url, ctx, timeoutMs);
+  const { body, status } = await fetchDocument(url, ctx, timeoutMs);
+  // A cancel that came after the read wins over the check of the document.
+  throwIfAborted(ctx.signal);
   if (!isPlain(body) || body.issuer !== issuer) {
     throw failed(
       `The answer of ${url} is not the OpenID configuration of the issuer.`,
-      200,
+      status,
     );
   }
   const { authorization_endpoint: authorization, token_endpoint: token } = body;
   if (!isHttpUrl(authorization) || !isHttpUrl(token)) {
     throw failed(
       `The answer of ${url} has no usable authorization or token endpoint.`,
-      200,
+      status,
     );
   }
   assertSecureUrl(authorization, "issuer", allowHttp);

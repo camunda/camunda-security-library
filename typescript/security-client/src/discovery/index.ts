@@ -3,6 +3,7 @@
  */
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
+import { throwIfAborted } from "../internal/abort.ts";
 import {
   getJson,
   type JsonFailure,
@@ -188,6 +189,8 @@ export async function discoverClient(
     ctx.timeoutMs ?? REQUEST_TIMEOUT_MS,
     (failure) => failureOf(discoveryUrl, failure),
   );
+  // A cancel that came after the read wins over the check of the document.
+  throwIfAborted(ctx.signal);
 
   const parsed = parseDocument(body);
   if (parsed.kind === "unsupported-version") {

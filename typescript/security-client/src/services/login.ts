@@ -106,13 +106,13 @@ async function targetFromDiscovery(
     issuer: client.issuer,
     clientId: client.clientId,
     requestParameters,
-    acceptedAudiences: client.acceptedAudiences,
     authorizationEndpoint: config.authorizationEndpoint,
     tokenEndpoint: config.tokenEndpoint,
     ...(config.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: config.revocationEndpoint }),
     issParameterSupported: config.issParameterSupported,
+    acceptedAudiences: client.acceptedAudiences,
     allowHttp,
     ...(input.port === undefined ? {} : { port: input.port }),
   };
