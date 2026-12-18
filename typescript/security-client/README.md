@@ -104,6 +104,9 @@ const ctx = {
   tokenDir,
   openUrl: (url) => openBrowser(url), // else the package sends a `login-url` event
   onEvent: (event) => show(event),
+  // The issuers that you trust, and the hosts that may advertise each one. Without an entry for
+  // the issuer, the login fails with `host-not-allowed`.
+  allowedHosts: { "https://idp.example.com": ["oc.example.com"] },
 };
 // First login: the package reads the discovery document of the component.
 const { key, identity } = await login(
@@ -113,6 +116,10 @@ const { key, identity } = await login(
 // Later: log in again with the stored data of the key. No discovery request.
 await login({ key: "my-profile", prompt: "login" }, ctx);
 ```
+
+Use your own trusted issuer in `allowedHosts`. The key is the issuer of the client that the
+component advertises. The value is the list of hosts that may advertise it. The example values
+are not real.
 
 - The package reads `/.well-known/camunda-auth` and the OpenID configuration of the issuer. It
   sends each key of `authorization_request` (for example `scope` and `clusterid`). It never takes
