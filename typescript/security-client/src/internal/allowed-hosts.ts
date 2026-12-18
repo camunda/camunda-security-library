@@ -41,21 +41,20 @@ function normalizeHost(text: string): string | undefined {
   ) {
     return undefined;
   }
-  try {
-    const url = new URL(`https://${text}`);
-    const plain =
-      url.username === "" &&
-      url.password === "" &&
-      url.port === "" &&
-      url.search === "" &&
-      url.hash === "" &&
-      url.pathname === "/";
-    return plain && url.hostname !== ""
-      ? withoutTrailingDot(url.hostname)
-      : undefined;
-  } catch {
+  const url = URL.parse(`https://${text}`);
+  if (url === null) {
     return undefined;
   }
+  const plain =
+    url.username === "" &&
+    url.password === "" &&
+    url.port === "" &&
+    url.search === "" &&
+    url.hash === "" &&
+    url.pathname === "/";
+  return plain && url.hostname !== ""
+    ? withoutTrailingDot(url.hostname)
+    : undefined;
 }
 
 /**
