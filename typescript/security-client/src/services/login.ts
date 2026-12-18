@@ -311,8 +311,9 @@ async function startOrFail(
 /** One plain sentence for the failure page, by error code. It holds no detail of the error. */
 const FAILURE_REASONS: Partial<Record<AuthErrorCode, string>> = {
   "idp-request-failed": "The identity provider did not accept the request.",
+  // The callback issuer check and the token check both give this code.
   "token-mismatch":
-    "The identity provider sent a token that does not fit this component.",
+    "The answer of the identity provider did not pass the security check.",
   aborted: "The application stopped the login.",
   "unsupported-version":
     "The stored login data is from a newer version of the application.",

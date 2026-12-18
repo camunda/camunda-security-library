@@ -514,6 +514,20 @@ describe("login: the issuer of the callback (RFC 9207)", () => {
     assert.ok(!error.message.includes("secret-code"));
   });
 
+  test("the error page for an iss mismatch does not say that a token was sent", async () => {
+    const fake = fakeIdp();
+    let page: Promise<Response> | undefined;
+    const t = await run(fake, undefined, {
+      browser: async (url) => {
+        page = callback(url, { code: "c", iss: "https://evil.example" });
+      },
+    });
+    await rejection(t.call());
+    const html = await (await page)?.text();
+    assert.ok(html?.includes("did not pass the security check"));
+    assert.ok(!html?.includes("sent a token"));
+  });
+
   test("an iss with a trailing slash is not the issuer", async () => {
     const fake = fakeIdp();
     const t = await run(fake, undefined, { browser: withIss(`${ISSUER}/`) });
@@ -861,7 +875,9 @@ describe("login: the callback and the page that the browser shows", () => {
     const body = (await response?.text()) ?? "";
     assert.ok(body.includes("Login failed"));
     assert.ok(
-      body.includes("<dt>Reason</dt><dd>The identity provider sent a token"),
+      body.includes(
+        "<dt>Reason</dt><dd>The answer of the identity provider did not pass",
+      ),
     );
   });
 
