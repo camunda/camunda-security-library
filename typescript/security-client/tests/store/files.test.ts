@@ -1001,6 +1001,39 @@ describe("lock checks before a change", () => {
     assert.deepStrictEqual(readdirSync(tokenDir), [tokenFileNameOf(KEY)]);
   });
 
+  test("a cancel during the temporary file cleanup keeps the token file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(KEY));
+    writeFileSync(join(tokenDir, `.${hashOf(KEY)}.json.crash.tmp`), "x");
+    const controller = new AbortController();
+    const lock = {
+      ...heldStub(tokenDir),
+      // The host cancels while the cleanup runs.
+      assertHeld: () => controller.abort(),
+    };
+    await assert.rejects(
+      removeLogin(lock, hashOf(KEY), undefined, controller.signal),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
+    assert.ok(existsSync(join(tokenDir, tokenFileNameOf(KEY))));
+  });
+
+  test("a cancel right before the final unlink keeps the token file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(KEY));
+    const controller = new AbortController();
+    const lock = {
+      ...heldStub(tokenDir),
+      // With no temporary file, the only check is the one right before the unlink.
+      assertHeld: () => controller.abort(),
+    };
+    await assert.rejects(
+      removeLogin(lock, hashOf(KEY), undefined, controller.signal),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
+    assert.ok(existsSync(join(tokenDir, tokenFileNameOf(KEY))));
+  });
+
   test("a lock that is lost removes no temporary file", async () => {
     const tokenDir = freshTokenDir();
     mkdirSync(tokenDir, { mode: 0o700 });

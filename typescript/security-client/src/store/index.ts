@@ -195,15 +195,20 @@ export async function writeLogin(
   );
 }
 
-/** Remove the file of a hash, in the directory of the lock. */
+/**
+ * Remove the file of a hash, in the directory of the lock. A cancel by the host (`signal`) during
+ * the cleanup of the temporary files or the retry gives `aborted`, and the token file stays. The
+ * signal is checked right before the final unlink.
+ */
 export async function removeLogin(
   lock: HeldLock,
   hash: string,
   internals?: StoreInternals,
+  signal?: AbortSignal,
 ): Promise<void> {
   const env = resolveInternals(internals);
-  await removeTempFiles(lock, hash, env);
-  await removeFile(lock, tokenFileName(hash), env);
+  await removeTempFiles(lock, hash, env, signal);
+  await removeFile(lock, tokenFileName(hash), env, signal);
 }
 
 /** Run `fn` while this process holds the lock of the key. */
@@ -327,7 +332,12 @@ export async function removeOrphanTempFiles(
     ctx,
     who,
     async (lock) => {
-      await removeTempFiles(lock, who.hash, resolveInternals(internals));
+      await removeTempFiles(
+        lock,
+        who.hash,
+        resolveInternals(internals),
+        ctx.signal,
+      );
     },
     internals,
   );
