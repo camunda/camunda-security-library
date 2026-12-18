@@ -1,21 +1,21 @@
 /**
- * Read and check `/.well-known/camunda-auth` of a component. Internal: the package exports this
- * function when the login (#927) uses it.
+ * Read and check `/.well-known/camunda-auth` of a component. Internal: the login uses it.
  */
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
-import { getJson, type JsonFailure, MAX_BODY_BYTES } from "../internal/http.ts";
-import { REQUEST_TIMEOUT_MS } from "../store/internals.ts";
+import {
+  getJson,
+  type JsonFailure,
+  MAX_BODY_BYTES,
+  REQUEST_TIMEOUT_MS,
+} from "../internal/http.ts";
 import {
   type DiscoveredClient,
   parseDocument,
   SUPPORTED_VERSION,
 } from "./document.ts";
 
-export type { DiscoveredClient, RequestParameters } from "./document.ts";
-
-/** The largest answer that the package reads. A real document is a few KiB. */
-export { MAX_BODY_BYTES };
+export type { DiscoveredClient } from "./document.ts";
 
 export interface DiscoveryInput {
   /** The URL of the component. */

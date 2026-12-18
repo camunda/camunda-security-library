@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
-import { discoverClient, MAX_BODY_BYTES } from "../src/discovery/index.ts";
+import { discoverClient } from "../src/discovery/index.ts";
 import {
   type AnyAuthError,
   type AuthErrorCode,
   isAuthError,
 } from "../src/errors.ts";
+import { MAX_BODY_BYTES } from "../src/internal/http.ts";
 import {
   fakeFetch,
   jsonResponse,

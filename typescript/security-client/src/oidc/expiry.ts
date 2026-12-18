@@ -16,7 +16,7 @@ export const DEFAULT_LIFETIME_MS = 60_000;
 export const MAX_LIFETIME_MS = 10 * 365 * 24 * 60 * 60 * 1000;
 
 /** The `exp` claim of a JWT in epoch milliseconds, or `undefined`. It never throws. */
-export function jwtExpiry(token: string): number | undefined {
+function jwtExpiry(token: string): number | undefined {
   const payload = token.split(".")[1];
   if (payload === undefined) {
     return undefined;

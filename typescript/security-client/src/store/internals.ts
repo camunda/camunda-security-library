@@ -2,6 +2,8 @@
  * Settings of the store that tests change. The public functions do not take them. A test, or the
  * code of another internal module, passes them as the last argument.
  */
+import { REQUEST_TIMEOUT_MS } from "../internal/http.ts";
+
 /** The points of a lock removal where a test can step in. See `lock.ts`. */
 export type LockStep = "stale-seen" | "break-held" | "release-seen";
 
@@ -35,15 +37,10 @@ export interface ResolvedInternals {
   onLockStep: ((step: LockStep, path: string) => void) | undefined;
 }
 
-/**
- * The time limit of one request to the IdP. A holder of a lock sends at most one request, so it
- * holds the lock a little longer than this limit. `staleLockMs` is longer by a safe margin.
- */
-export const REQUEST_TIMEOUT_MS = 10_000;
-export const STALE_LOCK_MS = 20_000;
+const STALE_LOCK_MS = 20_000;
 /** A call that waits for a lock waits longer than the stale time, so it can take over a stale lock. */
-export const LOCK_TIMEOUT_MS = 30_000;
-export const LOCK_POLL_MS = 25;
+const LOCK_TIMEOUT_MS = 30_000;
+const LOCK_POLL_MS = 25;
 
 export function resolveInternals(given?: StoreInternals): ResolvedInternals {
   return {

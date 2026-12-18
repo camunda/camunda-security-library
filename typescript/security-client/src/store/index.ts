@@ -1,5 +1,5 @@
 /**
- * The token store: one file for each key, with its own lock. Internal. The login (#927) uses
+ * The token store: one file for each key, with its own lock. Internal. The services use
  * `saveLogin` and `readLogin`. See ADR-0060, decision D3.
  */
 import { readdirSync } from "node:fs";
