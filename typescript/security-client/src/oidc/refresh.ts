@@ -3,7 +3,7 @@ import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
 import { discard, postForm, readLimitedBody } from "../internal/http.ts";
-import { isPlain } from "../internal/plain.ts";
+import { isPlain, safeCause } from "../internal/plain.ts";
 import type { TokenFile } from "../store/schema.ts";
 import { expiryOf } from "./expiry.ts";
 
@@ -40,7 +40,8 @@ const refreshFailed = (
     "refresh-failed",
     message,
     { key, ...(status === undefined ? {} : { status }) },
-    cause === undefined ? undefined : { cause },
+    // The raw cause of a host `fetch` or of a stream can hold the refresh token.
+    cause === undefined ? undefined : { cause: safeCause(cause) },
   );
 
 const cutOffError = (

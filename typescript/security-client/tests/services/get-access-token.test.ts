@@ -427,6 +427,49 @@ describe("getAccessToken: the answer of the IdP", () => {
     }
   });
 
+  describe("errors of the host fetch and of the stream", () => {
+    const dumpOf = (error: AnyAuthError) => {
+      const seen: unknown[] = [];
+      for (let e: unknown = error; e !== undefined; e = (e as Error)?.cause) {
+        const own = e as Error;
+        seen.push(own.name, own.message, own.stack, Object.entries(own));
+        if (seen.length > 20) break;
+      }
+      return JSON.stringify(seen);
+    };
+    test("a fetch that rejects with the request data does not leak the refresh token", async () => {
+      const tokenDir = await setup();
+      const leaky = () =>
+        Promise.reject(
+          Object.assign(
+            new TypeError(
+              "fetch failed for grant_type=refresh_token&refresh_token=refresh-old",
+            ),
+            { body: "refresh_token=refresh-old", code: "ECONNRESET" },
+          ),
+        ) as never;
+      const error = await failure((await call(tokenDir, leaky)).run());
+      assert.strictEqual(error.code, "refresh-failed");
+      assert.ok(!dumpOf(error).includes("refresh-old"), dumpOf(error));
+      assert.ok(String((error.cause as Error)?.message).includes("TypeError"));
+    });
+
+    test("a stream that fails with the request data does not leak the refresh token", async () => {
+      const tokenDir = await setup();
+      const leaky = () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(stream) {
+              stream.error(new Error("broken while sending refresh-old"));
+            },
+          }),
+        );
+      const error = await failure((await call(tokenDir, leaky)).run());
+      assert.strictEqual(error.code, "refresh-failed");
+      assert.ok(!dumpOf(error).includes("refresh-old"), dumpOf(error));
+    });
+  });
+
   test("an answer that is too large gives refresh-failed", async () => {
     const tokenDir = await setup();
     const big = () =>
