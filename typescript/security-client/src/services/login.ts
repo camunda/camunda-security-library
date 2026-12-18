@@ -183,6 +183,8 @@ function targetFromStore(
     file.issuer,
     file.authorizationEndpoint,
     file.tokenEndpoint,
+    // The revocation endpoint is optional. If it is stored, it must be an http or https URL too.
+    ...(file.revocationEndpoint === undefined ? [] : [file.revocationEndpoint]),
   ];
   if (!urls.every(isHttpUrl)) {
     throw new AuthError(
