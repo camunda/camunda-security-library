@@ -52,32 +52,35 @@ describe("login with Keycloak", { timeout: 300_000 }, () => {
   ): Promise<Run> {
     const controller = new AbortController();
     const opened: URL[] = [];
-    let browser: Promise<void> = Promise.resolve();
+    let browser: Promise<number | undefined> = Promise.resolve(undefined);
     let failure: unknown;
     const ctx: AuthContext = {
       tokenDir: expected.tokenDir ?? freshTokenDir(),
       signal: controller.signal,
       openUrl: (url) => {
         opened.push(new URL(url));
-        browser = signIn(url).then(
-          (status) => {
-            assert.strictEqual(status, expected.browserStatus);
-          },
-          (error: unknown) => {
-            failure = error;
-            controller.abort();
-          },
-        );
+        // The status is checked below, outside of any handler that could swallow a failure.
+        browser = signIn(url).catch((error: unknown) => {
+          failure = error;
+          controller.abort();
+          return undefined;
+        });
       },
     };
+    let result: LoginResult;
     try {
-      const result = await loginWith(input, ctx, TEST_PORTS);
-      await browser;
-      return { ctx, opened, result };
+      result = await loginWith(input, ctx, TEST_PORTS);
     } catch (error) {
-      await browser.catch(() => undefined);
-      throw failure ?? error;
+      const status = await browser;
+      if (failure !== undefined) {
+        throw failure;
+      }
+      // The check comes first, so a wrong browser status is never hidden by the login error.
+      assert.strictEqual(status, expected.browserStatus);
+      throw error;
     }
+    assert.strictEqual(await browser, expected.browserStatus);
+    return { ctx, opened, result };
   }
 
   const callApi = async (accessToken: string) =>
