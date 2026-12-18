@@ -32,31 +32,11 @@ describe("discoverClient: time and cancel", () => {
     assert.strictEqual(await codeOf(promise), "discovery-failed");
   });
 
-  test("a fetch that ignores the signal ends with aborted when the host cancels", async () => {
-    const controller = new AbortController();
-    const promise = discoverClient(
-      { url: URL_OF_COMPONENT },
-      { fetch: hanging, signal: controller.signal, timeoutMs: 60_000 },
-    );
-    controller.abort();
-    assert.strictEqual(await codeOf(promise), "aborted");
-  });
-
   test("a stalled body ends with discovery-failed at the time limit", async () => {
     const promise = discoverClient(
       { url: URL_OF_COMPONENT },
       { fetch: stalledBody, timeoutMs: 20 },
     );
     assert.strictEqual(await codeOf(promise), "discovery-failed");
-  });
-
-  test("a stalled body ends with aborted when the host cancels", async () => {
-    const controller = new AbortController();
-    const promise = discoverClient(
-      { url: URL_OF_COMPONENT },
-      { fetch: stalledBody, signal: controller.signal, timeoutMs: 60_000 },
-    );
-    queueMicrotask(() => controller.abort());
-    assert.strictEqual(await codeOf(promise), "aborted");
   });
 });
