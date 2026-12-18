@@ -60,6 +60,10 @@ export const unsupportedVersion = (
     { source: "token-file", found, supported: FILE_VERSION },
   );
 
+/** The key inside a file must be the requested key, or, with none, must give the hash. */
+const holdsKey = (stored: string, hash: string, key: string | undefined) =>
+  key === undefined ? fileHashOf(stored) === hash : stored === key;
+
 /**
  * Read the token file of a hash. It needs no lock, because a write replaces the file with one
  * rename. A directory that does not exist gives `missing`. A caller that holds the lock passes it,
@@ -103,11 +107,7 @@ export function readLogin(
     return parsed;
   }
   // The key inside must match. Else another file was renamed or planted under this name.
-  const matches =
-    key === undefined
-      ? fileHashOf(parsed.file.key) === hash
-      : parsed.file.key === key;
-  return matches ? parsed : { kind: "foreign" };
+  return holdsKey(parsed.file.key, hash, key) ? parsed : { kind: "foreign" };
 }
 
 /**
@@ -147,7 +147,13 @@ export function readLoginOrUnsafe(
       throw error;
     }
     const parsed = parseTokenFile(text);
-    return parsed?.kind === "newer" ? parsed : { kind: "unsafe" };
+    if (parsed?.kind === "newer") {
+      return parsed;
+    }
+    // A valid file of another key is not this key's file, whatever its mode. Keep it.
+    return parsed?.kind === "ok" && !holdsKey(parsed.file.key, hash, key)
+      ? { kind: "foreign" }
+      : { kind: "unsafe" };
   }
 }
 

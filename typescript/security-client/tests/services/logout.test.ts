@@ -1075,6 +1075,33 @@ describe("a token file of another key under the name of this key", () => {
   });
 });
 
+describe("a mode 0666 file of another key under the name of this key", () => {
+  test(
+    "logout({ key }) gives not-found and keeps it, and saveLogin refuses it",
+    posixOnly,
+    async (t) => {
+      if (process.getuid?.() === 0) {
+        t.skip("root can open any file");
+        return;
+      }
+      const tokenDir = freshTokenDir();
+      const content = JSON.stringify(loginFile("another-key"));
+      const file = writeRaw(tokenDir, "a", content);
+      chmodSync(file, 0o666);
+      const { ctx, fake } = context(tokenDir);
+      const result = await logoutWith({ key: "a" }, ctx, FAST);
+      assert.strictEqual(result.status, "not-found");
+      assert.strictEqual(fake.calls.length, 0);
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+      await assert.rejects(
+        saveLogin({ tokenDir }, loginFile("a"), FAST),
+        (e) => isAuthError(e) && e.code.startsWith("storage-"),
+      );
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    },
+  );
+});
+
 describe("a token file that the process cannot open", () => {
   const denied = (e: unknown) =>
     isAuthError(e) &&
