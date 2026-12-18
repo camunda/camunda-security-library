@@ -106,10 +106,9 @@ function hostMatches(entry: Entry, hostname: string): boolean {
 /**
  * The host of the URL must be on the list of the issuer. The check fails closed: a context
  * with no `allowedHosts`, or with no entry for the issuer, allows no host. The issuer match is
- * exact. An entry is a
- * host or a wildcard host (see `hostMatches`), with an optional port. An entry that does not
- * parse as a host matches nothing, and a list that is not an array allows no host. An entry with no port
- * matches the host on any port. An entry with a port matches the host on that port only, also
+ * exact. An entry is a host or a wildcard host (see `hostMatches`), with an optional port. An
+ * entry that does not parse as a host matches nothing, and a list that is not an array allows no
+ * host. An entry with no port matches the host on any port. An entry with a port matches the host on that port only, also
  * for a wildcard: `*.example.com:443` matches `https://a.example.com`. A URL with no port has the
  * default port of its protocol, so `oc.example.com:443` matches `https://oc.example.com`. The
  * letter case does not matter. The caller gives a URL that it has checked as an http or https

@@ -78,7 +78,8 @@ export function login(
  * The call checks `targetUrl` before it returns a token and before it sends a refresh request:
  *
  * - It must be an http or https URL string. A missing value or any other value gives
- *   `host-not-allowed` with the host `(invalid URL)`, also when `allowedHosts` has no list for the issuer.
+ *   `host-not-allowed` with the host `(invalid URL)`, also when `allowedHosts` has no list for
+ *   the issuer.
  * - An http URL needs a loopback host, unless the login stored `allowHttp`. Else the error is
  *   `insecure-url`.
  * - The host of `targetUrl` must match an entry in the list of `ctx.allowedHosts` for the issuer

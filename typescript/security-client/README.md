@@ -200,8 +200,8 @@ const { accessToken, expiresAt } = await getAccessToken(
   refresh request, so a refused call does not use the refresh token. The checks run again on the
   stored login that the call uses after it gets the lock.
   1. `targetUrl` must be an http or https URL. A missing value or an invalid URL gives
-     `host-not-allowed` with the host `(invalid URL)`, also when `allowedHosts` has no list for the issuer. This is
-     not a request to add a host to the list.
+     `host-not-allowed` with the host `(invalid URL)`, also when `allowedHosts` has no list for
+     the issuer. This is not a request to add a host to the list.
   2. An http URL needs a loopback host (`localhost`, `127.0.0.1` or `[::1]`), unless the login
      stored `allowHttp`. Else the error is `insecure-url` with the role `target`.
   3. The host of `targetUrl` must be on the list of `ctx.allowedHosts` for the issuer of the
@@ -218,14 +218,15 @@ const { accessToken, expiresAt } = await getAccessToken(
 ### Allowed hosts
 
 `ctx.allowedHosts` maps an issuer to a list of entries. The issuer match is exact. The host gives
-the list in each call. The token file does not hold it, and the package has no built-in list. The check fails closed: a call with no list for the issuer
-fails with `host-not-allowed`, before any request to the IdP.
+the list in each call. The token file does not hold it, and the package has no built-in list.
 `login` checks the host of the component URL. `getAccessToken` checks the host of `targetUrl`.
+The check fails closed: a call with no list for the issuer fails with `host-not-allowed`, before
+any request to the IdP.
 
 An entry is a host name, an IP address or a bracketed IPv6 address, with an optional `:port`. A
-wildcard is allowed only as a leading `*.`. The package normalizes an entry like the host of a URL: the
-letter case, internationalized names (punycode), IPv6 compression and a trailing dot do not
-matter. An entry that does not parse, or a list that is not an array, matches nothing.
+wildcard is allowed only as a leading `*.`. The package normalizes an entry like the host of a
+URL: the letter case, internationalized names (punycode), IPv6 compression and a trailing dot do
+not matter. An entry that does not parse, or a list that is not an array, matches nothing.
 
 | Entry                 | Matches                                                        | Does not match                  |
 | --------------------- | -------------------------------------------------------------- | ------------------------------- |
