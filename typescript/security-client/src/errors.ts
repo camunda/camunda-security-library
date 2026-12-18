@@ -59,6 +59,7 @@ export interface AuthErrorDetails {
   "token-mismatch":
     | { reason: "not-a-jwt" }
     | { reason: "issuer-mismatch"; expected: string; actual: string }
+    | { reason: "issuer-unverified" }
     | { reason: "audience-mismatch"; accepted: string[]; actual: string[] };
   "login-required": {
     key: string;

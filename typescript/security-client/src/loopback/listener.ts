@@ -22,7 +22,7 @@ export const DEFAULT_PORTS: readonly number[] = [
 
 /** The part of the redirect that the login needs. The values are from the IdP: they are data. */
 export type CallbackResult =
-  | { kind: "code"; code: string }
+  | { kind: "code"; code: string; iss?: string }
   | { kind: "error"; error: string; errorDescription?: string };
 
 export interface LoopbackListener {
@@ -46,7 +46,7 @@ export interface LoopbackListener {
 const MAX_ERROR_TEXT = 200;
 
 /** The text of the IdP for display: no control characters, and not too long. */
-const plainText = (text: string): string =>
+export const plainText = (text: string): string =>
   text.replace(/\p{Cc}/gu, "").slice(0, MAX_ERROR_TEXT);
 
 const sameText = (a: string, b: string): boolean => {
@@ -99,9 +99,12 @@ function readCallback(
     };
   }
   const code = url.searchParams.get("code");
-  return code === null || code === ""
-    ? { kind: "error", error: "invalid_request" }
-    : { kind: "code", code };
+  if (code === null || code === "") {
+    return { kind: "error", error: "invalid_request" };
+  }
+  // RFC 9207: the issuer that sent the code. The login checks it before the code exchange.
+  const iss = url.searchParams.get("iss");
+  return iss === null ? { kind: "code", code } : { kind: "code", code, iss };
 }
 
 function listen(server: Server, port: number): Promise<boolean> {
