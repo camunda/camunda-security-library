@@ -100,10 +100,12 @@ jobs:
           changed=true
           full=true
           unknown=false
+          labelled=false
           if [ "$EVENT" = "pull_request" ]; then
             files=$(git diff --no-renames --name-only HEAD^1 HEAD)
             full=false
             if grep -q '"ci:full-matrix"' <<<"$LABELS"; then
+              labelled=true
               full=true
             elif grep -Eq "$PLATFORM_SENSITIVE" <<<"$files"; then
               full=true
@@ -120,7 +122,7 @@ jobs:
               files=$(git diff --no-renames --name-only "$BEFORE" "$SHA")
             fi
           fi
-          if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && ! grep -Eq "$RELEVANT" <<<"$files"; then
+          if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && [ "$labelled" != "true" ] && ! grep -Eq "$RELEVANT" <<<"$files"; then
             changed=false
           fi
           linux='{"os":"ubuntu-latest","node":"22.20.0"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"24"}'
