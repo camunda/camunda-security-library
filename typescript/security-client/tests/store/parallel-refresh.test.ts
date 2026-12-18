@@ -97,7 +97,7 @@ function startChild(tokenDir: string): Child {
     else if (line === "contended") contended.resolve();
     else outcome.resolve(line);
   });
-  child.on("exit", (code) => outcome.resolve(`exit ${code}`));
+  child.on("close", (code) => outcome.resolve(`exit ${code}`));
   return {
     process: child,
     ready: ready.promise,
