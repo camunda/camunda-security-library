@@ -1510,13 +1510,16 @@ describe("getAccessToken: validity margin", () => {
   test("a slow answer does not make the token live longer: the time is read before the request", async () => {
     const tokenDir = await setup();
     let now = NOW;
-    const fake = fakeFetch(() => {
-      // The endpoint needs 30 s to answer.
-      now = NOW + 30_000;
-      return ok({ expires_in: 60 });
-    });
-    const ctx = { tokenDir, fetch: fake.fetch, now: () => now };
-    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    const { run } = await call(
+      tokenDir,
+      () => {
+        // The endpoint needs 30 s to answer.
+        now = NOW + 30_000;
+        return ok({ expires_in: 60 });
+      },
+      { now: () => now },
+    );
+    await run();
     const tokens = storedTokens(tokenDir);
     assert.strictEqual(tokens?.obtainedAt, NOW);
     assert.strictEqual(tokens?.expiresAt, NOW + 60_000);
