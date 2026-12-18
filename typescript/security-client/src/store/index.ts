@@ -238,7 +238,8 @@ export function listTempHashes(
 }
 
 /**
- * Remove the temporary files of a hash that did not finish, for example after a crash. A
+ * Remove the temporary files of a hash that did not finish, for example after a crash. The token
+ * file of the hash is never touched. A
  * temporary file can hold tokens, and a crash before the first rename leaves one with no token
  * file. The function holds the lock of the key while it removes. It takes no lock, and it does not
  * create the directory, when there is nothing to remove.
