@@ -657,6 +657,29 @@ describe("the size of a token file", () => {
     assert.deepStrictEqual(readdirSync(tokenDir), [tokenFileNameOf(KEY)]);
   });
 
+  test("a regular file over the read limit is too-large, not unreadable", () => {
+    const dir = freshTokenDir();
+    const file = writeRaw(dir, KEY, "x".repeat(MAX_FILE_BYTES + 1));
+    assert.deepStrictEqual(
+      readFileSafe(file, { platform: "linux", uid: process.getuid?.() }),
+      { kind: "too-large" },
+    );
+  });
+
+  test("a file over the read limit fails the read with EFBIG and stays", async () => {
+    const tokenDir = freshTokenDir();
+    const content = `${JSON.stringify({ version: 9, key: KEY })}${" ".repeat(MAX_FILE_BYTES)}`;
+    const file = writeRaw(tokenDir, KEY, content);
+    const efbig = (e: unknown) =>
+      isAuthError(e) &&
+      e.code === "storage-failed" &&
+      e.details.operation === "read" &&
+      (e.details as { systemCode?: string }).systemCode === "EFBIG";
+    assert.throws(() => readLogin({ tokenDir }, hashOf(KEY)), efbig);
+    await assert.rejects(saveLogin({ tokenDir }, loginFile(KEY)), efbig);
+    assert.strictEqual(readFileSync(file, "utf8").length, content.length);
+  });
+
   test("a file just under the limit is written and read back", async () => {
     const tokenDir = freshTokenDir();
     const overhead = JSON.stringify(loginFile(KEY)).length + 64;
