@@ -37,6 +37,8 @@ export function buildAuthorizationUrl(request: AuthorizationRequest): string {
     if (CLIENT_OWNED_PARAMETERS.has(name)) {
       continue;
     }
+    // The endpoint can carry the same key. The advertised value replaces it.
+    query.delete(name);
     for (const v of Array.isArray(value) ? value : [value]) {
       query.append(name, v);
     }
