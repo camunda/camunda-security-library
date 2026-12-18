@@ -8,7 +8,7 @@ import {
   type AuthErrorCode,
   isAuthError,
 } from "../../src/errors.ts";
-import { DEFAULT_LIFETIME_MS } from "../../src/oidc/expiry.ts";
+import { DEFAULT_LIFETIME_MS, MAX_LIFETIME_MS } from "../../src/oidc/expiry.ts";
 import {
   EXPIRY_MARGIN_MS,
   getAccessTokenCore,
@@ -726,6 +726,31 @@ describe("getAccessToken: the expiry in the answer", () => {
     const exp = Math.floor(NOW / 1000) + 900;
     const response = jsonResponse({ access_token: jwt({ exp }) });
     assert.strictEqual(await expiry(response), exp * 1000);
+  });
+
+  test("a huge expires_in is clamped, and the stored login stays readable", async () => {
+    const tokenDir = await setup();
+    const { run } = await call(tokenDir, () =>
+      ok({ expires_in: 1e308, refresh_token: "refresh-new" }),
+    );
+    const { expiresAt } = await run();
+    assert.strictEqual(expiresAt, NOW + MAX_LIFETIME_MS);
+    const stored = readLogin({ tokenDir }, ownerOf(KEY).hash);
+    assert.ok(stored.kind === "ok");
+    assert.strictEqual(stored.file.tokens.expiresAt, expiresAt);
+    assert.strictEqual(stored.file.tokens.refreshToken, "refresh-new");
+  });
+
+  test("a text expires_in that is huge is clamped too", async () => {
+    assert.strictEqual(
+      await expiry(ok({ expires_in: "9".repeat(400) })),
+      NOW + MAX_LIFETIME_MS,
+    );
+  });
+
+  test("an exp claim that overflows is ignored, and the default lifetime applies", async () => {
+    const response = jsonResponse({ access_token: jwt({ exp: 1e308 }) });
+    assert.strictEqual(await expiry(response), NOW + DEFAULT_LIFETIME_MS);
   });
 
   test("with no expires_in and no JWT, a short default lifetime applies", async () => {
