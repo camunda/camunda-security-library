@@ -8,6 +8,13 @@ import { isPlain } from "../internal/plain.ts";
  */
 export const DEFAULT_LIFETIME_MS = 60_000;
 
+/**
+ * The longest lifetime that the package stores: 10 years. A larger `expires_in` is clamped. The
+ * limit keeps `expiresAt` a finite number, so the stored file stays valid JSON data. A value such
+ * as 1e308 would overflow to `Infinity` when it is multiplied by 1000, and JSON writes `null`.
+ */
+export const MAX_LIFETIME_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+
 /** The `exp` claim of a JWT in epoch milliseconds, or `undefined`. It never throws. */
 export function jwtExpiry(token: string): number | undefined {
   const payload = token.split(".")[1];
@@ -19,8 +26,10 @@ export function jwtExpiry(token: string): number | undefined {
       Buffer.from(payload, "base64url").toString("utf8"),
     );
     const exp = isPlain(claims) ? claims.exp : undefined;
-    return typeof exp === "number" && Number.isFinite(exp) && exp > 0
-      ? exp * 1000
+    const ms = typeof exp === "number" ? exp * 1000 : undefined;
+    // An `exp` that overflows when it becomes milliseconds is not a usable expiry.
+    return ms !== undefined && Number.isSafeInteger(Math.trunc(ms)) && ms > 0
+      ? ms
       : undefined;
   } catch {
     // Not a JWT. The error text could hold a part of the token, so the function drops it.
@@ -52,7 +61,9 @@ export function expiryOf(
     return jwtExpiry(accessToken) ?? now + DEFAULT_LIFETIME_MS;
   }
   const seconds = lifetimeSeconds(expiresIn);
-  return seconds !== undefined && Number.isFinite(seconds) && seconds > 0
-    ? now + seconds * 1000
-    : undefined;
+  if (seconds === undefined || Number.isNaN(seconds) || seconds <= 0) {
+    return undefined;
+  }
+  // `seconds * 1000` can overflow to `Infinity`, so the lifetime is clamped before the sum.
+  return now + Math.min(seconds * 1000, MAX_LIFETIME_MS);
 }
