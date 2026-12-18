@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * One client registration at one issuer.
  *
- * @param id the registration ID in CSL
+ * @param id the registration ID in CSL, which a host uses to select a client
  * @param name the name that a client picker shows
  * @param issuer the issuer of the identity provider
  * @param clientId the ID of the public client at the identity provider
@@ -33,7 +33,7 @@ import org.jspecify.annotations.Nullable;
   "accepted_audiences"
 })
 public record DiscoveryClient(
-    @Nullable String id,
+    String id,
     @Nullable String name,
     String issuer,
     @JsonProperty("client_id") String clientId,

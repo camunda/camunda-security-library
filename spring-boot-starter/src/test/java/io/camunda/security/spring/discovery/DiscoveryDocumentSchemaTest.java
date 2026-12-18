@@ -35,7 +35,7 @@ class DiscoveryDocumentSchemaTest {
   void allowsUnknownMembersAndUnknownRequestParameters() {
     final String json =
         """
-        {"version": 1, "future": true, "clients": [{"issuer": "https://idp.example.com",
+        {"version": 1, "future": true, "clients": [{"id": "cli", "issuer": "https://idp.example.com",
          "client_id": "c8ctl", "type": "device", "authorization_request":
          {"login_hint": "a", "ui_locales": ["de", "en"]}}]}
         """;
@@ -64,20 +64,34 @@ class DiscoveryDocumentSchemaTest {
   }
 
   @Test
+  void rejectsClientWithoutId() {
+    assertInvalid(
+        documentWithClient("{\"issuer\": \"https://idp.example.com\", \"client_id\": \"c8ctl\"}"),
+        "required",
+        "/clients/0");
+  }
+
+  @Test
   void rejectsClientWithoutIssuer() {
-    assertInvalid(documentWithClient("{\"client_id\": \"c8ctl\"}"), "required", "/clients/0");
+    assertInvalid(
+        documentWithClient("{\"id\": \"cli\", \"client_id\": \"c8ctl\"}"),
+        "required",
+        "/clients/0");
   }
 
   @Test
   void rejectsClientWithoutClientId() {
     assertInvalid(
-        documentWithClient("{\"issuer\": \"https://idp.example.com\"}"), "required", "/clients/0");
+        documentWithClient("{\"id\": \"cli\", \"issuer\": \"https://idp.example.com\"}"),
+        "required",
+        "/clients/0");
   }
 
   @Test
   void rejectsIssuerThatIsNotAnAbsoluteUri() {
     assertInvalid(
-        documentWithClient("{\"issuer\": \"idp.example.com\", \"client_id\": \"c8ctl\"}"),
+        documentWithClient(
+            "{\"id\": \"cli\", \"issuer\": \"idp.example.com\", \"client_id\": \"c8ctl\"}"),
         "format",
         "/clients/0/issuer");
   }
@@ -126,7 +140,7 @@ class DiscoveryDocumentSchemaTest {
   void rejectsAcceptedAudiencesThatIsAString() {
     assertInvalid(
         documentWithClient(
-            "{\"issuer\": \"https://idp.example.com\", \"client_id\": \"c8ctl\","
+            "{\"id\": \"cli\", \"issuer\": \"https://idp.example.com\", \"client_id\": \"c8ctl\","
                 + " \"accepted_audiences\": \"camunda-api\"}"),
         "type",
         "/clients/0/accepted_audiences");
@@ -134,7 +148,7 @@ class DiscoveryDocumentSchemaTest {
 
   private static String withAuthorizationRequest(String authorizationRequest) {
     return documentWithClient(
-        "{\"issuer\": \"https://idp.example.com\", \"client_id\": \"c8ctl\","
+        "{\"id\": \"cli\", \"issuer\": \"https://idp.example.com\", \"client_id\": \"c8ctl\","
             + " \"authorization_request\": "
             + authorizationRequest
             + "}");
