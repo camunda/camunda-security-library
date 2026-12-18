@@ -149,6 +149,20 @@ describe("getAccessToken: stored data", () => {
     );
   });
 
+  test("a file of another key gives login-required no-stored-data, sends no request and stays", async () => {
+    const tokenDir = freshTokenDir();
+    const content = JSON.stringify(loginFile("another-key"));
+    const file = writeRaw(tokenDir, KEY, content);
+    const { fake, run } = await call(tokenDir);
+    const error = await failure(run());
+    assert.deepStrictEqual(
+      [error.code, error.details],
+      ["login-required", { key: KEY, reason: "no-stored-data" }],
+    );
+    assert.strictEqual(fake.calls.length, 0);
+    assert.strictEqual(readFileSync(file, "utf8"), content);
+  });
+
   test("a corrupt file gives login-required and stays", async () => {
     const tokenDir = freshTokenDir();
     const file = writeRaw(tokenDir, KEY, "{oops");

@@ -208,7 +208,6 @@ describe("logout", () => {
       "a file with a wrong shape",
       () => JSON.stringify({ version: 1, key: "a" }),
     ],
-    ["a file of another key", () => JSON.stringify(loginFile("another-key"))],
     ["a file that is too large", () => "x".repeat(1024 * 1024 + 1)],
   ];
   for (const [name, content] of corrupt) {
@@ -1031,6 +1030,42 @@ describe("a token file over the read limit", () => {
   test("listLogins reports it as unreadable", async () => {
     const tokenDir = freshTokenDir();
     big(tokenDir, "a");
+    assert.deepStrictEqual(await listLoginsWith({}, { tokenDir }, FAST), {
+      logins: [],
+      unreadable: [{ fileHash: ownerOf("a").hash }],
+    });
+  });
+});
+
+describe("a token file of another key under the name of this key", () => {
+  const foreign = (tokenDir: string) =>
+    writeRaw(tokenDir, "a", JSON.stringify(loginFile("another-key")));
+
+  test("logout({ key }) gives not-found, sends no request and keeps the file", async () => {
+    const tokenDir = freshTokenDir();
+    const file = foreign(tokenDir);
+    const { ctx, fake } = context(tokenDir);
+    const result = await logoutWith({ key: "a" }, ctx, FAST);
+    assert.strictEqual(result.status, "not-found");
+    assert.strictEqual(fake.calls.length, 0);
+    assert.ok(existsSync(file));
+  });
+
+  test("logoutAll reports it as unreadable and keeps the file", async () => {
+    const tokenDir = freshTokenDir();
+    const file = foreign(tokenDir);
+    const { ctx, fake } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, FAST);
+    assert.deepStrictEqual(entries, [
+      { fileHash: ownerOf("a").hash, status: "unreadable" },
+    ]);
+    assert.strictEqual(fake.calls.length, 0);
+    assert.ok(existsSync(file));
+  });
+
+  test("listLogins reports it as unreadable", async () => {
+    const tokenDir = freshTokenDir();
+    foreign(tokenDir);
     assert.deepStrictEqual(await listLoginsWith({}, { tokenDir }, FAST), {
       logins: [],
       unreadable: [{ fileHash: ownerOf("a").hash }],

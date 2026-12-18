@@ -210,10 +210,42 @@ describe("token file: unreadable, newer, corrupt", () => {
     });
   }
 
-  test("a file whose key does not match its name is unreadable", () => {
+  test("a file whose key does not match its name is a foreign file", () => {
     const tokenDir = freshTokenDir();
     writeRaw(tokenDir, KEY, JSON.stringify(loginFile("another-key")));
-    assert.deepStrictEqual(read(tokenDir), { kind: "unreadable" });
+    assert.deepStrictEqual(read(tokenDir), { kind: "foreign" });
+  });
+
+  test("a file whose stored key differs from the requested key is foreign, also under the same hash", () => {
+    const tokenDir = freshTokenDir();
+    writeRaw(tokenDir, KEY, JSON.stringify(loginFile(KEY)));
+    assert.deepStrictEqual(
+      readLogin({ tokenDir }, hashOf(KEY), undefined, undefined, "other-key"),
+      { kind: "foreign" },
+    );
+    assert.strictEqual(
+      readLogin({ tokenDir }, hashOf(KEY), undefined, undefined, KEY).kind,
+      "ok",
+    );
+  });
+
+  test("saveLogin refuses to replace the file of another key and keeps it", async () => {
+    const tokenDir = freshTokenDir();
+    const file = writeRaw(
+      tokenDir,
+      KEY,
+      JSON.stringify(loginFile("another-key")),
+    );
+    const before = readFileSync(file, "utf8");
+    await assert.rejects(
+      saveLogin({ tokenDir }, loginFile(KEY)),
+      (e) =>
+        isAuthError(e) &&
+        e.code === "storage-failed" &&
+        e.details.operation === "write" &&
+        (e.details as { systemCode?: string }).systemCode === "EEXIST",
+    );
+    assert.strictEqual(readFileSync(file, "utf8"), before);
   });
 
   test("a directory in place of the file is unreadable", () => {

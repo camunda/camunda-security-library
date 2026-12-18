@@ -11,6 +11,35 @@ describe("store key", () => {
     );
   });
 
+  test("a well-formed key, also with a surrogate pair, hashes its UTF-8 bytes", () => {
+    assert.strictEqual(
+      fileHashOf("a\u{1F600}"),
+      createHash("sha256")
+        .update(Buffer.from("a\u{1F600}", "utf8"))
+        .digest("hex"),
+    );
+  });
+
+  test("keys with an unpaired surrogate and with U+FFFD have different hashes", () => {
+    assert.notStrictEqual(fileHashOf("\uD800"), fileHashOf("\uFFFD"));
+    assert.notStrictEqual(fileHashOf("a\uDC00"), fileHashOf("a\uFFFD"));
+    assert.notStrictEqual(fileHashOf("\uD800"), fileHashOf("\uDC00"));
+  });
+
+  test("the hash input of a key that is not well-formed starts with 0xFF, which UTF-8 never gives", () => {
+    assert.strictEqual(
+      fileHashOf("\uD800"),
+      createHash("sha256")
+        .update(
+          Buffer.concat([
+            Buffer.from([0xff]),
+            Buffer.from("\uD800", "utf16le"),
+          ]),
+        )
+        .digest("hex"),
+    );
+  });
+
   const base = { issuer: "https://idp", clientId: "c" };
 
   test("the default key does not depend on the order of parameters or values", () => {
