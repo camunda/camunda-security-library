@@ -17,6 +17,20 @@ describe("token check: the form of a JWT", () => {
     );
   });
 
+  for (const header of [{}, { alg: 123 }, { alg: "" }, { typ: "JWT" }, []]) {
+    test(`a header ${JSON.stringify(header)} gives token-mismatch not-a-jwt`, () => {
+      const token = `${part(header)}.${BODY}.c2ln`;
+      assert.strictEqual(jwtPayload(token), undefined);
+      assert.throws(
+        () => checkAccessToken(token, ISSUER, ["api"]),
+        (error) =>
+          isAuthError(error) &&
+          error.code === "token-mismatch" &&
+          error.details.reason === "not-a-jwt",
+      );
+    });
+  }
+
   for (const [name, token] of [
     [
       "a signature with characters that are not base64url",
