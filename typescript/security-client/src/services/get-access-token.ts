@@ -56,7 +56,7 @@ const loginRequired = (
     "login-required",
     reason === "no-stored-data"
       ? "There is no stored login for this key. Log in first."
-      : "The stored login has no refresh token and its access token expired. Log in again.",
+      : "The stored login has no refresh token, so the access token cannot be refreshed. Log in again.",
     { key, reason },
   );
 
