@@ -838,6 +838,30 @@ describe("discovery: skip rule", () => {
       "an issuer with an empty fragment",
       { id: "x", issuer: "https://idp.example.com/#", client_id: "c" },
     ],
+    [
+      "an issuer with a CR and LF",
+      { id: "x", issuer: "https://idp.example.com/\r\n", client_id: "c" },
+    ],
+    [
+      "an issuer with a tab",
+      { id: "x", issuer: "https://idp.example.com/\t", client_id: "c" },
+    ],
+    [
+      "an issuer with a space",
+      { id: "x", issuer: "https://idp.example.com/ ", client_id: "c" },
+    ],
+    [
+      "an issuer with a NUL",
+      { id: "x", issuer: "https://idp.example.com/\u0000", client_id: "c" },
+    ],
+    [
+      "an issuer with a DEL",
+      { id: "x", issuer: "https://idp.example.com/\u007f", client_id: "c" },
+    ],
+    [
+      "an issuer with a tab inside",
+      { id: "x", issuer: "https://idp.\texample.com", client_id: "c" },
+    ],
     ["a null entry", null],
     ["a string entry", "x"],
     ["an array entry", []],

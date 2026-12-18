@@ -77,10 +77,15 @@ function readAuthorizationRequest(value: unknown): RequestParameters {
 }
 
 /**
- * An issuer is safe when it is an http(s) URL with no user name, no password, no query and no
- * fragment. The check only decides if the entry is usable. The issuer string itself stays as it is.
+ * An issuer is safe when it is an http(s) URL with no user name, no password, no query, no
+ * fragment, and no ASCII whitespace or control character. The check only decides if the entry is usable. The issuer string itself stays as it is.
  */
 function isSafeIssuer(issuer: string): boolean {
+  // `new URL` strips tabs, newlines and other control characters, but the original string stays.
+  // Such a character could reach a log or an error detail, so the entry is skipped.
+  if ([...issuer].some((c) => c.charCodeAt(0) <= 0x20 || c === "\u007f")) {
+    return false;
+  }
   let url: URL;
   try {
     url = new URL(issuer);
