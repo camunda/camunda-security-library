@@ -125,12 +125,24 @@ export interface LimitedBody {
 
 async function readChunks(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  signal: AbortSignal | undefined,
+  signals: readonly (AbortSignal | undefined)[],
 ): Promise<LimitedBody> {
+  const fired = () => signals.some((signal) => signal?.aborted === true);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    let chunk: Awaited<ReturnType<typeof reader.read>>;
+    try {
+      chunk = await reader.read();
+    } catch (error) {
+      // A `fetch` can fail the stream when the time limit or a cancel fires. The bytes so far can
+      // be a complete answer, so the caller decides. A failure with no signal is an error.
+      if (!fired()) {
+        throw error;
+      }
+      break;
+    }
+    const { done, value } = chunk;
     if (done) {
       break;
     }
@@ -144,18 +156,22 @@ async function readChunks(
   // A cancel of the reader ends a pending read with `done`. The bytes so far can be incomplete.
   return {
     text: Buffer.concat(chunks).toString("utf8"),
-    cutOff: signal?.aborted === true,
+    cutOff: fired(),
   };
 }
 
 /**
  * Read the body up to {@link MAX_BODY_BYTES}. A fired signal cancels the reader, so a stream that
  * ignores the signal cannot hang the call. The function then returns the bytes so far with
- * `cutOff` set, so the caller decides if they are enough. It throws when the stream fails.
+ * `cutOff` set, so the caller decides if they are enough. The same holds when the stream fails
+ * after `signal` or `alsoCutOff` fired. `alsoCutOff` does not cancel the reader: it only tells
+ * the function that a failure of the stream is a cut-off. It throws when the stream fails with no
+ * signal fired.
  */
 export async function readLimitedBody(
   response: Response,
   signal: AbortSignal | undefined,
+  alsoCutOff?: AbortSignal,
 ): Promise<LimitedBody> {
   const declared = Number(response.headers.get("content-length"));
   if (declared > MAX_BODY_BYTES) {
@@ -175,7 +191,7 @@ export async function readLimitedBody(
     if (signal?.aborted) {
       onAbort();
     }
-    return await readChunks(reader, signal);
+    return await readChunks(reader, [signal, alsoCutOff]);
   } finally {
     signal?.removeEventListener("abort", onAbort);
     releaseLoop(response);

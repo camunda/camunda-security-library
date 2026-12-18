@@ -58,10 +58,11 @@ async function readJson(
   response: Response,
   signal: AbortSignal | undefined,
   key: string,
+  host?: AbortSignal,
 ): Promise<{ body: unknown; cutOff: boolean }> {
   let read: Awaited<ReturnType<typeof readLimitedBody>>;
   try {
-    read = await readLimitedBody(response, signal);
+    read = await readLimitedBody(response, signal, host);
   } catch (cause) {
     throw refreshFailed(
       key,
@@ -209,6 +210,7 @@ export async function refreshTokens(
         answer.response,
         answer.signal,
         key,
+        ctx.signal,
       );
       const tokens = readTokens(body, status, key, (ctx.now ?? Date.now)());
       return cutOff
