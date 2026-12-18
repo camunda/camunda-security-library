@@ -185,6 +185,9 @@ export async function refreshTokens(
 ): Promise<RefreshedTokens> {
   const key = login.key;
   throwIfAborted(ctx.signal);
+  // The time of issue is the time before the request. A slow answer must not make the token look
+  // valid longer than it is.
+  const sentAt = (ctx.now ?? Date.now)();
   let answer: Awaited<ReturnType<typeof postForm>>;
   try {
     answer = await postForm(
@@ -229,7 +232,7 @@ export async function refreshTokens(
         answer.signal,
         key,
       );
-      const tokens = readTokens(body, status, key, (ctx.now ?? Date.now)());
+      const tokens = readTokens(body, status, key, sentAt);
       return cutOff
         ? { ...tokens, lateFailure: cutOffError(key, status) }
         : tokens;
