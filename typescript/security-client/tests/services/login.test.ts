@@ -574,6 +574,75 @@ describe("login: the issuer of the callback (RFC 9207)", () => {
     assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
+  describe("an IdP that advertises authorization_response_iss_parameter_supported", () => {
+    const advertising = (value: unknown = true): Fake => {
+      const fake = fakeIdp();
+      fake.answers.config = () =>
+        jsonResponse(
+          openIdConfiguration({
+            authorization_response_iss_parameter_supported: value,
+          }),
+        );
+      return fake;
+    };
+
+    test("no iss gives issuer-unverified, although the endpoints are on the origin of the issuer", async () => {
+      const fake = advertising();
+      const error = await rejection((await run(fake)).call());
+      assert.strictEqual(error.code, "token-mismatch");
+      assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+      assert.strictEqual(tokenCalls(fake).length, 0);
+    });
+
+    test("a matching iss lets the code exchange happen", async () => {
+      const fake = advertising();
+      await (await run(fake, undefined, { browser: withIss(ISSUER) })).call();
+      assert.strictEqual(tokenCalls(fake).length, 1);
+    });
+
+    test("a value that is not the boolean true counts as not advertised", async () => {
+      for (const value of ["true", 1, false, null]) {
+        const fake = advertising(value);
+        await (await run(fake)).call();
+        assert.strictEqual(tokenCalls(fake).length, 1, String(value));
+      }
+    });
+
+    test("the flag is stored, so that login({ key }) with no iss gives issuer-unverified", async () => {
+      const fake = advertising();
+      const tokenDir = freshTokenDir();
+      const first = await run(fake, undefined, {
+        tokenDir,
+        browser: withIss(ISSUER),
+      });
+      await first.call();
+      const stored = readLogin(first.ctx, ownerOf(KEY).hash);
+      assert.ok(stored.kind === "ok" && stored.file.issParameterSupported);
+      const again = fakeIdp();
+      const error = await rejection(
+        (await run(again, { key: KEY }, { tokenDir })).call(),
+      );
+      assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+      assert.strictEqual(tokenCalls(again).length, 0);
+    });
+
+    test("login({ key }) with the stored flag and a matching iss lets the code exchange happen", async () => {
+      const fake = fakeIdp();
+      const tokenDir = await storedOffOrigin({ issParameterSupported: true });
+      await (
+        await run(fake, { key: KEY }, { tokenDir, browser: withIss(ISSUER) })
+      ).call();
+      assert.strictEqual(tokenCalls(fake).length, 1);
+    });
+  });
+
+  test("a login without the flag in the file does not require iss", async () => {
+    const fake = fakeIdp();
+    const tokenDir = await storedOffOrigin({});
+    await (await run(fake, { key: KEY }, { tokenDir })).call();
+    assert.strictEqual(tokenCalls(fake).length, 1);
+  });
+
   test("login({ key }) with no iss and a token endpoint on another origin gives issuer-unverified", async () => {
     const fake = fakeIdp();
     const tokenDir = await storedOffOrigin({

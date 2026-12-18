@@ -61,6 +61,7 @@ interface Target {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   revocationEndpoint?: string;
+  issParameterSupported: boolean;
   allowHttp: boolean;
   port?: number;
 }
@@ -159,6 +160,7 @@ async function targetFromDiscovery(
     ...(config.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: config.revocationEndpoint }),
+    issParameterSupported: config.issParameterSupported,
     allowHttp,
     ...(input.port === undefined ? {} : { port: input.port }),
   };
@@ -207,6 +209,7 @@ function targetFromStore(
     ...(file.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: file.revocationEndpoint }),
+    issParameterSupported: file.issParameterSupported === true,
     allowHttp: file.allowHttp,
     ...(file.port === undefined ? {} : { port: file.port }),
   };
@@ -241,8 +244,9 @@ const originOf = (url: string): string => new URL(url).origin;
 
 /**
  * Mix-up defence (RFC 9207). Run it before any request to the token endpoint. A callback with an
- * `iss` must name the issuer of the target. A callback with no `iss` is valid only when both
- * endpoints have the origin of the issuer, else the code can go to another server than the IdP
+ * `iss` must name the issuer of the target. A callback with no `iss` is refused when the IdP
+ * advertises the `iss` parameter (RFC 9207, section 2.4). Else it is valid only when both
+ * endpoints have the origin of the issuer, or the code can go to another server than the IdP
  * that issued it.
  *
  * @throws AuthError `token-mismatch`.
@@ -264,12 +268,13 @@ function assertCallbackIssuer(target: Target, iss: string | undefined): void {
   }
   const origin = originOf(target.issuer);
   if (
+    target.issParameterSupported ||
     originOf(target.authorizationEndpoint) !== origin ||
     originOf(target.tokenEndpoint) !== origin
   ) {
     throw new AuthError(
       "token-mismatch",
-      "The callback has no issuer, and an endpoint of the login is not on the origin of the issuer.",
+      "The callback has no issuer. The IdP says that it sends one, or an endpoint of the login is not on the origin of the issuer.",
       { reason: "issuer-unverified" },
     );
   }
@@ -401,6 +406,7 @@ function toTokenFile(
     ...(target.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: target.revocationEndpoint }),
+    ...(target.issParameterSupported ? { issParameterSupported: true } : {}),
     acceptedAudiences: target.acceptedAudiences,
     allowHttp: target.allowHttp,
     ...(target.port === undefined ? {} : { port: target.port }),
