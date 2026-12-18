@@ -23,7 +23,12 @@ import {
   removeTempFiles,
   writeFileAtomic,
 } from "./safe-fs.ts";
-import { FILE_VERSION, parseTokenFile, type TokenFile } from "./schema.ts";
+import {
+  FILE_VERSION,
+  type ParsedTokenFile,
+  parseTokenFile,
+  type TokenFile,
+} from "./schema.ts";
 
 export type { StoreInternals } from "./internals.ts";
 export { defaultKey, fileHashOf } from "./key.ts";
@@ -34,11 +39,14 @@ type StoreContext = Pick<AuthContext, "tokenDir" | "signal">;
 
 export type ReadResult =
   | { kind: "missing" }
-  /** The file is corrupt or no data. It means "logged out". The store never removes it. */
+  /**
+   * The file is corrupt or no data, and it names no other key. It means "logged out". The store
+   * never removes it.
+   */
   | { kind: "unreadable" }
   /**
-   * The file is valid data, but it holds the login of another key. Only a planted or renamed file
-   * gives this. It means "no stored login" for the key. The store never changes it.
+   * The file holds the login of another key, or it is corrupt and names another key. Only a
+   * planted, renamed or half-written file gives this. It means "no stored login" for the key. The store never changes it.
    */
   | { kind: "foreign" }
   /** The file has a newer `version`. The store never changes it. */
@@ -100,14 +108,26 @@ export function readLogin(
     return raw;
   }
   const parsed = parseTokenFile(raw.text);
-  if (parsed.kind === "invalid") {
-    return { kind: "unreadable" };
-  }
   if (parsed.kind === "newer") {
     return parsed;
   }
-  // The key inside must match. Else another file was renamed or planted under this name.
-  return holdsKey(parsed.file.key, hash, key) ? parsed : { kind: "foreign" };
+  // The key inside must match. Else another file was renamed or planted under this name. This
+  // holds also for a corrupt file that names the key of another login.
+  if (isOfAnotherKey(parsed, hash, key)) {
+    return { kind: "foreign" };
+  }
+  return parsed.kind === "invalid" ? { kind: "unreadable" } : parsed;
+}
+
+/** The file names a key, and the key is not the one of this hash (or of the requested key). */
+function isOfAnotherKey(
+  parsed: ParsedTokenFile,
+  hash: string,
+  key: string | undefined,
+): boolean {
+  const stored = parsed.kind === "ok" ? parsed.file.key : undefined;
+  const named = parsed.kind === "invalid" ? parsed.key : stored;
+  return named !== undefined && !holdsKey(named, hash, key);
 }
 
 /**
@@ -147,11 +167,11 @@ export function readLoginOrUnsafe(
       throw error;
     }
     const parsed = parseTokenFile(text);
-    if (parsed?.kind === "newer") {
+    if (parsed.kind === "newer") {
       return parsed;
     }
-    // A valid file of another key is not this key's file, whatever its mode. Keep it.
-    return parsed?.kind === "ok" && !holdsKey(parsed.file.key, hash, key)
+    // A file of another key is not this key's file, whatever its mode or content. Keep it.
+    return isOfAnotherKey(parsed, hash, key)
       ? { kind: "foreign" }
       : { kind: "unsafe" };
   }
