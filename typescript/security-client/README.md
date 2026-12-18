@@ -384,7 +384,9 @@ How a release happens:
    `main`). Nothing starts it on a push. The workflow takes two inputs (see "Alpha and latest").
    For a real release, set `dry-run` off.
 3. The job `test` runs the lint, the build, the unit tests and the integration test (Keycloak in
-   Docker) on the current tip of `main`. The job `release` waits for it and releases that tip.
+   Docker) on the commit of `main` that started the run. The job `release` waits for it and
+   releases that commit. If `main` moved in the meantime, the job stops and releases nothing: start
+   the workflow again.
 4. semantic-release reads the commits since the last release tag. It uses only the commits that
    change a file in this directory. A commit that changes only Java code has no effect.
 5. The type in the header sets the version change: `feat` raises the minor version, and `fix`,

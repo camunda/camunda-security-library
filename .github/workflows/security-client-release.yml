@@ -11,7 +11,8 @@
 #   no npm version.
 # - Input `kind`: `alpha` publishes to the npm dist-tag `alpha`. `latest` publishes to the
 #   dist-tag `latest`. The versions are plain 0.x.y in both cases.
-# - A real release always uses the current tip of `main` and runs only from `main`.
+# - A real release runs only from `main`. It tests and releases the commit that started the run.
+#   If `main` moved before the release job starts, the job stops and releases nothing.
 # - Jobs: `test` (read-only) runs the lint, the unit tests and the integration test. `release`
 #   needs `test`, runs in the GitHub environment `npm-release` and publishes. `dry-run` needs `test`
 #   too, uses no environment and no npm login, and only prints the next version and the notes.
@@ -63,8 +64,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A real release tests the current tip of main. A dry run tests the branch it started on.
-          ref: ${{ inputs.dry-run && github.ref || 'main' }}
+          # The commit that started the run. npm names GITHUB_SHA as the source in the provenance, so
+          # the run tests, builds and releases exactly that commit.
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -125,8 +127,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The tip of main. The next step stops the job if it is not the commit that the test job
-          # tested. semantic-release needs all tags and commits. It writes the tag with GITHUB_TOKEN.
+          # The tip of main. The next step stops the job if it is not the commit that started the run
+          # and that the test job tested. semantic-release needs all tags and commits. It writes the tag with GITHUB_TOKEN.
           ref: main
           fetch-depth: 0
           persist-credentials: false
@@ -135,7 +137,7 @@ jobs:
           TESTED: ${{ needs.test.outputs.sha }}
         run: |
           if [ "$(git rev-parse HEAD)" != "$TESTED" ]; then
-            echo "::error::main moved after the tests ($TESTED). Nothing is released. Start the workflow again."
+            echo "::error::main is not the commit that started this run ($TESTED). Nothing is released. Start the workflow again."
             exit 1
           fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
