@@ -6,6 +6,7 @@ import { discard, postForm, readLimitedBody } from "../internal/http.ts";
 import { isPlain, safeCause } from "../internal/plain.ts";
 import type { TokenFile } from "../store/schema.ts";
 import { expiryOf } from "./expiry.ts";
+import { oauthErrorOf } from "./oauth-error.ts";
 
 export interface RefreshedTokens {
   accessToken: string;
@@ -23,12 +24,6 @@ export interface RefreshedTokens {
 }
 
 type RefreshContext = Pick<AuthContext, "fetch" | "signal" | "now">;
-
-/**
- * An OAuth error code is a short token. The code comes from the answer of the IdP. The package
- * puts it in `details` only when it has this form, so an answer cannot carry other text there.
- */
-const OAUTH_ERROR = /^[A-Za-z0-9_.-]{1,64}$/;
 
 const refreshFailed = (
   key: string,
@@ -146,13 +141,15 @@ function rejection(body: unknown, key: string, status: number): AuthError {
       status,
     );
   }
+  // Only a fixed OAuth label reaches `details`. Any other text of the IdP is dropped.
+  const label = oauthErrorOf(error);
   return new AuthError(
     "login-required",
     `The IdP rejected the refresh with the status ${status}. Log in again.`,
     {
       key,
       reason: "refresh-rejected",
-      ...(OAUTH_ERROR.test(error) ? { error } : {}),
+      ...(label === undefined ? {} : { error: label }),
     },
   );
 }

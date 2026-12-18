@@ -1,8 +1,19 @@
 /** Helpers for the cancel of a call by the host (`ctx.signal`). */
 import { AuthError } from "../errors.ts";
+import { safeCause } from "./plain.ts";
 
+/**
+ * The error for a cancel. The reason of the host is not copied: a host `fetch` wrapper can abort
+ * with an error that holds the request data. `safeCause` keeps a fixed name, for example
+ * `AbortError` or `TimeoutError`.
+ */
 export const aborted = (cause?: unknown): AuthError<"aborted"> =>
-  new AuthError("aborted", "The call was cancelled.", {}, { cause });
+  new AuthError(
+    "aborted",
+    "The call was cancelled.",
+    {},
+    cause === undefined ? undefined : { cause: safeCause(cause) },
+  );
 
 export function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {

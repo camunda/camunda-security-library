@@ -283,6 +283,8 @@ export type RawRead =
   | { kind: "missing" }
   /** The file cannot be used as data: not a regular file, no access or too large. */
   | { kind: "unreadable" }
+  /** A regular file over {@link MAX_FILE_BYTES}. It can be a valid file of a newer version. */
+  | { kind: "too-large" }
   | { kind: "text"; text: string };
 
 const flag = (name: "O_NOFOLLOW" | "O_NONBLOCK"): number =>
@@ -314,18 +316,21 @@ function openForRead(file: string): number | RawRead {
 
 function readFd(file: string, fd: number, platform: Platform): RawRead {
   const stat = fstatSync(fd);
-  if (!stat.isFile() || stat.size > MAX_FILE_BYTES) {
+  if (!stat.isFile()) {
     return { kind: "unreadable" };
   }
   if (!isWindows(platform)) {
     requirePrivate(file, stat, platform, (mode) => fchmodSync(fd, mode));
+  }
+  if (stat.size > MAX_FILE_BYTES) {
+    return { kind: "too-large" };
   }
   return { kind: "text", text: readFileSync(fd, "utf8") };
 }
 
 /**
  * Read a token file. A symbolic link, an owner or a mode that is not safe gives `storage-unsafe`.
- * A file that is no data gives `unreadable`. The file is never changed, except that group and
+ * A file that is no data gives `unreadable`. A regular file over the size limit gives `too-large`. The file is never changed, except that group and
  * other bits are removed from its mode.
  */
 export function readFileSafe(file: string, platform: Platform): RawRead {

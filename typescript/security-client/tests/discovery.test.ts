@@ -732,7 +732,8 @@ describe("discovery: errors", () => {
     );
     const error = await rejection(promise);
     assert.strictEqual(error.code, "aborted");
-    assert.ok(error.cause instanceof DOMException);
+    // The reason is not copied. Only its fixed name is kept.
+    assert.strictEqual((error.cause as Error).message, "AbortError");
   });
 
   test("aborted when a fetch ignores the signal and the abort comes first", async () => {

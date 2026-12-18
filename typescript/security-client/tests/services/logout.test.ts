@@ -26,6 +26,7 @@ import {
   withLoginLock,
 } from "../../src/store/index.ts";
 import { deferred } from "../helpers/deferred.ts";
+import { chainDump } from "../helpers/dump.ts";
 import {
   fakeFetch,
   jsonResponse,
@@ -860,6 +861,30 @@ describe("logout and leftover temporary files", () => {
     await logoutAllWith({}, ctx, FAST);
     await logoutWith({ key: "a" }, ctx, FAST);
     assert.strictEqual(existsSync(tokenDir), false);
+  });
+
+  test("an abort reason that holds the token is not copied into the cause", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const controller = new AbortController();
+    const reason = Object.assign(new Error("refresh_token=refresh-old"), {
+      body: "refresh-old",
+      cause: new Error("refresh-old"),
+    });
+    const { ctx } = context(tokenDir, undefined, {
+      signal: controller.signal,
+      onEvent: (event: AuthEvent) => {
+        if (event.type === "progress") {
+          controller.abort(reason);
+        }
+      },
+    });
+    const error = await logoutWith({ key: "a" }, ctx, FAST).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    assert.ok(isAuthError(error) && error.code === "aborted");
+    assert.ok(!chainDump(error).includes("refresh-old"), chainDump(error));
   });
 
   test("a lock that is lost during the revocation event sends no request", async () => {
