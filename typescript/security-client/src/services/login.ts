@@ -8,7 +8,11 @@ import { discoverClient } from "../discovery/index.ts";
 import { AuthError } from "../errors.ts";
 import { aborted, throwIfAborted } from "../internal/abort.ts";
 import { emit } from "../internal/events.ts";
-import { assertSecureUrl, isHttpUrl } from "../internal/url.ts";
+import {
+  assertPlainIssuer,
+  assertSecureUrl,
+  isHttpUrl,
+} from "../internal/url.ts";
 import {
   type CallbackResult,
   DEFAULT_PORTS,
@@ -119,6 +123,7 @@ async function targetFromDiscovery(
     { url: input.url, ...(input.id === undefined ? {} : { id: input.id }) },
     ctx,
   );
+  assertPlainIssuer(client.issuer);
   assertSecureUrl(client.issuer, "issuer", allowHttp);
   assertHostAllowed(componentUrl, client.issuer, ctx.allowedHosts);
   emit(ctx, { type: "progress", phase: "openid-configuration" });
@@ -178,6 +183,7 @@ function targetFromStore(
   }
   assertValidPort(file.port);
   assertSecureComponentUrl(file.url, file.allowHttp);
+  assertPlainIssuer(file.issuer);
   assertSecureUrl(file.issuer, "issuer", file.allowHttp);
   assertSecureUrl(file.authorizationEndpoint, "issuer", file.allowHttp);
   assertSecureUrl(file.tokenEndpoint, "issuer", file.allowHttp);
