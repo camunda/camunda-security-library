@@ -2,7 +2,7 @@ name: security-client
 
 # CI for the TypeScript package @camunda8/security-client (typescript/security-client).
 # It is not part of the Maven build. The package also depends on the discovery schema in
-# schemas/camunda-auth/, so a change there runs this workflow too.
+# schemas/camunda-auth/ and on the Java discovery endpoint, so a change there runs this workflow too.
 #
 # The workflow has no `paths` filter on its triggers. A workflow that a path filter skips never
 # reports its checks, and GitHub then shows a required check as pending for ever. Instead, the job
@@ -88,7 +88,9 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           # Files whose change makes the workflow run on a pull request.
-          RELEVANT='^(typescript/security-client/|schemas/camunda-auth/|\.github/workflows/security-client\.yml$)'
+          # It includes the Java discovery endpoint (the discovery package, its wiring in
+          # BaseSecurityConfiguration, and their tests), because the package reads that document.
+          RELEVANT='^(typescript/security-client/|schemas/camunda-auth/|\.github/workflows/security-client\.yml$|spring-boot-starter/src/(main|test)/java/io/camunda/security/spring/(discovery/|security/BaseSecurityConfiguration[^/]*\.java$)|spring-boot-starter/src/test/resources/discovery/)'
           # Files whose change can break on macOS or Windows: the token store, the lock and the
           # file paths, the package and build files, the tests, and this workflow file (so that a
           # change of the matrix tests itself).
@@ -99,7 +101,7 @@ jobs:
           full=true
           unknown=false
           if [ "$EVENT" = "pull_request" ]; then
-            files=$(git diff --name-only HEAD^1 HEAD)
+            files=$(git diff --no-renames --name-only HEAD^1 HEAD)
             full=false
             if grep -q '"ci:full-matrix"' <<<"$LABELS"; then
               full=true
@@ -115,7 +117,7 @@ jobs:
               echo "The old tip '$BEFORE' is not available. Run everything."
               unknown=true
             else
-              files=$(git diff --name-only "$BEFORE" "$SHA")
+              files=$(git diff --no-renames --name-only "$BEFORE" "$SHA")
             fi
           fi
           if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && ! grep -Eq "$RELEVANT" <<<"$files"; then
