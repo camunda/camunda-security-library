@@ -57,10 +57,8 @@ const rejectUrl = (message: string): AuthError<"discovery-failed"> =>
  * The function drops a fragment and a `/.well-known/camunda-auth` suffix.
  */
 function componentUrlOf(input: string): string {
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
+  const url = URL.parse(input);
+  if (url === null) {
     throw rejectUrl("The component URL is not a valid URL.");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {

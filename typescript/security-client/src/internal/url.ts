@@ -20,10 +20,8 @@ export function assertSecureUrl(
   role: "component" | "issuer" | "target",
   allowHttp: boolean,
 ): void {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
+  const url = URL.parse(value);
+  if (url === null) {
     return;
   }
   if (url.protocol !== "http:" || allowHttp || isLoopbackHost(url.hostname)) {
@@ -42,12 +40,8 @@ export function isHttpUrl(value: unknown): value is string {
   if (typeof value !== "string") {
     return false;
   }
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
+  const protocol = URL.parse(value)?.protocol;
+  return protocol === "https:" || protocol === "http:";
 }
 
 /**
@@ -57,10 +51,8 @@ export function isHttpUrl(value: unknown): value is string {
  * never echoes the input.
  */
 export function assertPlainIssuer(issuer: string): void {
-  let url: URL;
-  try {
-    url = new URL(issuer);
-  } catch {
+  const url = URL.parse(issuer);
+  if (url === null) {
     return;
   }
   if (
