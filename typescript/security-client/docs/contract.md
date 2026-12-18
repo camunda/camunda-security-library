@@ -249,7 +249,12 @@ This check prevents a mix-up attack (RFC 9207). The package does it before the c
 
 - If the callback has `iss`, it must be equal to the issuer. Otherwise the login fails with `token-mismatch` (reason `issuer-mismatch`).
 - If the callback has no `iss` and the issuer announces `authorization_response_iss_parameter_supported: true`, the login fails with `token-mismatch` (reason `issuer-unverified`).
-- If the callback has no `iss` and the issuer does not announce it, the package accepts the callback. The fail-closed host list already makes the issuer trusted.
+- If the callback has no `iss` and the issuer does not announce it, the authorization endpoint must be on the origin of the issuer. The origin is the scheme, the host and the port. Otherwise the login fails with `token-mismatch` (reason `issuer-unverified`). A trusted issuer could else name the authorization endpoint of another IdP as its own, and get the code and the PKCE verifier (RFC 9700, section 4.4). The package does not compare the token endpoint, because some IdPs put it on another host.
+- If the callback has a correct `iss`, the package does not compare the origin of the authorization endpoint.
+
+The rule also applies to `login({ key })` with the stored endpoints.
+
+Limitation: an IdP that does not send `iss` and has its login page on another host than its issuer cannot log in. AWS Cognito is an example. Its issuer is `https://cognito-idp.<region>.amazonaws.com/<pool>`, and its login page is on `https://<domain>.auth.<region>.amazoncognito.com`. There is no option to allow it.
 
 ## Access tokens and refresh
 
