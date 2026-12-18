@@ -326,6 +326,38 @@ describe("token file: unsafe paths", () => {
     },
   );
 
+  test(
+    "a link in a directory that other users can write to is refused",
+    posixOnly,
+    async (t) => {
+      const root = tempRoot();
+      const real = join(root, "real");
+      mkdirSync(join(real, "tokens"), { recursive: true, mode: 0o700 });
+      const shared = join(root, "shared");
+      mkdirSync(shared, { mode: 0o700 });
+      try {
+        symlinkSync(real, join(shared, "link"), "dir");
+      } catch {
+        t.skip("the system does not let this user create a directory symlink");
+        return;
+      }
+      chmodSync(shared, 0o777);
+      const tokenDir = join(shared, "link", "tokens");
+      // Another user can replace the link, so the path is not safe, whatever the link points to.
+      expectAuthError(
+        () => readLogin({ tokenDir }, hashOf(KEY)),
+        "storage-unsafe",
+        { reason: "writable-by-others", path: shared },
+      );
+      await assert.rejects(
+        saveLogin({ tokenDir }, loginFile(KEY)),
+        /other users can write/,
+      );
+      chmodSync(shared, 0o1777);
+      assert.strictEqual(readLogin({ tokenDir }, hashOf(KEY)).kind, "missing");
+    },
+  );
+
   test("a parent directory with the sticky bit is allowed", posixOnly, () => {
     const root = tempRoot();
     const parent = join(root, "sticky");

@@ -121,38 +121,64 @@ export function requirePrivate(
 }
 
 /**
- * Check every ancestor of the directory, from the directory up to the root. Another user who can
- * write to an ancestor could replace the directory. An ancestor must belong to root or to the
- * current user. Other users must not write to it, unless it has the sticky bit (as `/tmp`).
- * The check starts at the real path of the parent, so a link in the path is not an error.
+ * Check every ancestor of a path, from the path up to the root. Another user who can write to an
+ * ancestor could replace the entry below it. An ancestor must belong to root or to the current
+ * user. Other users must not write to it, unless it has the sticky bit (as `/tmp`).
+ * A symbolic link is not checked itself, because its own mode means nothing. The directory that
+ * holds the link is checked, because a user who can write to it can replace the link.
  */
-function checkAncestors(dir: string, platform: Platform): void {
-  let current: string;
-  try {
-    current = realpathSync(dirname(resolve(dir)));
-  } catch (cause) {
-    throw failed(dir, "read", cause);
-  }
+function walkAncestors(start: string, platform: Platform): void {
+  let current = start;
   for (;;) {
     const stat = lstatIfExists(current, "read");
     if (!stat) {
       throw failed(current, "read", { code: "ENOENT" });
     }
-    if (
-      platform.uid !== undefined &&
-      stat.uid !== 0 &&
-      stat.uid !== platform.uid
-    ) {
-      throw unsafe(current, "owner", undefined, ANCESTOR_HINT);
-    }
-    if (stat.mode & GROUP_OTHER_WRITE && !(stat.mode & STICKY)) {
-      throw unsafe(current, "writable-by-others", undefined, ANCESTOR_HINT);
+    if (!stat.isSymbolicLink()) {
+      requireTrustedAncestor(current, stat, platform);
     }
     const parent = dirname(current);
     if (parent === current) {
       return;
     }
     current = parent;
+  }
+}
+
+function requireTrustedAncestor(
+  path: string,
+  stat: Stats,
+  platform: Platform,
+): void {
+  if (
+    platform.uid !== undefined &&
+    stat.uid !== 0 &&
+    stat.uid !== platform.uid
+  ) {
+    throw unsafe(path, "owner", undefined, ANCESTOR_HINT);
+  }
+  if (stat.mode & GROUP_OTHER_WRITE && !(stat.mode & STICKY)) {
+    throw unsafe(path, "writable-by-others", undefined, ANCESTOR_HINT);
+  }
+}
+
+/**
+ * Check the ancestors of the directory twice: on the real path of the parent, which is what the
+ * system opens, and on the path as the host wrote it. The second check finds a link that lies in
+ * a directory that other users can write to. The code does not use the real path for the later
+ * file operations, because that needs a change at each call site, and the second check is enough.
+ */
+function checkAncestors(dir: string, platform: Platform): void {
+  const parent = dirname(resolve(dir));
+  let real: string;
+  try {
+    real = realpathSync(parent);
+  } catch (cause) {
+    throw failed(dir, "read", cause);
+  }
+  walkAncestors(real, platform);
+  if (real !== parent) {
+    walkAncestors(parent, platform);
   }
 }
 
