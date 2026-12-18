@@ -19,7 +19,10 @@ test("listTsFiles lists .ts, .mts and .cts files and nothing else", () => {
     ]) {
       writeFileSync(join(dir, name), "");
     }
-    const found = listTsFiles(dir).map((file) => file.slice(dir.length + 1));
+    // Windows paths use "\\". Compare with "/" so the test is the same on every system.
+    const found = listTsFiles(dir).map((file) =>
+      file.slice(dir.length + 1).replaceAll("\\", "/"),
+    );
     assert.deepStrictEqual(found, ["a.ts", "b.mts", "c.cts", "sub/f.mts"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
