@@ -386,7 +386,8 @@ How a release happens:
    release. If no commit is due, the run publishes nothing.
 6. If a release is due, the job `release` builds the package, pushes the tag and publishes the
    package with provenance. It commits nothing to `main`, so there is no `CHANGELOG.md`. It makes
-   no GitHub release. The release notes appear in the log of the run only.
+   no GitHub release and keeps no release notes. To see the notes of the next release, start a
+   dry run: it prints them in the log of the run.
 
 The tag has the format `security-client-v<version>`, for example `security-client-v0.1.0`. The
 Maven release tags are plain versions (`1.2.3`). The two formats do not conflict. The Maven
