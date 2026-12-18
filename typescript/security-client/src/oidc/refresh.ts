@@ -141,7 +141,7 @@ function readTokens(
 function rejection(body: unknown, key: string, status: number): AuthError {
   const error = isPlain(body) ? body.error : undefined;
   const clientError = status >= 400 && status < 500;
-  if (!clientError || typeof error !== "string") {
+  if (!clientError || typeof error !== "string" || error === "") {
     return refreshFailed(
       key,
       `The token endpoint answered with the status ${status}.`,
