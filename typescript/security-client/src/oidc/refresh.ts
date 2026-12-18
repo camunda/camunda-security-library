@@ -5,18 +5,10 @@ import { throwIfAborted } from "../internal/abort.ts";
 import { discard, postForm, readLimitedBody } from "../internal/http.ts";
 import { isPlain, safeCause } from "../internal/plain.ts";
 import type { TokenFile } from "../store/schema.ts";
-import { expiryOf } from "./expiry.ts";
 import { oauthErrorOf } from "./oauth-error.ts";
+import { type ParsedTokens, parseTokenResponse } from "./token-response.ts";
 
-export interface RefreshedTokens {
-  accessToken: string;
-  /** Epoch milliseconds. */
-  expiresAt: number;
-  /** Epoch milliseconds: the time that the expiry is counted from. */
-  obtainedAt: number;
-  /** Only when the IdP sends a new one. */
-  refreshToken?: string;
-  idToken?: string;
+export interface RefreshedTokens extends ParsedTokens {
   /**
    * Set when the answer was complete and valid, but the stream did not end before the time limit.
    * The caller stores the tokens first, because the answer can hold a rotated refresh token, and
@@ -94,44 +86,15 @@ function readTokens(
   key: string,
   now: number,
 ): RefreshedTokens {
-  const invalid = () =>
-    refreshFailed(
+  const tokens = parseTokenResponse(body, now);
+  if (tokens === undefined) {
+    throw refreshFailed(
       key,
       "The token endpoint answered with data that is not a token response.",
       status,
     );
-  if (!isPlain(body)) {
-    throw invalid();
   }
-  const access = body.access_token;
-  const type = body.token_type;
-  const expiresAt =
-    typeof access === "string" && access !== ""
-      ? expiryOf(body.expires_in, access, now)
-      : undefined;
-  if (
-    typeof access !== "string" ||
-    expiresAt === undefined ||
-    (type !== undefined &&
-      (typeof type !== "string" || type.toLowerCase() !== "bearer"))
-  ) {
-    throw invalid();
-  }
-  const refresh = body.refresh_token;
-  const id = body.id_token;
-  if (
-    !(refresh === undefined || typeof refresh === "string") ||
-    !(id === undefined || typeof id === "string")
-  ) {
-    throw invalid();
-  }
-  return {
-    accessToken: access,
-    expiresAt,
-    obtainedAt: now,
-    ...(refresh ? { refreshToken: refresh } : {}),
-    ...(id ? { idToken: id } : {}),
-  };
+  return tokens;
 }
 
 /**
