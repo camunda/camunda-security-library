@@ -104,6 +104,7 @@ export function discard(response: Response): void {
 
 async function readChunks(
   reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal | undefined,
 ): Promise<string | undefined> {
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -119,13 +120,16 @@ async function readChunks(
     }
     chunks.push(value);
   }
+  // A cancel of the reader ends a pending read with `done`. The bytes so far are not the answer.
+  signal?.throwIfAborted();
   return Buffer.concat(chunks).toString("utf8");
 }
 
 /**
  * Read the body up to {@link MAX_BODY_BYTES}. It returns `undefined` for a body that is too large.
  * A fired signal cancels the reader, so a stream that ignores the signal cannot hang the call. The
- * function throws when the stream fails.
+ * function then throws the reason of the signal, even when the bytes so far look complete. It also
+ * throws when the stream fails.
  */
 export async function readLimitedText(
   response: Response,
@@ -148,7 +152,7 @@ export async function readLimitedText(
     if (signal?.aborted) {
       onAbort();
     }
-    return await readChunks(reader);
+    return await readChunks(reader, signal);
   } finally {
     signal?.removeEventListener("abort", onAbort);
   }
