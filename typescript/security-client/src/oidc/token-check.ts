@@ -27,7 +27,13 @@ export function jwtPayload(token: string): Plain | undefined {
       .map((part) =>
         JSON.parse(Buffer.from(part, "base64url").toString("utf8")),
       );
-    return isPlain(header) && isPlain(payload) ? payload : undefined;
+    // The JOSE header must hold `alg` as a text. Its value is not restricted here.
+    return isPlain(header) &&
+      typeof header.alg === "string" &&
+      header.alg !== "" &&
+      isPlain(payload)
+      ? payload
+      : undefined;
   } catch {
     // Not a JWT. The error text could hold a part of the token, so the function drops it.
     return undefined;
