@@ -87,13 +87,13 @@ function componentUrlOf(input: string): string {
   return `${url.origin}${path}`;
 }
 
-/** Free the connection of an answer that the package does not read. */
-async function discard(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel();
-  } catch {
-    // The answer is dropped. A failed cancel changes nothing for the caller.
-  }
+/**
+ * Free the connection of an answer that the package does not read. The cancel starts but is not
+ * awaited: the cancel of one branch of a tee waits for the other branch, so it can never settle.
+ */
+function discard(response: Response): void {
+  // The answer is dropped. A failed cancel changes nothing for the caller.
+  response.body?.cancel().catch(() => undefined);
 }
 
 /** Send the request. A failure gives `aborted` or `discovery-failed`. */
@@ -135,7 +135,7 @@ async function readChunks(
     }
     size += value.byteLength;
     if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => undefined);
+      reader.cancel().catch(() => undefined);
       return undefined;
     }
     chunks.push(value);
@@ -153,7 +153,7 @@ async function readText(
 ): Promise<string | undefined> {
   const declared = Number(response.headers.get("content-length"));
   if (declared > MAX_BODY_BYTES) {
-    await discard(response);
+    discard(response);
     return undefined;
   }
   const reader = response.body?.getReader();
@@ -260,7 +260,7 @@ async function rejectBadStatus(
   if (response.status !== 404 && response.ok && !signal?.aborted) {
     return;
   }
-  await discard(response);
+  discard(response);
   throwIfAborted(signal);
   if (response.status === 404) {
     throw new AuthError(
