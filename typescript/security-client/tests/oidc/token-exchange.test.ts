@@ -55,3 +55,49 @@ describe("exchangeCode: cancel during the body read", () => {
     });
   }
 });
+
+describe("exchangeCode: cancel and an oversized answer", () => {
+  for (const [name, make] of [
+    [
+      "a declared content-length",
+      (): Response =>
+        new Response("{}", {
+          status: 200,
+          headers: { "content-length": String(1024 * 1024 + 1) },
+        }),
+    ],
+    [
+      "a stream",
+      (): Response =>
+        new Response(new Uint8Array(1024 * 1024 + 1), { status: 200 }),
+    ],
+  ] as const) {
+    test(`a cancel wins over the size error of ${name}`, async () => {
+      const controller = new AbortController();
+      const oversized = (() => {
+        // The host cancels while the answer arrives.
+        controller.abort();
+        return Promise.resolve(make());
+      }) as typeof fetch;
+      await assert.rejects(
+        exchangeCode(
+          EXCHANGE,
+          { fetch: oversized, signal: controller.signal },
+          60_000,
+        ),
+        (error) => isAuthError(error) && error.code === "aborted",
+      );
+    });
+  }
+
+  test("an oversized answer with no cancel gives idp-request-failed", async () => {
+    const oversized = (() =>
+      Promise.resolve(
+        new Response(new Uint8Array(1024 * 1024 + 1), { status: 200 }),
+      )) as typeof fetch;
+    await assert.rejects(
+      exchangeCode(EXCHANGE, { fetch: oversized }, 60_000),
+      (error) => isAuthError(error) && error.code === "idp-request-failed",
+    );
+  });
+});
