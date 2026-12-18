@@ -455,6 +455,47 @@ describe("getAccessToken: the answer of the IdP", () => {
       assert.ok(String((error.cause as Error)?.message).includes("TypeError"));
     });
 
+    test("a name, a code or a nested code that holds the token is not copied", async () => {
+      const shapes = [
+        { code: "refresh-old" },
+        { name: "refresh-old" },
+        { code: "ESECRETrefresh_old", name: "refresh-old" },
+        { code: "UND_ERR_refresh-old" },
+        { cause: Object.assign(new Error("x"), { code: "refresh-old" }) },
+        { cause: Object.assign(new Error("x"), { code: "EREFRESH_OLD" }) },
+      ];
+      for (const shape of shapes) {
+        const tokenDir = await setup();
+        const leaky = () =>
+          Promise.reject(
+            Object.assign(new TypeError("fetch failed"), shape),
+          ) as never;
+        const error = await failure((await call(tokenDir, leaky)).run());
+        assert.strictEqual(error.code, "refresh-failed");
+        assert.ok(
+          !dumpOf(error).toLowerCase().includes("refresh-old"),
+          dumpOf(error),
+        );
+        assert.ok(!dumpOf(error).includes("REFRESH_OLD"), dumpOf(error));
+        assert.ok(!dumpOf(error).includes("refresh_old"), dumpOf(error));
+      }
+    });
+
+    test("a known name and a known code are kept as labels", async () => {
+      const tokenDir = await setup();
+      const refused = () =>
+        Promise.reject(
+          Object.assign(new TypeError("fetch failed"), {
+            cause: Object.assign(new Error("x"), { code: "ECONNREFUSED" }),
+          }),
+        ) as never;
+      const error = await failure((await call(tokenDir, refused)).run());
+      assert.strictEqual(
+        (error.cause as Error).message,
+        "TypeError ECONNREFUSED",
+      );
+    });
+
     test("a stream that fails with the request data does not leak the refresh token", async () => {
       const tokenDir = await setup();
       const leaky = () =>
