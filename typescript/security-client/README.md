@@ -380,18 +380,21 @@ How a release happens:
 
 1. A pull request that changes this directory merges into `main`. The repository squash-merges, so
    the title of the pull request becomes the commit header.
-2. The push to `main` starts the workflow. The job `test` runs the lint, the build, the unit tests
-   and the integration test (Keycloak in Docker). The job `release` waits for it.
-3. semantic-release reads the commits since the last release tag. It uses only the commits that
+2. A maintainer starts the workflow by hand (Actions, `security-client-release`, Run workflow, branch
+   `main`). Nothing starts it on a push. The workflow takes two inputs (see "Alpha and latest").
+   For a real release, set `dry-run` off.
+3. The job `test` runs the lint, the build, the unit tests and the integration test (Keycloak in
+   Docker) on the current tip of `main`. The job `release` waits for it and releases that tip.
+4. semantic-release reads the commits since the last release tag. It uses only the commits that
    change a file in this directory. A commit that changes only Java code has no effect.
-4. The type in the header sets the version change: `feat` raises the minor version, and `fix`,
+5. The type in the header sets the version change: `feat` raises the minor version, and `fix`,
    `perf` and `revert` raise the patch version. A breaking change (`!` before the colon, as in
    `feat(security-client)!: ...`, or a `BREAKING CHANGE:` footer) also raises the minor version,
    because the version stays 0.x. Other types (`chore`, `docs`, `test`, `ci` and so on) make no
-   release.
-5. If a release is due, the job `release` builds the package, pushes the tag, publishes the package
-   with provenance and creates a GitHub release with the notes. It commits nothing to `main`, so
-   there is no `CHANGELOG.md`. The GitHub releases hold the notes.
+   release. If no commit is due, the run publishes nothing.
+6. If a release is due, the job `release` builds the package, pushes the tag and publishes the
+   package with provenance. It commits nothing to `main`, so there is no `CHANGELOG.md`. It makes
+   no GitHub release. The release notes appear in the log of the run only.
 
 The tag has the format `security-client-v<version>`, for example `security-client-v0.1.0`. The
 Maven release tags are plain versions (`1.2.3`). The two formats do not conflict. The Maven
@@ -401,14 +404,22 @@ The package has its own version. It starts at 0.x. semantic-release starts a new
 so a seed tag `security-client-v0.0.0` is needed (see "One-time setup"). If the seed tag is
 missing, the release stops with an error before it makes a tag or a package.
 
-### Dist-tags
+### Alpha and latest
 
-Each release goes to the dist-tag `alpha`. Install it with
-`npm install @camunda8/security-client@alpha`. The versions are plain (0.x.y), not prerelease
-versions (0.x.y-alpha.n).
+The input `kind` of the workflow selects the npm dist-tag:
 
-The workflow never sets `latest`. To promote a version, a person with npm admin rights runs this
-command once the team decides:
+- `alpha` (default) publishes to the dist-tag `alpha`. Install it with
+  `npm install @camunda8/security-client@alpha`.
+- `latest` publishes to the dist-tag `latest`. This is the default for
+  `npm install @camunda8/security-client`.
+
+The versions are plain (0.x.y) in both cases, not prerelease versions (0.x.y-alpha.n). The workflow
+passes `kind` to `release.config.mjs` in the variable `SECURITY_CLIENT_CHANNEL`. semantic-release
+reads the last version from the tags, whatever the dist-tag. So an alpha release followed by a
+`latest` release raises the version as usual.
+
+A run publishes only if a commit is due. To put a version that is already on `alpha` on `latest`
+without a new commit, a person with npm admin rights runs this command:
 
 ```
 npm dist-tag add @camunda8/security-client@<version> latest
@@ -417,26 +428,24 @@ npm dist-tag add @camunda8/security-client@<version> latest
 To start 1.0.0, change the last release rule in `release.config.mjs` and remove the guard
 `verifyRelease` in `release/package-commits.mjs`.
 
-The GitHub release of this package is marked as prerelease and not as the latest release of the
-repository. That mark belongs to the Maven release. The workflow sets it again after each run.
-
 ### Dry run
 
 Start the workflow by hand (Actions, `security-client-release`, Run workflow). The input `dry-run`
 is on by default. A dry run runs the job `test`. Then it runs semantic-release with `--dry-run`,
 and prints the next version and the release notes. It needs no npm login, it uses no environment,
-and it creates no tag, no GitHub release and no npm version. It can start from any branch. A real
-release runs only from `main`.
+and it creates no tag and no npm version. It can start from any branch. A real release runs only
+from `main`.
 
 ### Security
 
 - The workflow has no `NPM_TOKEN`. It logs in to npm with its GitHub OIDC token (npm trusted
-  publishing). The job `release` has the permissions `contents: write` (tag and GitHub release) and
+  publishing). The job `release` has the permissions `contents: write` (the tag) and
   `id-token: write`. It runs in the GitHub environment `npm-release`. It runs `npm ci` with
   `--ignore-scripts`. npm writes the provenance statement.
 - The job `test` has only `contents: read`.
 - The workflow does not run for a pull request or in a fork.
-- One release runs at a time. A second run waits.
+- One real release runs at a time. A second run waits. A run that publishes is never cancelled.
+  A dry run has its own queue.
 
 ### One-time setup (outside the workflow)
 
@@ -456,7 +465,7 @@ them.
    deployment branches to "Selected branches" with the rule `main`. Reviewers are optional.
 3. npm admin of `@camunda8`: publish a placeholder version by hand, because a trusted publisher
    needs a package that exists. Then deprecate it. npm sets the dist-tag `latest` on the first
-   publish, so move `latest` later with the command in "Dist-tags".
+   publish, so a later `latest` release or the command in "Alpha and latest" sets it.
 
    ```
    npm publish --access public --tag init
