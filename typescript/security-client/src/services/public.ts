@@ -53,6 +53,10 @@ export function listLogins(
  * the tokens under the key. The stored login of an existing key changes only after the new token
  * passes the check of `iss` and `aud`. The package does not check the signature.
  *
+ * If the host cancels while the login saves the tokens, the save is not stopped. The new login is
+ * already stored and has replaced the previous login of the key. The call still fails with
+ * `aborted`, and the browser gets the error page.
+ *
  * @throws AuthError see `loginWith` in `login.ts` for the list of codes.
  */
 export function login(
