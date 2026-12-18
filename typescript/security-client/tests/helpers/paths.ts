@@ -11,9 +11,12 @@ export const SRC_DIR = join(PACKAGE_DIR, "src");
 /** The only folder outside the package that the package may use. */
 export const SCHEMAS_DIR = resolve(PACKAGE_DIR, "..", "..", "schemas");
 
+/** TypeScript source files: .ts, .mts and .cts. */
+const TS_FILE = /\.[mc]?ts$/;
+
 export function listTsFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .filter((entry) => entry.isFile() && TS_FILE.test(entry.name))
     .map((entry) => join(entry.parentPath, entry.name))
     .sort();
 }
