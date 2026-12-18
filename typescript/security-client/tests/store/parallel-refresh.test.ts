@@ -16,6 +16,7 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ownerOf, readLogin, saveLogin } from "../../src/store/index.ts";
 import { deferred } from "../helpers/deferred.ts";
+import { makeJwt } from "../helpers/fake-idp.ts";
 import { freshTokenDir, loginFile } from "../helpers/store.ts";
 
 const CHILD = fileURLToPath(
@@ -23,6 +24,8 @@ const CHILD = fileURLToPath(
 );
 const PROCESSES = 4;
 const KEY = "profile-1";
+/** The `iss` and `aud` are those of `loginFile`. The refresh checks them. */
+const FRESH = makeJwt({ iss: "https://idp.example.com", aud: ["aud"] });
 
 interface Endpoint {
   server: Server;
@@ -57,7 +60,7 @@ async function startEndpoint(): Promise<Endpoint> {
         JSON.stringify(
           valid
             ? {
-                access_token: "access-fresh",
+                access_token: FRESH,
                 token_type: "Bearer",
                 expires_in: 3600,
                 refresh_token: "refresh-rotated",
@@ -130,6 +133,7 @@ describe("parallel refresh from several processes", () => {
         { tokenDir },
         loginFile(KEY, {
           tokenEndpoint: endpoint.url,
+          acceptedAudiences: ["aud"],
           tokens: {
             accessToken: "access-old",
             expiresAt: Date.now() - 1000,
@@ -165,10 +169,7 @@ describe("parallel refresh from several processes", () => {
         1,
         `results differ: ${results.join(" | ")}`,
       );
-      assert.strictEqual(
-        JSON.parse(results[0] ?? "{}").accessToken,
-        "access-fresh",
-      );
+      assert.strictEqual(JSON.parse(results[0] ?? "{}").accessToken, FRESH);
       const stored = readLogin({ tokenDir }, ownerOf(KEY).hash);
       assert.ok(stored.kind === "ok");
       assert.strictEqual(stored.file.tokens.refreshToken, "refresh-rotated");
