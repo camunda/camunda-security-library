@@ -954,6 +954,53 @@ describe("login: the error codes", () => {
     assert.ok(!fake.calls.some((c) => c.url.includes("openid-configuration")));
   });
 
+  test("an entry with the default port matches the URL with or without that port", async () => {
+    const cases: [string, string][] = [
+      ["https://oc.example.com", "oc.example.com:443"],
+      ["https://oc.example.com:443", "oc.example.com:443"],
+      ["https://oc.example.com:443", "OC.example.com:443"],
+    ];
+    for (const [url, entry] of cases) {
+      await (
+        await run(
+          fakeIdp(),
+          { url },
+          { ctx: { allowedHosts: { [ISSUER]: [entry] } } },
+        )
+      ).call();
+    }
+  });
+
+  test("an entry with port 80 matches an http URL with no port", async () => {
+    await (
+      await run(
+        fakeIdp(),
+        { url: "http://oc.example.com", allowHttp: true },
+        { ctx: { allowedHosts: { [ISSUER]: ["oc.example.com:80"] } } },
+      )
+    ).call();
+  });
+
+  test("an entry with a port matches only that port", async () => {
+    const cases: [string, string][] = [
+      ["https://oc.example.com", "oc.example.com:8443"],
+      ["https://oc.example.com:8443", "oc.example.com:443"],
+      ["https://oc.example.com:8444", "oc.example.com:8443"],
+    ];
+    for (const [url, entry] of cases) {
+      const t = await run(
+        fakeIdp(),
+        { url },
+        { ctx: { allowedHosts: { [ISSUER]: [entry] } } },
+      );
+      assert.strictEqual(
+        (await rejection(t.call())).code,
+        "host-not-allowed",
+        `${url} ${entry}`,
+      );
+    }
+  });
+
   test("an issuer with no entry in allowedHosts has no host check", async () => {
     const t = await run(fakeIdp(), undefined, {
       ctx: { allowedHosts: { "https://x.example": ["other.example.com"] } },
