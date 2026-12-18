@@ -289,7 +289,7 @@ describe("discovery: redirects, body and abort", () => {
       },
     });
     const { promise } = await discover(() => new Response(body));
-    assert.strictEqual((await promise).client.id, "a");
+    assert.strictEqual((await promise).client.discoveryClientId, "a");
   });
 
   test("discovery-failed for a content-length above the limit, without a read", async () => {
