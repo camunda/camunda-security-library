@@ -490,6 +490,88 @@ describe("discovery: redirects, body and abort", () => {
   });
 });
 
+describe("discovery: a body that is one branch of a tee", () => {
+  // Cancelling one branch of a tee does not settle until the other branch is cancelled too.
+  // The sibling stays unread here, so an awaited cancel would never settle.
+  const teeBranch = (
+    source: ReadableStream<Uint8Array>,
+  ): ReadableStream<Uint8Array> => source.tee()[0];
+
+  const settlesWithin = async <T>(promise: Promise<T>): Promise<T> => {
+    // Everything here is in memory, so a settled call needs only microtasks and a few turns
+    // of the event loop. A call that waits on the sibling never settles.
+    const hung = Symbol("hung");
+    let turns = 0;
+    const turnsPassed = (async () => {
+      while (turns < 20) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        turns += 1;
+      }
+      return hung;
+    })();
+    const result = await Promise.race([promise, turnsPassed]);
+    assert.notStrictEqual(result, hung, "the call did not settle");
+    return result as T;
+  };
+
+  const oneMiB = 1024 * 1024;
+
+  const failsFast = async (
+    responder: Responder,
+    code: AuthErrorCode,
+  ): Promise<void> => {
+    const { promise } = await discover(responder);
+    const error = await settlesWithin(rejection(promise));
+    assert.strictEqual(error.code, code);
+  };
+
+  test("a 404 gives discovery-not-found", async () => {
+    await failsFast(
+      () =>
+        new Response(teeBranch(new ReadableStream<Uint8Array>({})), {
+          status: 404,
+        }),
+      "discovery-not-found",
+    );
+  });
+
+  test("a 500 gives discovery-failed", async () => {
+    await failsFast(
+      () =>
+        new Response(teeBranch(new ReadableStream<Uint8Array>({})), {
+          status: 500,
+        }),
+      "discovery-failed",
+    );
+  });
+
+  test("a declared content-length above the limit gives discovery-failed", async () => {
+    await failsFast(
+      () =>
+        new Response(teeBranch(new ReadableStream<Uint8Array>({})), {
+          headers: { "content-length": String(oneMiB + 1) },
+        }),
+      "discovery-failed",
+    );
+  });
+
+  test("a stream above the limit gives discovery-failed", async () => {
+    const chunk = new Uint8Array(64 * 1024).fill(32);
+    let sent = 0;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 4 * oneMiB) {
+          controller.close();
+          return;
+        }
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    await failsFast(() => new Response(teeBranch(source)), "discovery-failed");
+  });
+});
+
 describe("discovery: errors", () => {
   test("discovery-not-found for 404", async () => {
     const error = await failsWith(
