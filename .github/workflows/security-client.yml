@@ -1,0 +1,193 @@
+name: security-client
+
+# CI for the TypeScript package @camunda8/security-client (typescript/security-client).
+# It is not part of the Maven build. The package also depends on the discovery schema in
+# schemas/camunda-auth/ and on the Java discovery endpoint, so a change there runs this workflow too.
+#
+# The workflow has no `paths` filter on its triggers. A workflow that a path filter skips never
+# reports its checks, and GitHub then shows a required check as pending for ever. Instead, the job
+# `select` reads the changed files and decides. The final job `security-client-gate` runs in each run that is not cancelled.
+# It is the single check to require in the ruleset: it passes when the other jobs passed, or when
+# they were skipped because the package did not change.
+#
+# OS matrix (ADR 0002 of the PDP repository requires the tests on macOS, Windows and Linux for the
+# parallel refresh of the token file):
+# - A pull request runs the unit tests on Linux (Node 22.20.0, the lowest supported, and the latest
+#   22 and 24).
+# - It also runs them on macOS and Windows (Node 24) if it changes the token store, the lock or the
+#   file paths, the package.json or lock file, the tests, the build configuration or this workflow
+#   file (see PLATFORM_SENSITIVE below), or if it has the label `ci:full-matrix`. A label takes
+#   effect on the next push, because a label change does not start a run.
+# - A push to main runs everything, on all three systems, if it changes a file of the package, of
+#   schemas/camunda-auth/ or of this workflow. Otherwise the jobs are skipped. A manual run always
+#   runs everything on all three systems.
+#
+# Later: the integration tests with Keycloak in a container (issue #927) get their own job here.
+# They run on Linux only, because the GitHub-hosted runners for macOS and Windows have no Docker.
+# Add the job to the `needs` list of `security-client-gate`.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: typescript/security-client
+
+jobs:
+  lint:
+    name: Lint
+    needs: [select]
+    if: needs.select.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: typescript/security-client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  select:
+    name: Select what to run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.select.outputs.changed }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit of a pull request and its first parent (the base branch) for the diff.
+          # A push fetches the old tip in the script. The repository is public, so no token is needed.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: select
+        name: Select the systems
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          # Files whose change makes the workflow run on a pull request.
+          # It includes the Java discovery endpoint (the discovery package, its wiring in
+          # BaseSecurityConfiguration, and their tests), because the package reads that document.
+          RELEVANT='^(typescript/security-client/|schemas/camunda-auth/|\.github/workflows/security-client\.yml$|spring-boot-starter/src/(main|test)/java/io/camunda/security/spring/(discovery/|security/BaseSecurityConfiguration[^/]*\.java$)|spring-boot-starter/src/test/resources/discovery/)'
+          # Files whose change can break on macOS or Windows: the token store, the lock and the
+          # file paths, the package and build files, the tests, and this workflow file (so that a
+          # change of the matrix tests itself).
+          PLATFORM_SENSITIVE='^(typescript/security-client/(src/store/|src/defaults\.ts$|package(-lock)?\.json$|tests/|tsup\.config\.ts$|tsconfig[^/]*\.json$)|\.github/workflows/security-client\.yml$)'
+          # Use here-strings, not "echo | grep -q": with pipefail, grep -q can end the pipe early and
+          # echo then fails with SIGPIPE on a long file list, which reads as "no match".
+          changed=true
+          full=true
+          unknown=false
+          labelled=false
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            full=false
+            if grep -q '"ci:full-matrix"' <<<"$LABELS"; then
+              labelled=true
+              full=true
+            elif grep -Eq "$PLATFORM_SENSITIVE" <<<"$files"; then
+              full=true
+            fi
+          elif [ "$EVENT" = "push" ]; then
+            # All commits of the push: compare the old tip with the new tip. The old tip is
+            # outside the shallow clone for a push of many commits, so fetch it. If it is
+            # all zeros (a new branch) or cannot be fetched (a forced push), run everything.
+            if ! grep -Eq '^[0-9a-f]*[1-9a-f][0-9a-f]*$' <<<"$BEFORE" \
+              || ! git fetch --no-tags --depth=1 origin "$BEFORE"; then
+              echo "The old tip '$BEFORE' is not available. Run everything."
+              unknown=true
+            else
+              files=$(git diff --no-renames --name-only "$BEFORE" "$SHA")
+            fi
+          fi
+          if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && [ "$labelled" != "true" ] && ! grep -Eq "$RELEVANT" <<<"$files"; then
+            changed=false
+          fi
+          linux='{"os":"ubuntu-latest","node":"22.20.0"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"24"}'
+          if [ "$full" = "true" ]; then
+            matrix="[$linux,{\"os\":\"macos-latest\",\"node\":\"24\"},{\"os\":\"windows-latest\",\"node\":\"24\"}]"
+          else
+            matrix="[$linux]"
+          fi
+          echo "event=$EVENT changed=$changed full=$full matrix=$matrix"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  unit-test:
+    name: Unit tests (Node ${{ matrix.node }} / ${{ matrix.os }})
+    needs: [select]
+    if: needs.select.outputs.changed == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: typescript/security-client/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  # The one check to require in the ruleset. It runs also when a job failed or the package did not
+  # change. It does not run in a cancelled run, because a newer run reports the result.
+  security-client-gate:
+    name: security-client-gate
+    needs: [select, lint, unit-test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results
+        # This job has no checkout, so the default working directory does not exist.
+        working-directory: .
+        env:
+          CHANGED: ${{ needs.select.outputs.changed }}
+          SELECT: ${{ needs.select.result }}
+          LINT: ${{ needs.lint.result }}
+          UNIT_TEST: ${{ needs.unit-test.result }}
+        run: |
+          echo "changed=$CHANGED select=$SELECT lint=$LINT unit-test=$UNIT_TEST"
+          if [ "$SELECT" != "success" ]; then
+            echo "::error::The selection job did not succeed: $SELECT"
+            exit 1
+          fi
+          if [ "$CHANGED" = "true" ]; then
+            expected=success
+          else
+            expected=skipped
+          fi
+          for result in "$LINT" "$UNIT_TEST"; do
+            if [ "$result" != "$expected" ]; then
+              echo "::error::A job ended with '$result'. Expected '$expected'."
+              exit 1
+            fi
+          done

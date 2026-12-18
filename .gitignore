@@ -76,3 +76,7 @@ __pycache__/
 
 # Local AI-assistant planning artifacts
 docs/superpowers/
+
+# Node (TypeScript packages)
+node_modules/
+typescript/**/dist/
