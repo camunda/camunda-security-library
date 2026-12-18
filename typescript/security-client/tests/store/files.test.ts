@@ -660,10 +660,33 @@ describe("the size of a token file", () => {
   test("a regular file over the read limit is too-large, not unreadable", () => {
     const dir = freshTokenDir();
     const file = writeRaw(dir, KEY, "x".repeat(MAX_FILE_BYTES + 1));
+    // The real platform: on Windows the mode of a normal file is 0666, and no mode check applies.
     assert.deepStrictEqual(
-      readFileSafe(file, { platform: "linux", uid: process.getuid?.() }),
+      readFileSafe(file, {
+        platform: process.platform,
+        uid: process.getuid?.(),
+      }),
       { kind: "too-large" },
     );
+  });
+
+  test("on Windows no owner or mode check applies to a token file", () => {
+    const dir = freshTokenDir();
+    const file = writeRaw(dir, KEY, "data");
+    const big = writeRaw(dir, "big", "x".repeat(MAX_FILE_BYTES + 1));
+    for (const path of [file, big]) {
+      // Windows reports the mode 0666 for a normal file, and the owner is not a uid.
+      chmodSync(path, 0o666);
+    }
+    const win32 = { platform: "win32", uid: undefined };
+    assert.deepStrictEqual(readFileSafe(file, win32), {
+      kind: "text",
+      text: "data",
+    });
+    assert.deepStrictEqual(readFileSafe(big, win32), { kind: "too-large" });
+    // With a uid that is not the owner, the owner check still must not run on Windows.
+    const other = { platform: "win32", uid: (process.getuid?.() ?? 0) + 1 };
+    assert.strictEqual(readFileSafe(file, other).kind, "text");
   });
 
   test("a file over the read limit fails the read with EFBIG and stays", async () => {
