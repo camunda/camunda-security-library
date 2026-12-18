@@ -25,6 +25,7 @@ export {
 export { listLogins, logout, logoutAll } from "./services/public.ts";
 export type {
   AccessTokenResult,
+  GetAccessTokenInput,
   Identity,
   ListLoginsResult,
   LogoutAllResult,

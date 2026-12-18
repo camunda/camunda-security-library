@@ -918,6 +918,8 @@ describe("logout and leftover temporary files", () => {
     assert.ok(
       entry?.status === "failed" && entry.error.code === "lock-timeout",
     );
+    // The key of the orphan files is unknown, so the details have no key.
+    assert.deepStrictEqual(entry.error.details, { timeoutMs: 60 });
     assert.ok(existsSync(orphan));
     release.resolve();
     await holder;

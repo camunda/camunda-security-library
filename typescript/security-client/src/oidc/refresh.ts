@@ -12,6 +12,8 @@ export interface RefreshedTokens {
   accessToken: string;
   /** Epoch milliseconds. */
   expiresAt: number;
+  /** Epoch milliseconds: the time that the expiry is counted from. */
+  obtainedAt: number;
   /** Only when the IdP sends a new one. */
   refreshToken?: string;
   idToken?: string;
@@ -126,6 +128,7 @@ function readTokens(
   return {
     accessToken: access,
     expiresAt,
+    obtainedAt: now,
     ...(refresh ? { refreshToken: refresh } : {}),
     ...(id ? { idToken: id } : {}),
   };

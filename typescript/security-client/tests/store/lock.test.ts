@@ -130,6 +130,33 @@ describe("lock", () => {
     await holder;
   });
 
+  test("a lock of an owner with no key gives lock-timeout with details that have no key", async () => {
+    const tokenDir = freshTokenDir();
+    const release = deferred();
+    const started = deferred();
+    const who = { hash: ownerOf("a").hash };
+    const holder = withLoginLock(
+      { tokenDir },
+      who,
+      async () => {
+        started.resolve();
+        await release.promise;
+      },
+      FAST,
+    );
+    await started.promise;
+    await assert.rejects(
+      withLoginLock({ tokenDir }, who, async () => "x", FAST),
+      (e) => {
+        assert.ok(isAuthError(e) && e.code === "lock-timeout");
+        assert.deepStrictEqual(e.details, { timeoutMs: 150 });
+        return true;
+      },
+    );
+    release.resolve();
+    await holder;
+  });
+
   test("a lock that is not released in time gives lock-timeout and stays", async () => {
     const tokenDir = freshTokenDir();
     const release = deferred();

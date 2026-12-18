@@ -256,6 +256,7 @@ describe("getAccessToken: refresh", () => {
     assert.deepStrictEqual(storedTokens(tokenDir), {
       accessToken: "access-new",
       expiresAt: NOW + 300_000,
+      obtainedAt: NOW,
       refreshToken: "refresh-old",
       idToken: "id-old",
     });
@@ -271,6 +272,7 @@ describe("getAccessToken: refresh", () => {
     assert.deepStrictEqual(storedTokens(tokenDir), {
       accessToken: "access-new",
       expiresAt: NOW + 300_000,
+      obtainedAt: NOW,
       refreshToken: "refresh-new",
       idToken: "id-new",
     });
@@ -1080,6 +1082,7 @@ describe("getAccessToken: a cancel by the host after the answer", () => {
     assert.deepStrictEqual(storedTokens(tokenDir), {
       accessToken: "access-new",
       expiresAt: NOW + 300_000,
+      obtainedAt: NOW,
       refreshToken: "refresh-rotated",
       idToken: "id-old",
     });
@@ -1187,5 +1190,281 @@ describe("getAccessToken: two holders of one lock", () => {
       readFileSync(join(tokenDir, `${hash}.lock`), "utf8"),
       "another-holder",
     );
+  });
+});
+
+describe("getAccessToken: forceRefresh", () => {
+  const force = (tokenDir: string, extra: object = {}) => {
+    const fake = fakeFetch(() => ok());
+    const ctx = { tokenDir, fetch: fake.fetch, now: () => NOW, ...extra };
+    return {
+      fake,
+      run: (internals: StoreInternals = FAST) =>
+        getAccessTokenCore({ key: KEY, forceRefresh: true }, ctx, internals),
+    };
+  };
+
+  test("a valid token is refreshed with one request and the new tokens are stored", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const { fake, run } = force(tokenDir);
+    const result = await run();
+    assert.strictEqual(result.accessToken, "access-new");
+    assert.strictEqual(fake.calls.length, 1);
+    assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-new");
+  });
+
+  test("without the flag, or with false, a valid token is used", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const fake = fakeFetch(() => ok());
+    const ctx = { tokenDir, fetch: fake.fetch, now: () => NOW };
+    for (const input of [{ key: KEY }, { key: KEY, forceRefresh: false }]) {
+      assert.strictEqual(
+        (await getAccessTokenCore(input, ctx, FAST)).accessToken,
+        "access-old",
+      );
+    }
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("a valid token with no refresh token gives login-required no-refresh-token", async () => {
+    const tokenDir = await setup(
+      loginFile(KEY, {
+        tokens: { accessToken: "a", expiresAt: NOW + 3_600_000 },
+      }),
+    );
+    const { fake, run } = force(tokenDir);
+    const error = await failure(run());
+    assert.deepStrictEqual(
+      [error.code, error.details],
+      ["login-required", { key: KEY, reason: "no-refresh-token" }],
+    );
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("an unknown key gives login-required no-stored-data", async () => {
+    const { run } = force(freshTokenDir());
+    const error = await failure(run());
+    assert.deepStrictEqual(
+      [error.code, error.details],
+      ["login-required", { key: KEY, reason: "no-stored-data" }],
+    );
+  });
+
+  test("a cancel before the call gives aborted and sends no request", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const { fake, run } = force(tokenDir, { signal: AbortSignal.abort() });
+    assert.strictEqual((await failure(run())).code, "aborted");
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  const holdLock = (tokenDir: string, whileHeld: () => Promise<void>) => {
+    const contended = deferred();
+    const holder = withLoginLock(
+      { tokenDir },
+      ownerOf(KEY),
+      async () => {
+        await contended.promise;
+        await whileHeld();
+      },
+      FAST,
+    );
+    return { holder, onLockContended: contended.resolve };
+  };
+
+  test("a call that waited while another process refreshed uses that token and sends no request", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const { holder, onLockContended } = holdLock(tokenDir, () =>
+      writeLogin(
+        heldStub(tokenDir),
+        loginFile(KEY, {
+          tokens: {
+            accessToken: "by-other",
+            expiresAt: NOW + 600_000,
+            refreshToken: "r2",
+          },
+        }),
+      ),
+    );
+    const { fake, run } = force(tokenDir);
+    assert.strictEqual(
+      (await run({ ...FAST, onLockContended })).accessToken,
+      "by-other",
+    );
+    await holder;
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("a call that waited and found the same token refreshes", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const { holder, onLockContended } = holdLock(tokenDir, async () => {});
+    const { fake, run } = force(tokenDir);
+    assert.strictEqual(
+      (await run({ ...FAST, onLockContended })).accessToken,
+      "access-new",
+    );
+    await holder;
+    assert.strictEqual(fake.calls.length, 1);
+  });
+
+  test("a call that waited and found another token that is expired refreshes", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const { holder, onLockContended } = holdLock(tokenDir, () =>
+      writeLogin(
+        heldStub(tokenDir),
+        loginFile(KEY, {
+          tokens: {
+            accessToken: "by-other",
+            expiresAt: NOW - 1,
+            refreshToken: "r2",
+          },
+        }),
+      ),
+    );
+    const { fake, run } = force(tokenDir);
+    assert.strictEqual(
+      (await run({ ...FAST, onLockContended })).accessToken,
+      "access-new",
+    );
+    await holder;
+    assert.strictEqual(fake.calls.length, 1);
+  });
+
+  test("a call that waited while another process logged out gives login-required", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const { removeLogin } = await import("../../src/store/index.ts");
+    const { holder, onLockContended } = holdLock(tokenDir, () =>
+      removeLogin(heldStub(tokenDir), ownerOf(KEY).hash),
+    );
+    const { fake, run } = force(tokenDir);
+    const error = await failure(run({ ...FAST, onLockContended }));
+    assert.deepStrictEqual(
+      [error.code, error.details],
+      ["login-required", { key: KEY, reason: "no-stored-data" }],
+    );
+    await holder;
+    assert.strictEqual(fake.calls.length, 0);
+  });
+});
+
+describe("getAccessToken: validity margin", () => {
+  const withLifetime = (lifetimeMs: number, leftMs: number) => {
+    const expiresAt = NOW + leftMs;
+    return loginFile(KEY, {
+      tokens: {
+        accessToken: "a",
+        expiresAt,
+        refreshToken: "r",
+        obtainedAt: expiresAt - lifetimeMs,
+      },
+    });
+  };
+  const refreshes = async (file: ReturnType<typeof loginFile>) => {
+    const { fake, run } = await call(await setup(file), () => ok());
+    await run();
+    return fake.calls.length === 1;
+  };
+
+  test("a token with a life of 20 s is refreshed when 10 s is left", async () => {
+    assert.strictEqual(await refreshes(withLifetime(20_000, 10_000)), true);
+  });
+
+  test("a token with a life of 20 s is used while more than 10 s is left", async () => {
+    assert.strictEqual(await refreshes(withLifetime(20_000, 10_001)), false);
+  });
+
+  test("a token with a life of 20 s is refreshed when 5 s is left", async () => {
+    assert.strictEqual(await refreshes(withLifetime(20_000, 5_000)), true);
+  });
+
+  test("a token with a life of 10 minutes is refreshed when 30 s is left", async () => {
+    assert.strictEqual(await refreshes(withLifetime(600_000, 30_000)), true);
+  });
+
+  test("a token with a life of 10 minutes is used while more than 30 s is left", async () => {
+    assert.strictEqual(await refreshes(withLifetime(600_000, 30_001)), false);
+  });
+
+  test("a token with a life of exactly 60 s uses the margin of 30 s", async () => {
+    assert.strictEqual(await refreshes(withLifetime(60_000, 30_000)), true);
+    assert.strictEqual(await refreshes(withLifetime(60_000, 30_001)), false);
+  });
+
+  test("a token file without the time of issue uses the margin of 30 s", async () => {
+    const old = (leftMs: number) =>
+      loginFile(KEY, {
+        tokens: {
+          accessToken: "a",
+          expiresAt: NOW + leftMs,
+          refreshToken: "r",
+        },
+      });
+    assert.strictEqual(await refreshes(old(30_000)), true);
+    assert.strictEqual(await refreshes(old(30_001)), false);
+  });
+
+  test("a time of issue that is not before the expiry uses the margin of 30 s", async () => {
+    const odd = (leftMs: number) =>
+      loginFile(KEY, {
+        tokens: {
+          accessToken: "a",
+          expiresAt: NOW + leftMs,
+          refreshToken: "r",
+          obtainedAt: NOW + leftMs + 1000,
+        },
+      });
+    assert.strictEqual(await refreshes(odd(30_000)), true);
+    assert.strictEqual(await refreshes(odd(30_001)), false);
+  });
+
+  test("a refresh stores the time of the answer as the time of issue", async () => {
+    const tokenDir = await setup();
+    const { run } = await call(tokenDir, () => ok({ expires_in: 20 }));
+    await run();
+    const tokens = storedTokens(tokenDir);
+    assert.strictEqual(tokens?.obtainedAt, NOW);
+    assert.strictEqual(tokens?.expiresAt, NOW + 20_000);
+  });
+
+  test("a token that a refresh stored with a life of 20 s is refreshed again when 10 s is left", async () => {
+    const tokenDir = await setup();
+    let now = NOW;
+    const fake = fakeFetch(() => ok({ expires_in: 20 }));
+    const ctx = { tokenDir, fetch: fake.fetch, now: () => now };
+    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    assert.strictEqual(fake.calls.length, 1);
+    now = NOW + 9_999;
+    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    assert.strictEqual(fake.calls.length, 1);
+    now = NOW + 10_000;
+    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    assert.strictEqual(fake.calls.length, 2);
+  });
+
+  test("a call that waited for the lock applies the margin to the token of another process", async () => {
+    const tokenDir = await setup();
+    const { holder, onLockContended } = (() => {
+      const contended = deferred();
+      const h = withLoginLock(
+        { tokenDir },
+        ownerOf(KEY),
+        async () => {
+          await contended.promise;
+          await writeLogin(heldStub(tokenDir), withLifetime(20_000, 10_001));
+        },
+        FAST,
+      );
+      return { holder: h, onLockContended: contended.resolve };
+    })();
+    const { run } = await call(
+      tokenDir,
+      () => ok(),
+      {},
+      {
+        ...FAST,
+        onLockContended,
+      },
+    );
+    assert.strictEqual((await run()).accessToken, "a");
+    await holder;
   });
 });

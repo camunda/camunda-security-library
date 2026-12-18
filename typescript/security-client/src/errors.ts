@@ -75,7 +75,8 @@ export interface AuthErrorDetails {
     operation: "read" | "write" | "remove";
     systemCode?: string;
   };
-  "lock-timeout": { key: string; timeoutMs: number };
+  /** `key` is missing when the lock belongs to files whose key is unknown. */
+  "lock-timeout": { key?: string; timeoutMs: number };
   "insecure-url": { url: string; role: "component" | "issuer" | "target" };
   "host-not-allowed": { host: string; issuer: string };
 }

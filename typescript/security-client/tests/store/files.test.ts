@@ -1100,3 +1100,41 @@ describe("lock checks before a change", () => {
     },
   );
 });
+
+describe("token file: the time of issue", () => {
+  const readWith = (obtainedAt: unknown) => {
+    const tokenDir = freshTokenDir();
+    const file = loginFile(KEY);
+    writeRaw(
+      tokenDir,
+      KEY,
+      JSON.stringify({ ...file, tokens: { ...file.tokens, obtainedAt } }),
+    );
+    return readLogin({ tokenDir }, hashOf(KEY));
+  };
+
+  test("a file without it is valid, as are files of older versions of the package", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(KEY));
+    const read = readLogin({ tokenDir }, hashOf(KEY));
+    assert.ok(read.kind === "ok" && read.file.tokens.obtainedAt === undefined);
+  });
+
+  test("a number is kept", async () => {
+    const tokenDir = freshTokenDir();
+    const file = loginFile(KEY);
+    await saveLogin(
+      { tokenDir },
+      { ...file, tokens: { ...file.tokens, obtainedAt: 123 } },
+    );
+    const read = readLogin({ tokenDir }, hashOf(KEY));
+    assert.ok(read.kind === "ok" && read.file.tokens.obtainedAt === 123);
+    assert.strictEqual(read.file.version, 1);
+  });
+
+  for (const bad of ["123", null, {}, true]) {
+    test(`${JSON.stringify(bad)} makes the file invalid`, () => {
+      assert.strictEqual(readWith(bad).kind, "unreadable");
+    });
+  }
+});

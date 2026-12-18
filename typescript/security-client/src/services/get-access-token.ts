@@ -19,14 +19,29 @@ import {
   writeLogin,
 } from "../store/index.ts";
 import { resolveInternals } from "../store/internals.ts";
-import type { AccessTokenResult } from "../types.ts";
+import type { StoredTokens } from "../store/schema.ts";
+import type { AccessTokenResult, GetAccessTokenInput } from "../types.ts";
 
 /**
- * A stored access token is valid when it expires more than this many milliseconds from now. The
+ * The longest margin. A stored access token is valid while more than the margin is left. The
  * margin covers the time that a request needs to reach the server and the difference between
- * clocks. A token with a shorter life than the margin is refreshed at each call.
+ * clocks. It is also the margin of a token file that has no time of issue.
  */
 export const EXPIRY_MARGIN_MS = 30_000;
+
+/**
+ * The margin of a token is the smaller of {@link EXPIRY_MARGIN_MS} and half of its lifetime. A
+ * token with a life of 20 s is then refreshed when 10 s is left, and not at each call. The
+ * lifetime is the expiry minus the time of issue. Without a usable time of issue, the margin is
+ * {@link EXPIRY_MARGIN_MS}.
+ */
+export function marginOf(tokens: StoredTokens): number {
+  const { obtainedAt, expiresAt } = tokens;
+  if (obtainedAt === undefined || obtainedAt >= expiresAt) {
+    return EXPIRY_MARGIN_MS;
+  }
+  return Math.min(EXPIRY_MARGIN_MS, (expiresAt - obtainedAt) / 2);
+}
 
 type TokenContext = Pick<
   AuthContext,
@@ -62,7 +77,7 @@ const result = (file: TokenFile): AccessTokenResult => ({
 });
 
 const isValid = (file: TokenFile, now: number): boolean =>
-  file.tokens.expiresAt - now > EXPIRY_MARGIN_MS;
+  file.tokens.expiresAt - now > marginOf(file.tokens);
 
 /**
  * The IdP rejected the refresh. Another process can have used the same refresh token and stored
@@ -110,6 +125,7 @@ function withFreshTokens(
     tokens: {
       accessToken: fresh.accessToken,
       expiresAt: fresh.expiresAt,
+      obtainedAt: fresh.obtainedAt,
       refreshToken: fresh.refreshToken ?? current.tokens.refreshToken,
       ...(idToken === undefined ? {} : { idToken }),
     },
@@ -121,6 +137,7 @@ async function refreshUnderLock(
   ctx: TokenContext,
   internals: StoreInternals | undefined,
   lock: HeldLock,
+  forced: { seenAccessToken: string } | undefined,
 ): Promise<AccessTokenResult> {
   const env = resolveInternals(internals);
   // Another process can have refreshed, or logged out, while this call waited for the lock.
@@ -128,7 +145,13 @@ async function refreshUnderLock(
     readLogin(ctx, ownerOf(key).hash, internals, lock, key),
     key,
   );
-  if (isValid(current, (ctx.now ?? Date.now)())) {
+  // A forced refresh skips only when the stored access token is not the one that this call saw
+  // before the lock: another process already replaced it. Then the new token is the answer. An
+  // access token that did not change is the one that the caller wants to replace.
+  const replaced =
+    forced === undefined ||
+    current.tokens.accessToken !== forced.seenAccessToken;
+  if (replaced && isValid(current, (ctx.now ?? Date.now)())) {
     return result(current);
   }
   const refreshToken = current.tokens.refreshToken;
@@ -163,24 +186,25 @@ async function refreshUnderLock(
 }
 
 /**
- * Return the stored access token if it is valid. If it expired, refresh it at the stored token
- * endpoint, under the lock of the key. The call reads no discovery document.
+ * Return the stored access token if it is valid. If it expired, or if `forceRefresh` is true,
+ * refresh it at the stored token endpoint, under the lock of the key. The call reads no
+ * discovery document.
  *
  * @throws AuthError `login-required`, `refresh-failed`, `unsupported-version`, `aborted`,
  *   `lock-timeout`, `storage-unsafe` or `storage-failed`.
  */
 export async function getAccessTokenCore(
-  input: { key: string },
+  input: GetAccessTokenInput,
   ctx: TokenContext,
   internals?: StoreInternals,
 ): Promise<AccessTokenResult> {
   throwIfAborted(ctx.signal);
-  const { key } = input;
+  const { key, forceRefresh = false } = input;
   const stored = requireLogin(
     readLogin(ctx, ownerOf(key).hash, internals, undefined, key),
     key,
   );
-  if (isValid(stored, (ctx.now ?? Date.now)())) {
+  if (!forceRefresh && isValid(stored, (ctx.now ?? Date.now)())) {
     return result(stored);
   }
   if (stored.tokens.refreshToken === undefined) {
@@ -189,7 +213,16 @@ export async function getAccessTokenCore(
   return withLoginLock(
     ctx,
     ownerOf(key),
-    (lock) => refreshUnderLock(key, ctx, internals, lock),
+    (lock) =>
+      refreshUnderLock(
+        key,
+        ctx,
+        internals,
+        lock,
+        forceRefresh
+          ? { seenAccessToken: stored.tokens.accessToken }
+          : undefined,
+      ),
     internals,
   );
 }
