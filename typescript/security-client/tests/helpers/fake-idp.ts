@@ -10,9 +10,10 @@ export const AUDIENCE = "camunda-api";
 export const makeJwt = (claims: Record<string, unknown>): string =>
   [{ alg: "RS256", typ: "JWT" }, claims, "signature"]
     .map((part) =>
-      typeof part === "string"
-        ? part
-        : Buffer.from(JSON.stringify(part)).toString("base64url"),
+      // The signature is a placeholder, but its text must be valid base64url.
+      Buffer.from(
+        typeof part === "string" ? part : JSON.stringify(part),
+      ).toString("base64url"),
     )
     .join(".");
 
