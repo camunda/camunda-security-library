@@ -145,31 +145,46 @@ describe("getJson", () => {
   test("a cancel between the body read and the parse gives aborted, not not-json", async () => {
     const controller = new AbortController();
     const host = controller.signal;
-    // The reads of `aborted` after the response arrives: 1 is the status check, 2 is
-    // `AbortSignal.any`, 3 is the check at the end of the body read. The cancel fires right
-    // after the 3rd, in the gap before `getJson` resumes.
-    let reads = 0;
-    let armed = false;
+    // The cancel fires on the first read of `host.aborted` after the last chunk is pulled. That
+    // read is the check at the end of the body read, so the cancel lands in the gap before
+    // `getJson` resumes. No count of reads is used, because it differs between Node versions.
+    let bodyDone = false;
+    let cancelQueued = false;
+    let pulls = 0;
+    const realAborted = Object.getOwnPropertyDescriptor(
+      AbortSignal.prototype,
+      "aborted",
+    )?.get;
     Object.defineProperty(host, "aborted", {
       get() {
-        const value = Object.getOwnPropertyDescriptor(
-          AbortSignal.prototype,
-          "aborted",
-        )?.get?.call(host) as boolean;
-        if (armed) {
-          reads += 1;
-          if (reads === 3) {
-            queueMicrotask(() => controller.abort());
-          }
+        const value = realAborted?.call(host) as boolean;
+        if (bodyDone && !cancelQueued) {
+          cancelQueued = true;
+          queueMicrotask(() => controller.abort());
         }
         return value;
       },
     });
-    const fetchFn = (() => {
-      armed = true;
-      return Promise.resolve(new Response("{not json"));
-    }) as typeof fetch;
+    const fetchFn = (() =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            // The 1st pull gives the chunk. The 2nd pull comes when the reader took it and
+            // asks for more: the stream ends there.
+            pull(c) {
+              if (pulls === 0) {
+                c.enqueue(new TextEncoder().encode("{not json"));
+              } else {
+                c.close();
+                bodyDone = true;
+              }
+              pulls += 1;
+            },
+          }),
+        ),
+      )) as typeof fetch;
     assert.strictEqual(await outcome(fetchFn, { signal: host }), "aborted");
+    assert.ok(cancelQueued);
   });
 
   test("a cancel before the call gives aborted and sends no request", async () => {
