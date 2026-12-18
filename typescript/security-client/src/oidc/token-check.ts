@@ -7,10 +7,14 @@ import { AuthError } from "../errors.ts";
 import { isPlain, type Plain } from "../internal/plain.ts";
 import type { Identity } from "../types.ts";
 
+/** A segment of a compact JWT: one or more base64url characters, with no padding. */
+const SEGMENT = /^[A-Za-z0-9_-]+$/;
+
 /** The payload of a JWT, or `undefined` when the text is not a JWT. It never throws. */
 export function jwtPayload(token: string): Plain | undefined {
   const parts = token.split(".");
-  if (parts.length !== 3) {
+  // The signature is not verified, but a token whose signature is not base64url is not a JWT.
+  if (parts.length !== 3 || !parts.every((part) => SEGMENT.test(part))) {
     return undefined;
   }
   try {
