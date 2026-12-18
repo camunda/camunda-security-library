@@ -98,8 +98,9 @@ function hostMatches(entry: Entry, hostname: string): boolean {
   if (IP_ADDRESS.test(hostname) || !hostname.endsWith(suffix)) {
     return false;
   }
-  const labels = hostname.slice(0, -suffix.length).split(".");
-  return labels.every((label) => label !== "" && !label.includes("*"));
+  return hostname
+    .split(".")
+    .every((label) => label !== "" && !label.includes("*"));
 }
 
 /**
