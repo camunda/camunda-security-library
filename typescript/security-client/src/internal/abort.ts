@@ -1,5 +1,5 @@
 /** Helpers for the cancel of a call by the host (`ctx.signal`). */
-import { AuthError } from "../errors.ts";
+import { AuthError, type AuthErrorDetails } from "../errors.ts";
 import { safeCause } from "./plain.ts";
 
 /**
@@ -7,17 +7,23 @@ import { safeCause } from "./plain.ts";
  * with an error that holds the request data. `safeCause` keeps a fixed name, for example
  * `AbortError` or `TimeoutError`.
  */
-export const aborted = (cause?: unknown): AuthError<"aborted"> =>
+export const aborted = (
+  cause?: unknown,
+  details: AuthErrorDetails["aborted"] = {},
+): AuthError<"aborted"> =>
   new AuthError(
     "aborted",
     "The call was cancelled.",
-    {},
+    details,
     cause === undefined ? undefined : { cause: safeCause(cause) },
   );
 
-export function throwIfAborted(signal: AbortSignal | undefined): void {
+export function throwIfAborted(
+  signal: AbortSignal | undefined,
+  details?: AuthErrorDetails["aborted"],
+): void {
   if (signal?.aborted) {
-    throw aborted(signal.reason);
+    throw aborted(signal.reason, details);
   }
 }
 

@@ -154,7 +154,9 @@ await login({ key: "my-profile", prompt: "login" }, ctx);
   A failed login leaves the stored login as it was.
 - The host signal is checked again after the save. If the host cancels while the login saves the
   tokens, the save is not stopped. The new login is already stored and has replaced the previous
-  login of the key. The call still fails with `aborted`, and the browser gets the error page.
+  login of the key. The call still fails with `aborted`, and the browser gets the error page. The `details` of
+  this error are `{ key, stored: true }`, with the key of the stored login. In all other cases of
+  `aborted`, `details` is `{}`.
 
 ## Errors
 
