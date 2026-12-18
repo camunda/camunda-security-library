@@ -144,6 +144,9 @@ await login({ key: "my-profile", prompt: "login" }, ctx);
   rule.
 - A login for an existing key replaces the stored login only after the new token passes the check.
   A failed login leaves the stored login as it was.
+- The host signal is checked again after the save. If the host cancels while the login saves the
+  tokens, the save is not stopped. The new login is already stored and has replaced the previous
+  login of the key. The call still fails with `aborted`, and the browser gets the error page.
 
 ## Errors
 
