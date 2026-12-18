@@ -22,6 +22,7 @@ import {
   writeLogin,
 } from "../../src/store/index.ts";
 import { deferred } from "../helpers/deferred.ts";
+import { chainDump } from "../helpers/dump.ts";
 import {
   fakeFetch,
   jsonResponse,
@@ -533,6 +534,46 @@ describe("getAccessToken: the answer of the IdP", () => {
     const stored = storedTokens(tokenDir);
     assert.strictEqual(stored?.refreshToken, "refresh-new");
     assert.strictEqual(stored?.idToken, idToken);
+  });
+
+  test("an abort reason that holds the token is not copied into the cause", async () => {
+    const reason = Object.assign(
+      new TypeError("fetch aborted: refresh_token=refresh-old"),
+      {
+        body: "refresh_token=refresh-old",
+        cause: new Error("refresh-old"),
+      },
+    );
+    const controller = new AbortController();
+    const tokenDir = await setup();
+    const { run } = await call(tokenDir, () => ok(), {
+      signal: controller.signal,
+      onEvent: (event: AuthEvent) => {
+        if (event.type === "progress") {
+          controller.abort(reason);
+        }
+      },
+    });
+    const error = await failure(run());
+    assert.strictEqual(error.code, "aborted");
+    assert.ok(!chainDump(error).includes("refresh-old"), chainDump(error));
+    assert.strictEqual((error.cause as Error).message, "TypeError");
+  });
+
+  test("an error label of the IdP that is not a fixed OAuth label is dropped", async () => {
+    for (const label of ["refresh-old", "refresh_old"]) {
+      const tokenDir = await setup();
+      const { run } = await call(tokenDir, () =>
+        jsonResponse({ error: label }, 400),
+      );
+      const error = await failure(run());
+      assert.strictEqual(error.code, "login-required");
+      assert.deepStrictEqual(error.details, {
+        key: KEY,
+        reason: "refresh-rejected",
+      });
+      assert.ok(!chainDump(error).includes(label), chainDump(error));
+    }
   });
 
   test("an answer that is too large gives refresh-failed", async () => {

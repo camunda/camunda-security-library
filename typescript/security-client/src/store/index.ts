@@ -60,7 +60,8 @@ export const unsupportedVersion = (
  * rename. A directory that does not exist gives `missing`. A caller that holds the lock passes it,
  * and the read then uses the directory of the lock.
  *
- * @throws AuthError `storage-unsafe` or `storage-failed`.
+ * @throws AuthError `storage-unsafe` or `storage-failed`. A file over the size limit gives
+ * `storage-failed` with the system code `EFBIG`, and the file stays.
  */
 export function readLogin(
   ctx: StoreContext,
@@ -74,7 +75,13 @@ export function readLogin(
   if (dir === undefined) {
     return { kind: "missing" };
   }
-  const raw = readFileSafe(join(dir, tokenFileName(hash)), env);
+  const file = join(dir, tokenFileName(hash));
+  const raw = readFileSafe(file, env);
+  if (raw.kind === "too-large") {
+    // The version is unknown, and the file can be a newer one. Treat it like an unknown version:
+    // fail, and keep the file. Each caller keeps the file when the read fails.
+    throw failed(file, "read", { code: "EFBIG" });
+  }
   if (raw.kind !== "text") {
     return raw;
   }
