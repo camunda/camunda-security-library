@@ -275,6 +275,19 @@ describe("discovery: redirects, body and abort", () => {
     assert.strictEqual((await promise).client.id, "a");
   });
 
+  test("reads a body that starts with a byte-order mark split over two chunks", async () => {
+    const json = bytes(JSON.stringify(doc([client()])));
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0xef]));
+        controller.enqueue(new Uint8Array([0xbb, 0xbf, ...json]));
+        controller.close();
+      },
+    });
+    const { promise } = await discover(() => new Response(body));
+    assert.strictEqual((await promise).client.id, "a");
+  });
+
   test("discovery-failed for a content-length above the limit, without a read", async () => {
     // The body is a small valid document, so only the header can make this fail.
     let cancelled = false;
