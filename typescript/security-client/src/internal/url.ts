@@ -76,3 +76,31 @@ export function assertPlainIssuer(issuer: string): void {
     );
   }
 }
+
+/**
+ * True for an http or https URL with no user name, no password, no query, no fragment, and no
+ * ASCII whitespace or control character. An issuer has this form. The discovery reader skips an
+ * entry with any other issuer.
+ */
+export function isPlainHttpUrl(value: unknown): value is string {
+  // `new URL` strips tabs, newlines and other control characters, but the original string stays.
+  // Such a character could reach a log or an error detail.
+  if (
+    typeof value === "string" &&
+    [...value].some((c) => c.charCodeAt(0) <= 0x20 || c === "\u007f")
+  ) {
+    return false;
+  }
+  if (!isHttpUrl(value)) {
+    return false;
+  }
+  const url = new URL(value);
+  return (
+    url.username === "" &&
+    url.password === "" &&
+    url.search === "" &&
+    url.hash === "" &&
+    // A bare `?` or `#` leaves `search` or `hash` empty, but the issuer still has them.
+    !/[?#]/.test(value)
+  );
+}
