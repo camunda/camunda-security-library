@@ -229,6 +229,18 @@ describe("token file: unreadable, newer, corrupt", () => {
     );
   });
 
+  test("a corrupt file with the key of another file is foreign, one with this key is unreadable", () => {
+    const tokenDir = freshTokenDir();
+    writeRaw(tokenDir, KEY, JSON.stringify({ version: 1, key: "another-key" }));
+    assert.deepStrictEqual(read(tokenDir), { kind: "foreign" });
+    assert.deepStrictEqual(
+      readLogin({ tokenDir }, hashOf(KEY), undefined, undefined, "another-key"),
+      { kind: "unreadable" },
+    );
+    writeRaw(tokenDir, KEY, JSON.stringify({ version: 1, key: KEY }));
+    assert.deepStrictEqual(read(tokenDir), { kind: "unreadable" });
+  });
+
   test("saveLogin refuses to replace the file of another key and keeps it", async () => {
     const tokenDir = freshTokenDir();
     const file = writeRaw(

@@ -1075,6 +1075,102 @@ describe("a token file of another key under the name of this key", () => {
   });
 });
 
+describe("a corrupt token file of another key under the name of this key", () => {
+  const broken = [
+    ["only a version and a key", JSON.stringify({ version: 1, key: "b" })],
+    [
+      "a broken tokens field",
+      JSON.stringify({ ...loginFile("b"), tokens: { accessToken: "" } }),
+    ],
+  ] as const;
+
+  for (const [name, content] of broken) {
+    test(`${name}: logout({ key }) gives not-found and keeps the file`, async () => {
+      const tokenDir = freshTokenDir();
+      const file = writeRaw(tokenDir, "a", content);
+      const { ctx, fake } = context(tokenDir);
+      const result = await logoutWith({ key: "a" }, ctx, FAST);
+      assert.deepStrictEqual(result, {
+        key: "a",
+        status: "not-found",
+        warnings: [],
+      });
+      assert.strictEqual(fake.calls.length, 0);
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    });
+
+    test(`${name}: saveLogin is refused with EEXIST and keeps the file`, async () => {
+      const tokenDir = freshTokenDir();
+      const file = writeRaw(tokenDir, "a", content);
+      await assert.rejects(
+        saveLogin({ tokenDir }, loginFile("a"), FAST),
+        (e) =>
+          isAuthError(e) &&
+          e.code === "storage-failed" &&
+          (e.details as { systemCode?: string }).systemCode === "EEXIST",
+      );
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    });
+
+    test(`${name}: logoutAll keeps it as unreadable`, async () => {
+      const tokenDir = freshTokenDir();
+      const file = writeRaw(tokenDir, "a", content);
+      const { ctx } = context(tokenDir);
+      const { entries } = await logoutAllWith({}, ctx, FAST);
+      assert.deepStrictEqual(entries, [
+        { fileHash: ownerOf("a").hash, status: "unreadable" },
+      ]);
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    });
+  }
+
+  test(
+    "a mode 0666 file: logout({ key }) gives not-found and keeps it, and saveLogin refuses it",
+    posixOnly,
+    async (t) => {
+      if (process.getuid?.() === 0) {
+        t.skip("root can open any file");
+        return;
+      }
+      const tokenDir = freshTokenDir();
+      const content = JSON.stringify({ version: 1, key: "b" });
+      const file = writeRaw(tokenDir, "a", content);
+      chmodSync(file, 0o666);
+      const { ctx } = context(tokenDir);
+      const result = await logoutWith({ key: "a" }, ctx, FAST);
+      assert.strictEqual(result.status, "not-found");
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+      await assert.rejects(
+        saveLogin({ tokenDir }, loginFile("a"), FAST),
+        (e) => isAuthError(e) && e.code.startsWith("storage-"),
+      );
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    },
+  );
+});
+
+describe("a corrupt token file of this key", () => {
+  const content = JSON.stringify({ version: 1, key: "a" });
+
+  test("logout({ key }) removes it with a warning", async () => {
+    const tokenDir = freshTokenDir();
+    const file = writeRaw(tokenDir, "a", content);
+    const { ctx } = context(tokenDir);
+    const result = await logoutWith({ key: "a" }, ctx, FAST);
+    assert.strictEqual(result.status, "logged-out");
+    assert.strictEqual(result.warnings.length, 1);
+    assert.ok(!existsSync(file));
+  });
+
+  test("saveLogin replaces it", async () => {
+    const tokenDir = freshTokenDir();
+    const file = writeRaw(tokenDir, "a", content);
+    await saveLogin({ tokenDir }, loginFile("a"), FAST);
+    assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).key, "a");
+    assert.ok(JSON.parse(readFileSync(file, "utf8")).tokens);
+  });
+});
+
 describe("a mode 0666 file of another key under the name of this key", () => {
   test(
     "logout({ key }) gives not-found and keeps it, and saveLogin refuses it",
