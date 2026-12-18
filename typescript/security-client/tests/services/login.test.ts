@@ -1293,17 +1293,23 @@ describe("login: the error codes", () => {
     assert.deepStrictEqual(error.details, { ports: [70000] });
   });
 
-  test("port-unavailable: a stored port that is not a port number", async () => {
-    const tokenDir = freshTokenDir();
-    await saveLogin(
-      { tokenDir },
-      loginFile(KEY, { issuer: ISSUER, port: 70000 }),
-    );
-    const t = await run(fakeIdp(), { key: KEY }, { tokenDir });
-    const error = await rejection(t.call());
-    assert.strictEqual(error.code, "port-unavailable");
-    assert.deepStrictEqual(error.details, { ports: [70000] });
-  });
+  for (const port of [0, -1, 1.5, 70000]) {
+    test(`port-unavailable: the stored port ${port} is not a port number, and the other calls ignore it`, async () => {
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, loginFile(KEY, { issuer: ISSUER, port }));
+      const t = await run(fakeIdp(), { key: KEY }, { tokenDir });
+      const error = await rejection(t.call());
+      assert.strictEqual(error.code, "port-unavailable");
+      assert.deepStrictEqual(error.details, { ports: [port] });
+      const listed = await listLoginsWith({}, t.ctx, FAST);
+      assert.deepStrictEqual(
+        listed.logins.map((l) => l.key),
+        [KEY],
+      );
+      const token = await getAccessTokenCore({ key: KEY }, t.ctx, FAST);
+      assert.ok(token.accessToken.length > 0);
+    });
+  }
 
   test("login-required: a stored URL is not an http or https URL", async () => {
     const tokenDir = freshTokenDir();
