@@ -1,11 +1,22 @@
 /**
  * File system access of the token store. It follows the disk cache of the Camunda TypeScript SDK
- * (`secureFileCache.ts`): the directory and the files belong to the current user and no other
- * user can write to them, and a write goes to a temporary file and a rename.
+ * (`secureFileCache.ts`, `prepareCacheDir`): the directory and the files belong to the current user
+ * and no other user can write to them, and a write goes to a temporary file and a rename.
  *
- * Differences from the SDK: a symbolic link as the token directory is refused, not followed, as
- * the issue asks. On Windows the functions skip the owner and mode checks, because Node ignores
- * mode bits there. They keep the check for symbolic links.
+ * Threat model: other local users are in scope. They must not read, plant, replace or redirect a
+ * token file. The same user and root are out of scope. The lock (see `lock.ts`) is for correctness
+ * and not for security. A network file system gets best effort only.
+ *
+ * Path rule: `prepareDir` resolves the token directory once to its canonical path, and every
+ * later operation of a locked call uses that path. So a link that is swapped later has no effect.
+ * A link in the path of the directory is allowed, as in the SDK, when the canonical path passes
+ * the checks. The token directory itself and a token file must not be links (the issue #929 asks
+ * for that). On Windows the functions skip the owner and mode checks, because Node ignores mode
+ * bits there.
+ *
+ * Lock rule: `writeFileAtomic` and `removeFile` call `assertHeld` of the lock right before the
+ * rename or the unlink, and again for each retry on Windows. This narrows the gap between the
+ * check and the change to a few system calls. It does not close the gap.
  */
 
 import { randomUUID } from "node:crypto";
@@ -32,6 +43,7 @@ import { AuthError } from "../errors.ts";
 import { sleep } from "../internal/abort.ts";
 import { codeOf } from "../internal/plain.ts";
 import type { ResolvedInternals } from "./internals.ts";
+import type { HeldLock } from "./lock.ts";
 
 type Operation = "read" | "write" | "remove";
 type Unsafe = "symlink" | "owner" | "mode" | "writable-by-others";
@@ -121,32 +133,13 @@ export function requirePrivate(
 }
 
 /**
- * Check every ancestor of a path, from the path up to the root. Another user who can write to an
- * ancestor could replace the entry below it. An ancestor must belong to root or to the current
- * user. Other users must not write to it, unless it has the sticky bit (as `/tmp`).
- * For a symbolic link, only the owner counts, because the mode of a link means nothing. The
- * directory that holds the link is checked too, because a user who can write to it can replace
- * the link.
+ * Check one ancestor of the canonical directory. Another user who can write to an ancestor could
+ * rename the directory away and put their own in its place. An ancestor must belong to root or to
+ * the current user. Other users must not write to it, unless it has the sticky bit (as `/tmp`).
  */
-function walkAncestors(start: string, platform: Platform): void {
-  let current = start;
-  for (;;) {
-    const stat = lstatIfExists(current, "read");
-    if (!stat) {
-      throw failed(current, "read", { code: "ENOENT" });
-    }
-    requireTrustedAncestor(current, stat, platform);
-    const parent = dirname(current);
-    if (parent === current) {
-      return;
-    }
-    current = parent;
-  }
-}
-
 export function requireTrustedAncestor(
   path: string,
-  stat: Pick<Stats, "uid" | "mode" | "isSymbolicLink">,
+  stat: Pick<Stats, "uid" | "mode">,
   platform: Platform,
 ): void {
   if (
@@ -156,69 +149,84 @@ export function requireTrustedAncestor(
   ) {
     throw unsafe(path, "owner", undefined, ANCESTOR_HINT);
   }
-  // The mode of a link means nothing. A user who owns a link can repoint it, so the owner counts.
-  if (
-    !stat.isSymbolicLink() &&
-    stat.mode & GROUP_OTHER_WRITE &&
-    !(stat.mode & STICKY)
-  ) {
+  if (stat.mode & GROUP_OTHER_WRITE && !(stat.mode & STICKY)) {
     throw unsafe(path, "writable-by-others", undefined, ANCESTOR_HINT);
   }
 }
 
-/**
- * Check the ancestors of the directory twice: on the real path of the parent, which is what the
- * system opens, and on the path as the host wrote it. The second check finds a link that lies in
- * a directory that other users can write to. The code does not use the real path for the later
- * file operations, because that needs a change at each call site, and the second check is enough.
- */
-function checkAncestors(dir: string, platform: Platform): void {
-  const parent = dirname(dir);
-  let real: string;
-  try {
-    real = realpathSync(parent);
-  } catch (cause) {
-    throw failed(dir, "read", cause);
+/** Check the canonical directory and each ancestor of it, from the directory up to the root. */
+function checkCanonical(
+  canonical: string,
+  platform: Platform,
+  chmod: (mode: number) => void,
+): void {
+  let current = canonical;
+  for (;;) {
+    const stat = lstatIfExists(current, "read");
+    if (!stat) {
+      throw failed(current, "read", { code: "ENOENT" });
+    }
+    if (stat.isSymbolicLink()) {
+      throw unsafe(current, "symlink");
+    }
+    if (current === canonical) {
+      requirePrivate(current, stat, platform, chmod);
+    } else {
+      requireTrustedAncestor(current, stat, platform);
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return;
+    }
+    current = parent;
   }
-  walkAncestors(real, platform);
-  if (real !== parent) {
-    walkAncestors(parent, platform);
+}
+
+function createDir(dir: string, operation: Operation): void {
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch (cause) {
+    throw failed(dir, operation, cause);
   }
 }
 
 /**
  * Check the token directory, and create it with the mode 0700 if `create` is set. The path must
- * be absolute.
- * @returns false if the directory does not exist and `create` is not set.
+ * be absolute. The directory itself must not be a link. A link in the path is followed, and the
+ * canonical path is checked.
+ * @returns the canonical path of the directory, which the caller uses for all later operations.
+ *   `undefined` if the directory does not exist and `create` is not set.
  */
+export function prepareDir(
+  given: string,
+  create: true,
+  operation: Operation,
+  platform: Platform,
+): string;
 export function prepareDir(
   given: string,
   create: boolean,
   operation: Operation,
   platform: Platform,
-): boolean {
+): string | undefined;
+export function prepareDir(
+  given: string,
+  create: boolean,
+  operation: Operation,
+  platform: Platform,
+): string | undefined {
   if (!isAbsolute(given)) {
     // A relative path depends on the working directory, and the package does not read it. There
     // is no error code for a bad argument, so this is `storage-failed` with the code EINVAL.
     throw failed(given, operation, { code: "EINVAL" });
   }
-  // The same lexical form as `join` gives for the file paths, so the check and the file
-  // operations see the same path. A link followed by `..` is not a case that this handles.
   const dir = normalize(given);
-  let stat = lstatIfExists(dir, operation);
-  if (!stat) {
-    if (!create) {
-      return false;
-    }
-    try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-    } catch (cause) {
-      throw failed(dir, operation, cause);
-    }
-    stat = lstatIfExists(dir, operation);
+  if (create) {
+    createDir(dir, operation);
   }
+  const stat = lstatIfExists(dir, operation);
   if (!stat) {
-    throw failed(dir, operation, { code: "ENOENT" });
+    return undefined;
   }
   if (stat.isSymbolicLink()) {
     throw unsafe(dir, "symlink");
@@ -226,11 +234,16 @@ export function prepareDir(
   if (!stat.isDirectory()) {
     throw failed(dir, operation, { code: "ENOTDIR" });
   }
-  if (!isWindows(platform)) {
-    checkAncestors(dir, platform);
-    requirePrivate(dir, stat, platform, (mode) => chmodSync(dir, mode));
+  let canonical: string;
+  try {
+    canonical = realpathSync(dir);
+  } catch (cause) {
+    throw failed(dir, operation, cause);
   }
-  return true;
+  if (!isWindows(platform)) {
+    checkCanonical(canonical, platform, (mode) => chmodSync(canonical, mode));
+  }
+  return canonical;
 }
 
 export type RawRead =
@@ -370,31 +383,35 @@ export async function retryBusy(
  * crash. A temporary file can hold tokens. The caller holds the lock of the key, so no write of
  * this key is running. The function drops each failure: a file that stays is retried later.
  */
-export function removeTempFiles(dir: string, hash: string): void {
+export function removeTempFiles(lock: HeldLock, hash: string): void {
+  lock.assertHeld();
   const prefix = `.${hash}.json.`;
   let names: string[];
   try {
-    names = readdirSync(dir);
+    names = readdirSync(lock.dir);
   } catch {
     return;
   }
   for (const name of names) {
     if (name.startsWith(prefix) && name.endsWith(".tmp")) {
-      removeQuietly(join(dir, name));
+      removeQuietly(join(lock.dir, name));
     }
   }
 }
 
-/** Write a file with the mode 0600: a temporary file in the same directory, then a rename. */
+/**
+ * Write a file with the mode 0600 in the directory of the lock: a temporary file, then a rename.
+ * The function checks the lock right before the rename, and again for each retry.
+ */
 export async function writeFileAtomic(
-  dir: string,
+  lock: HeldLock,
   name: string,
   data: string,
   platform: Platform,
   signal?: AbortSignal,
 ): Promise<void> {
-  const target = join(dir, name);
-  const temp = join(dir, `.${name}.${randomUUID()}.tmp`);
+  const target = join(lock.dir, name);
+  const temp = join(lock.dir, `.${name}.${randomUUID()}.tmp`);
   try {
     const fd = openSync(
       temp,
@@ -410,7 +427,14 @@ export async function writeFileAtomic(
     } finally {
       closeSync(fd);
     }
-    await retryBusy(platform, () => renameSync(temp, target), signal);
+    await retryBusy(
+      platform,
+      () => {
+        lock.assertHeld();
+        renameSync(temp, target);
+      },
+      signal,
+    );
   } catch (cause) {
     removeQuietly(temp);
     if (cause instanceof AuthError) {
@@ -428,16 +452,22 @@ function removeQuietly(path: string): void {
   }
 }
 
-/** Remove a file. A file that does not exist is not an error. */
+/**
+ * Remove a file in the directory of the lock. A file that does not exist is not an error. The
+ * function checks the lock right before the unlink, and again for each retry.
+ */
 export async function removeFile(
-  file: string,
+  lock: HeldLock,
+  name: string,
   platform: Platform,
   signal?: AbortSignal,
 ): Promise<void> {
+  const file = join(lock.dir, name);
   try {
     await retryBusy(
       platform,
       () => {
+        lock.assertHeld();
         try {
           unlinkSync(file);
         } catch (cause) {

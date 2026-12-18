@@ -57,7 +57,8 @@ export const unsupportedVersion = (
 
 /**
  * Read the token file of a hash. It needs no lock, because a write replaces the file with one
- * rename. A directory that does not exist gives `missing`.
+ * rename. A directory that does not exist gives `missing`. A caller that holds the lock passes it,
+ * and the read then uses the directory of the lock.
  *
  * @throws AuthError `storage-unsafe` or `storage-failed`.
  */
@@ -65,12 +66,15 @@ export function readLogin(
   ctx: StoreContext,
   hash: string,
   internals?: StoreInternals,
+  lock?: HeldLock,
 ): ReadResult {
   const env = resolveInternals(internals);
-  if (!prepareDir(ctx.tokenDir, false, "read", env)) {
+  // Inside a lock, the directory is the one that the lock resolved. Else resolve it here.
+  const dir = lock?.dir ?? prepareDir(ctx.tokenDir, false, "read", env);
+  if (dir === undefined) {
     return { kind: "missing" };
   }
-  const raw = readFileSafe(join(ctx.tokenDir, tokenFileName(hash)), env);
+  const raw = readFileSafe(join(dir, tokenFileName(hash)), env);
   if (raw.kind !== "text") {
     return raw;
   }
@@ -96,54 +100,53 @@ export function readLoginOrUnsafe(
   ctx: StoreContext,
   hash: string,
   internals?: StoreInternals,
+  lock?: HeldLock,
 ): ReadResult | { kind: "unsafe" } {
   try {
-    return readLogin(ctx, hash, internals);
+    return readLogin(ctx, hash, internals, lock);
   } catch (error) {
-    const file = join(ctx.tokenDir, tokenFileName(hash));
     if (
       !(
         isAuthError(error) &&
         error.code === "storage-unsafe" &&
-        error.details.path === file
+        error.details.path.endsWith(tokenFileName(hash))
       )
     ) {
       throw error;
     }
-    const text = readFileUnchecked(file);
+    const text = readFileUnchecked(error.details.path);
     const parsed = text === undefined ? undefined : parseTokenFile(text);
     return parsed?.kind === "newer" ? parsed : { kind: "unsafe" };
   }
 }
 
-/** Write the file of a key. The caller holds the lock of the key. */
+/** Write the file of a key, in the directory of the lock. */
 export async function writeLogin(
-  ctx: Pick<AuthContext, "tokenDir">,
+  lock: HeldLock,
   file: TokenFile,
   internals?: StoreInternals,
 ): Promise<void> {
   const env = resolveInternals(internals);
-  prepareDir(ctx.tokenDir, true, "write", env);
   const hash = fileHashOf(file.key);
-  removeTempFiles(ctx.tokenDir, hash);
+  removeTempFiles(lock, hash);
   // No signal: a cancel by the host must not stop a write that holds a rotated refresh token.
   await writeFileAtomic(
-    ctx.tokenDir,
+    lock,
     tokenFileName(hash),
     `${JSON.stringify(file)}\n`,
     env,
   );
 }
 
-/** Remove the file of a hash. The caller holds the lock of the key. */
+/** Remove the file of a hash, in the directory of the lock. */
 export async function removeLogin(
-  ctx: Pick<AuthContext, "tokenDir">,
+  lock: HeldLock,
   hash: string,
   internals?: StoreInternals,
 ): Promise<void> {
   const env = resolveInternals(internals);
-  removeTempFiles(ctx.tokenDir, hash);
-  await removeFile(join(ctx.tokenDir, tokenFileName(hash)), env);
+  removeTempFiles(lock, hash);
+  await removeFile(lock, tokenFileName(hash), env);
 }
 
 /** Run `fn` while this process holds the lock of the key. */
@@ -180,9 +183,8 @@ export function saveLogin(
     ctx,
     ownerOf(file.key),
     (lock) => {
-      refuseNewerFile(ctx, ownerOf(file.key).hash, internals);
-      lock.assertHeld();
-      return writeLogin(ctx, file, internals);
+      refuseNewerFile(ctx, ownerOf(file.key).hash, internals, lock);
+      return writeLogin(lock, file, internals);
     },
     internals,
   );
@@ -192,8 +194,9 @@ function refuseNewerFile(
   ctx: StoreContext,
   hash: string,
   internals: StoreInternals | undefined,
+  lock: HeldLock,
 ): void {
-  const existing = readLogin(ctx, hash, internals);
+  const existing = readLogin(ctx, hash, internals, lock);
   if (existing.kind === "newer") {
     throw unsupportedVersion(existing.found);
   }
@@ -201,13 +204,14 @@ function refuseNewerFile(
 
 function listNames(ctx: StoreContext, internals?: StoreInternals): string[] {
   const env = resolveInternals(internals);
-  if (!prepareDir(ctx.tokenDir, false, "read", env)) {
+  const dir = prepareDir(ctx.tokenDir, false, "read", env);
+  if (dir === undefined) {
     return [];
   }
   try {
-    return readdirSync(ctx.tokenDir);
+    return readdirSync(dir);
   } catch (cause) {
-    throw failed(ctx.tokenDir, "read", cause);
+    throw failed(dir, "read", cause);
   }
 }
 
@@ -256,8 +260,7 @@ export async function removeOrphanTempFiles(
     ctx,
     who,
     async (lock) => {
-      lock.assertHeld();
-      removeTempFiles(ctx.tokenDir, who.hash);
+      removeTempFiles(lock, who.hash);
     },
     internals,
   );

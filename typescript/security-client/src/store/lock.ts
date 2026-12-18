@@ -3,6 +3,15 @@
  * creates with the flag `wx` (create, and fail if it exists). That works the same on macOS, Linux
  * and Windows. Two keys have two lock files, so they never wait for each other.
  *
+ * Threat model: the lock is for correctness and not for security. It stops the own processes of
+ * a user from using one rotating refresh token twice. Other local users are kept out by the path
+ * checks in `safe-fs.ts`. The same user and root are out of scope. A network file system gets best
+ * effort only.
+ *
+ * Accepted risk: a holder that stops for longer than `staleLockMs` (SIGSTOP, a debugger, a laptop
+ * that sleeps) can lose its lock. At worst one refresh token is used twice, and the user logs in
+ * again. The file never becomes corrupt, never holds foreign data, and nothing leaks.
+ *
  * Each lock holds a random owner ID.
  *
  * Heartbeat: the holder sets the modification time of its lock file to the current time every
@@ -317,11 +326,18 @@ async function acquire(
 /** The lock, as `fn` of {@link withLock} sees it. */
 export interface HeldLock {
   /**
+   * The canonical token directory. `withLock` resolves it once. Each read, write and removal
+   * inside the lock uses this path, so a link that is swapped later cannot move the operation away
+   * from the lock file.
+   */
+  dir: string;
+  /**
    * Make sure that this process still holds the lock. Call it just before a write or a removal.
    * A holder can lose the lock when its process stops for longer than `staleLockMs`, or when a
    * removal by another process moves the lock file at the wrong time. Then the function throws
    * `lock-timeout`, and the caller must not change the file. A small gap stays between the check
-   * and the change.
+   * and the change. The writes and removals of the store call it right before the rename or the
+   * unlink.
    */
   assertHeld: () => void;
 }
@@ -360,12 +376,15 @@ export async function withLock<T>(
   signal: AbortSignal | undefined,
   fn: (lock: HeldLock) => Promise<T>,
 ): Promise<T> {
-  prepareDir(dir, true, "write", env);
-  const path = join(dir, lockFileName(who.hash));
+  const canonical = prepareDir(dir, true, "write", env);
+  const path = join(canonical, lockFileName(who.hash));
   const owner = await acquire(path, who, env, signal);
   const heartbeat = startHeartbeat(path, owner, env.staleLockMs);
   try {
-    return await fn({ assertHeld: () => assertHeld(path, owner, who, env) });
+    return await fn({
+      dir: canonical,
+      assertHeld: () => assertHeld(path, owner, who, env),
+    });
   } finally {
     clearInterval(heartbeat);
     await releaseLock(path, owner, env);

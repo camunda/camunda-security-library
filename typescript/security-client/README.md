@@ -58,8 +58,12 @@ await logoutAll({}, ctx);
 
 The package creates the directory with the mode 0700 and the files with the mode 0600. It refuses
 a directory or a file that belongs to another user, that other users can write to, or that is a
-symbolic link. It checks each parent directory too. The error is `storage-unsafe`. On Windows it
-does not check the mode and the owner, but it still refuses a symbolic link. A file that is
+symbolic link. The token directory itself must not be a link. A link in the path of the
+directory is followed, as in the Camunda TypeScript SDK. The package then checks the canonical
+path: each parent directory must belong to root or to the current user, and other users must not
+write to it unless it has the sticky bit. A call uses the canonical path for all its operations.
+The error is `storage-unsafe`. On Windows it does not check the mode and the owner, but it still
+refuses a symbolic link. A file that is
 corrupt or unreadable means "logged out". Only `logout` of that key and a new login of that key
 change it: `logout` removes it, and a login replaces it. A file with a newer
 `version` gives `unsupported-version`, and the package never changes it.
@@ -71,6 +75,15 @@ for each other. The process that holds a lock refreshes the lock file every few 
 file that is older than 20 seconds is stale, and the next process removes it. A wait ends with
 `lock-timeout` after 30 seconds. `logout` and `logoutAll` also remove the temporary files that a
 crashed write left, and `logout({ key })` removes a token file that is not safe to read.
+
+Threat model. Other local users are in scope: they must not read, plant, replace or redirect a
+token file. The same user and root are out of scope. The lock is for correctness and not for
+security: it stops the own processes of a user from using one rotating refresh token twice. A
+holder that stops for longer than 20 seconds (a stopped process, a debugger, a laptop that
+sleeps) can lose its lock. The package checks the lock right before each rename and unlink, which
+narrows the gap to a few system calls but does not close it. At worst one refresh token is used
+twice and the user logs in again. A file never becomes corrupt, never holds foreign data and
+nothing leaks. A network file system gets best effort only.
 
 ## Errors
 

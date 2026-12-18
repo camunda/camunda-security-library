@@ -8,24 +8,30 @@ import {
   realpathSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { isAuthError } from "../../src/errors.ts";
+import { AuthError, isAuthError } from "../../src/errors.ts";
 import {
   listHashes,
   ownerOf,
   readLogin,
+  removeLogin,
   saveLogin,
+  withLoginLock,
   writeLogin,
 } from "../../src/store/index.ts";
+import type { HeldLock } from "../../src/store/lock.ts";
 import {
+  removeTempFiles,
   requirePrivate,
   requireTrustedAncestor,
 } from "../../src/store/safe-fs.ts";
 import {
   freshTokenDir,
+  heldStub,
   loginFile,
   posixOnly,
   tempRoot,
@@ -102,10 +108,10 @@ describe("token file: write and read", () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
     await assert.rejects(
-      writeLogin(
-        { tokenDir },
-        { ...loginFile(KEY), requestParameters: circular as never },
-      ),
+      writeLogin(heldStub(tokenDir), {
+        ...loginFile(KEY),
+        requestParameters: circular as never,
+      }),
     );
     assert.deepStrictEqual(readdirSync(tokenDir), [tokenFileNameOf(KEY)]);
     assert.strictEqual(readLogin({ tokenDir }, hashOf(KEY)).kind, "ok");
@@ -287,7 +293,7 @@ describe("token file: unsafe paths", () => {
         "storage-unsafe",
         {
           reason: "writable-by-others",
-          path: tokenDir,
+          path: realpathSync(tokenDir),
         },
       );
     },
@@ -330,34 +336,54 @@ describe("token file: unsafe paths", () => {
   );
 
   test(
-    "a link in a directory that other users can write to is refused",
+    "a chain of links through a directory that other users can write to is followed, and the files land in the canonical directory",
     posixOnly,
     async (t) => {
       const root = tempRoot();
-      const real = join(root, "real");
-      mkdirSync(join(real, "tokens"), { recursive: true, mode: 0o700 });
+      const priv = join(root, "private");
+      mkdirSync(join(priv, "tokens"), { recursive: true, mode: 0o700 });
       const shared = join(root, "shared");
       mkdirSync(shared, { mode: 0o700 });
       try {
-        symlinkSync(real, join(shared, "link"), "dir");
+        symlinkSync(priv, join(shared, "forward"), "dir");
+        symlinkSync(join(shared, "forward"), join(root, "link"), "dir");
       } catch {
         t.skip("the system does not let this user create a directory symlink");
         return;
       }
       chmodSync(shared, 0o777);
-      const tokenDir = join(shared, "link", "tokens");
-      // Another user can replace the link, so the path is not safe, whatever the link points to.
+      const tokenDir = join(root, "link", "tokens");
+      await saveLogin({ tokenDir }, loginFile(KEY));
+      assert.ok(existsSync(join(priv, "tokens", tokenFileNameOf(KEY))));
+      assert.strictEqual(readLogin({ tokenDir }, hashOf(KEY)).kind, "ok");
+      assert.deepStrictEqual(listHashes({ tokenDir }), [hashOf(KEY)]);
+    },
+  );
+
+  test(
+    "a chain of links that ends below a directory that other users can write to is refused",
+    posixOnly,
+    async (t) => {
+      const root = tempRoot();
+      const shared = join(root, "shared");
+      mkdirSync(join(shared, "tokens"), { recursive: true, mode: 0o700 });
+      chmodSync(shared, 0o777);
+      try {
+        symlinkSync(shared, join(root, "link"), "dir");
+      } catch {
+        t.skip("the system does not let this user create a directory symlink");
+        return;
+      }
+      const tokenDir = join(root, "link", "tokens");
       expectAuthError(
         () => readLogin({ tokenDir }, hashOf(KEY)),
         "storage-unsafe",
-        { reason: "writable-by-others", path: shared },
+        { reason: "writable-by-others", path: realpathSync(shared) },
       );
       await assert.rejects(
         saveLogin({ tokenDir }, loginFile(KEY)),
         /other users can write/,
       );
-      chmodSync(shared, 0o1777);
-      assert.strictEqual(readLogin({ tokenDir }, hashOf(KEY)).kind, "missing");
     },
   );
 
@@ -582,29 +608,10 @@ describe("save over an existing file", () => {
 });
 
 describe("ancestor rules", () => {
-  const entry = (uid: number, mode: number, link = false) => ({
-    uid,
-    mode,
-    isSymbolicLink: () => link,
-  });
+  const entry = (uid: number, mode: number) => ({ uid, mode });
   const platform = { platform: "linux", uid: 1000 };
   const check = (stat: ReturnType<typeof entry>) =>
     requireTrustedAncestor("/x", stat, platform);
-
-  test("a link of another user is refused, whatever its mode", () => {
-    expectAuthError(
-      () => check(entry(2000, 0o120777, true)),
-      "storage-unsafe",
-      {
-        reason: "owner",
-      },
-    );
-  });
-
-  test("a link of root or of the current user is allowed, with a mode of 0777", () => {
-    check(entry(0, 0o120777, true));
-    check(entry(1000, 0o120777, true));
-  });
 
   test("a directory of another user is refused, and root and the current user pass", () => {
     expectAuthError(() => check(entry(2000, 0o040755)), "storage-unsafe", {
@@ -642,6 +649,34 @@ describe("token directory path", () => {
     assert.strictEqual(existsSync(relative), false);
   });
 
+  test(
+    "a link that is swapped after the lock is taken does not move the write away from the lock",
+    posixOnly,
+    async (t) => {
+      const root = tempRoot();
+      const a = join(root, "a");
+      const b = join(root, "b");
+      mkdirSync(join(a, "tokens"), { recursive: true, mode: 0o700 });
+      mkdirSync(join(b, "tokens"), { recursive: true, mode: 0o700 });
+      const link = join(root, "link");
+      try {
+        symlinkSync(a, link, "dir");
+      } catch {
+        t.skip("the system does not let this user create a directory symlink");
+        return;
+      }
+      const tokenDir = join(link, "tokens");
+      await withLoginLock({ tokenDir }, ownerOf(KEY), async (lock) => {
+        unlinkSync(link);
+        symlinkSync(b, link, "dir");
+        await writeLogin(lock, loginFile(KEY));
+        assert.ok(existsSync(join(a, "tokens", `${hashOf(KEY)}.lock`)));
+      });
+      assert.ok(existsSync(join(a, "tokens", tokenFileNameOf(KEY))));
+      assert.deepStrictEqual(readdirSync(join(b, "tokens")), []);
+    },
+  );
+
   test("a path with .. is used in its normal form for the checks and for the files", async () => {
     const root = tempRoot();
     mkdirSync(join(root, "x"), { mode: 0o700 });
@@ -650,4 +685,124 @@ describe("token directory path", () => {
     assert.ok(existsSync(join(root, "tokens", tokenFileNameOf(KEY))));
     assert.strictEqual(readLogin({ tokenDir }, hashOf(KEY)).kind, "ok");
   });
+});
+
+describe("lock checks before a change", () => {
+  /** A lock that is held for its first `okCalls` checks, and lost after that. */
+  function losingLock(
+    tokenDir: string,
+    okCalls: number,
+  ): HeldLock & { calls: number } {
+    const base = heldStub(tokenDir);
+    const lock = {
+      ...base,
+      calls: 0,
+      assertHeld() {
+        lock.calls++;
+        if (lock.calls > okCalls) {
+          throw new AuthError("lock-timeout", "lost", {
+            key: KEY,
+            timeoutMs: 1,
+          });
+        }
+      },
+    };
+    return lock;
+  }
+  const lost = (e: unknown) => isAuthError(e) && e.code === "lock-timeout";
+
+  test("a lock that is lost before the rename leaves the file as it is and removes the temporary file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(KEY));
+    const before = readFileSync(join(tokenDir, tokenFileNameOf(KEY)), "utf8");
+    // The first check is the one of the temporary file cleanup. The second is right before the rename.
+    const lock = losingLock(tokenDir, 1);
+    await assert.rejects(
+      writeLogin(lock, loginFile(KEY, { clientId: "changed" })),
+      lost,
+    );
+    assert.strictEqual(lock.calls, 2);
+    assert.strictEqual(
+      readFileSync(join(tokenDir, tokenFileNameOf(KEY)), "utf8"),
+      before,
+    );
+    assert.deepStrictEqual(readdirSync(tokenDir), [tokenFileNameOf(KEY)]);
+  });
+
+  test("a lock that is lost before the unlink leaves the file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(KEY));
+    const lock = losingLock(tokenDir, 1);
+    await assert.rejects(removeLogin(lock, hashOf(KEY)), lost);
+    assert.deepStrictEqual(readdirSync(tokenDir), [tokenFileNameOf(KEY)]);
+  });
+
+  test("a lock that is lost removes no temporary file", async () => {
+    const tokenDir = freshTokenDir();
+    mkdirSync(tokenDir, { mode: 0o700 });
+    const temp = join(tokenDir, `.${hashOf(KEY)}.json.crash.tmp`);
+    writeFileSync(temp, "x");
+    assert.throws(
+      () => removeTempFiles(losingLock(tokenDir, 0), hashOf(KEY)),
+      lost,
+    );
+    assert.ok(existsSync(temp));
+  });
+
+  /**
+   * On Windows, the platform makes EACCES a busy code. A directory without write access makes the
+   * change fail with EACCES on POSIX. The lock check runs at the start of each attempt, and the
+   * test opens the directory again on the second attempt.
+   */
+  const busyOnce = (tokenDir: string) => {
+    const base = heldStub(tokenDir);
+    const lock = {
+      ...base,
+      calls: 0,
+      assertHeld() {
+        lock.calls++;
+        if (lock.calls === 2) {
+          chmodSync(base.dir, 0o500);
+        }
+        if (lock.calls === 3) {
+          chmodSync(base.dir, 0o700);
+        }
+      },
+    };
+    return lock;
+  };
+  const notRoot = {
+    skip: process.platform === "win32" || process.getuid?.() === 0,
+  };
+
+  test(
+    "a write on Windows checks the lock again for each retry",
+    notRoot,
+    async () => {
+      const tokenDir = freshTokenDir();
+      const lock = busyOnce(tokenDir);
+      await writeLogin(lock, loginFile(KEY), {
+        platform: "win32",
+        uid: undefined,
+      });
+      assert.strictEqual(lock.calls, 3);
+      assert.ok(existsSync(join(tokenDir, tokenFileNameOf(KEY))));
+    },
+  );
+
+  test(
+    "a removal on Windows checks the lock again for each retry",
+    notRoot,
+    async () => {
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, loginFile(KEY));
+      const lock = busyOnce(tokenDir);
+      await removeLogin(lock, hashOf(KEY), {
+        platform: "win32",
+        uid: undefined,
+      });
+      assert.strictEqual(lock.calls, 3);
+      assert.deepStrictEqual(readdirSync(tokenDir), []);
+    },
+  );
 });

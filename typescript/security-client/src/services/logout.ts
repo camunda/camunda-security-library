@@ -83,8 +83,8 @@ async function logoutFile(
     who,
     async (lock) => {
       const current = removeUnreadable
-        ? readLoginOrUnsafe(ctx, hash, internals)
-        : readLogin(ctx, hash, internals);
+        ? readLoginOrUnsafe(ctx, hash, internals, lock)
+        : readLogin(ctx, hash, internals, lock);
       if (current.kind === "newer") {
         throw unsupportedVersion(current.found);
       }
@@ -93,8 +93,7 @@ async function logoutFile(
         removeUnreadable
       ) {
         const warning = unreadableWarning(key, ctx);
-        lock.assertHeld();
-        await removeLogin(ctx, hash, internals);
+        await removeLogin(lock, hash, internals);
         return [warning];
       }
       if (current.kind === "unreadable") {
@@ -105,8 +104,7 @@ async function logoutFile(
         return undefined;
       }
       const warnings = await revoke(current.file, ctx, internals);
-      lock.assertHeld();
-      await removeLogin(ctx, hash, internals);
+      await removeLogin(lock, hash, internals);
       return warnings;
     },
     internals,
