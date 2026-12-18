@@ -714,6 +714,28 @@ describe("login: a login for an existing key", () => {
     }
   });
 
+  test("a cancel while the save finishes gives aborted, and the browser gets the error page", async () => {
+    const controller = new AbortController();
+    let page: Promise<Response> | undefined;
+    const t = await run(fakeIdp(), undefined, {
+      ctx: { signal: controller.signal },
+      browser: (url) => {
+        page = callback(url);
+        return Promise.resolve();
+      },
+      // The save has written the file and releases its lock. The cancel comes at that point.
+      internals: {
+        onLockStep: (step) => {
+          if (step === "release-seen") {
+            controller.abort();
+          }
+        },
+      },
+    });
+    assert.strictEqual((await rejection(t.call())).code, "aborted");
+    assert.strictEqual((await page)?.status, 400);
+  });
+
   test("a cancel after the exchange and before the check of the token keeps the stored token", async () => {
     const controller = new AbortController();
     const tokenDir = freshTokenDir();
