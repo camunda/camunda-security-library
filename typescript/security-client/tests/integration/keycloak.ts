@@ -61,12 +61,15 @@ async function waitUntilReady(url: string): Promise<void> {
   const deadline = Date.now() + STARTUP_LIMIT_MS;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(url);
+      // A server that accepts the connection and stalls must not outlive the startup limit.
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      });
       if (response.ok) {
         return;
       }
     } catch {
-      // The port is open before Keycloak listens. Try again.
+      // The port is open before Keycloak listens, or the request hit the limit. Try again.
     }
     await pause(500);
   }
