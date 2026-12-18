@@ -21,6 +21,7 @@ import {
   withLoginLock,
   writeLogin,
 } from "../../src/store/index.ts";
+import { MAX_FILE_BYTES } from "../../src/store/safe-fs.ts";
 import { deferred } from "../helpers/deferred.ts";
 import { chainDump } from "../helpers/dump.ts";
 import {
@@ -574,6 +575,24 @@ describe("getAccessToken: the answer of the IdP", () => {
       });
       assert.ok(!chainDump(error).includes(label), chainDump(error));
     }
+  });
+
+  test("a stored file over the read limit fails the call with EFBIG and stays", async () => {
+    const tokenDir = freshTokenDir();
+    const file = writeRaw(
+      tokenDir,
+      KEY,
+      `${JSON.stringify({ version: 9, key: KEY })}${" ".repeat(MAX_FILE_BYTES)}`,
+    );
+    const { fake, run } = await call(tokenDir, () => ok());
+    const error = await failure(run());
+    assert.strictEqual(error.code, "storage-failed");
+    assert.strictEqual(
+      (error.details as { systemCode?: string }).systemCode,
+      "EFBIG",
+    );
+    assert.strictEqual(fake.calls.length, 0);
+    assert.ok(readFileSync(file, "utf8").length > MAX_FILE_BYTES);
   });
 
   test("an answer that is too large gives refresh-failed", async () => {

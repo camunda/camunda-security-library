@@ -25,6 +25,7 @@ import {
   saveLogin,
   withLoginLock,
 } from "../../src/store/index.ts";
+import { MAX_FILE_BYTES } from "../../src/store/safe-fs.ts";
 import { deferred } from "../helpers/deferred.ts";
 import { chainDump } from "../helpers/dump.ts";
 import {
@@ -923,5 +924,50 @@ describe("logout and leftover temporary files", () => {
       (e) => isAuthError(e) && e.code === "lock-timeout",
     );
     assert.ok(existsSync(fileOf(tokenDir, "a")));
+  });
+});
+
+describe("a token file over the read limit", () => {
+  const efbig = (e: unknown) =>
+    isAuthError(e) &&
+    e.code === "storage-failed" &&
+    e.details.operation === "read" &&
+    (e.details as { systemCode?: string }).systemCode === "EFBIG";
+  const big = (tokenDir: string, key: string) =>
+    writeRaw(
+      tokenDir,
+      key,
+      `${JSON.stringify({ version: 9, key })}${" ".repeat(MAX_FILE_BYTES)}`,
+    );
+
+  test("logout({ key }) fails with EFBIG and keeps the file", async () => {
+    const tokenDir = freshTokenDir();
+    const file = big(tokenDir, "a");
+    const { ctx, fake } = context(tokenDir);
+    await assert.rejects(logoutWith({ key: "a" }, ctx, FAST), efbig);
+    assert.ok(existsSync(file));
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("logoutAll reports it as failed and keeps the file", async () => {
+    const tokenDir = freshTokenDir();
+    const file = big(tokenDir, "a");
+    const { ctx } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, FAST);
+    assert.strictEqual(entries.length, 1);
+    const [entry] = entries;
+    assert.ok(
+      entry?.status === "failed" && entry.error.code === "storage-failed",
+    );
+    assert.ok(existsSync(file));
+  });
+
+  test("listLogins reports it as unreadable", async () => {
+    const tokenDir = freshTokenDir();
+    big(tokenDir, "a");
+    assert.deepStrictEqual(await listLoginsWith({}, { tokenDir }, FAST), {
+      logins: [],
+      unreadable: [{ fileHash: ownerOf("a").hash }],
+    });
   });
 });
