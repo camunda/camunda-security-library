@@ -290,6 +290,31 @@ describe("logout", () => {
     },
   );
 
+  test(
+    "a file that is not safe and cannot be read is not removed",
+    posixOnly,
+    async (t) => {
+      if (process.getuid?.() === 0) {
+        t.skip("root can open any file");
+        return;
+      }
+      const tokenDir = freshTokenDir();
+      const content = JSON.stringify({ version: 9, key: "a" });
+      const file = writeRaw(tokenDir, "a", content);
+      // Group and others can write, and the owner has no access. The version is unknown.
+      chmodSync(file, 0o026);
+      const { ctx, fake } = context(tokenDir);
+      await assert.rejects(
+        logoutWith({ key: "a" }, ctx, FAST),
+        (e) => isAuthError(e) && e.code === "storage-unsafe",
+      );
+      assert.ok(existsSync(file));
+      assert.strictEqual(fake.calls.length, 0);
+      chmodSync(file, 0o600);
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    },
+  );
+
   test("a symbolic link as the file is removed, and its target stays", async (t) => {
     const tokenDir = freshTokenDir();
     await saveLogin({ tokenDir }, loginFile("b"));

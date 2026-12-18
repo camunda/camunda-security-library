@@ -106,6 +106,20 @@ function lstatIfExists(path: string, operation: Operation): Stats | undefined {
   }
 }
 
+/** The owner must be the current user, and group and others must not write. */
+function requireOwnedAndNotWritable(
+  path: string,
+  stat: Stats,
+  platform: Platform,
+): void {
+  if (platform.uid !== undefined && stat.uid !== platform.uid) {
+    throw unsafe(path, "owner");
+  }
+  if (stat.mode & GROUP_OTHER_WRITE) {
+    throw unsafe(path, "writable-by-others");
+  }
+}
+
 /**
  * Make sure that only the current user can reach a directory or a file. An entry that belongs to
  * another user, or that other users can write to, is refused. Read and execute bits of group and
@@ -117,12 +131,7 @@ export function requirePrivate(
   platform: Platform,
   chmod: (mode: number) => void,
 ): void {
-  if (platform.uid !== undefined && stat.uid !== platform.uid) {
-    throw unsafe(path, "owner");
-  }
-  if (stat.mode & GROUP_OTHER_WRITE) {
-    throw unsafe(path, "writable-by-others");
-  }
+  requireOwnedAndNotWritable(path, stat, platform);
   if (stat.mode & GROUP_OTHER) {
     try {
       chmod(stat.mode & 0o777 & ~GROUP_OTHER);
@@ -318,6 +327,11 @@ export function readFileSafe(file: string, platform: Platform): RawRead {
   }
   if (stat.isSymbolicLink()) {
     throw unsafe(file, "symlink");
+  }
+  // Check the owner and the write bits before the open. A file of another user with the mode 0600
+  // fails the open with EACCES, and that must not look like a file with no data.
+  if (!isWindows(platform) && stat.isFile()) {
+    requireOwnedAndNotWritable(file, stat, platform);
   }
   const opened = openForRead(file);
   if (typeof opened !== "number") {

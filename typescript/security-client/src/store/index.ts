@@ -94,7 +94,8 @@ export function readLogin(
  * directory that is not safe still gives `storage-unsafe`. `logout` uses this, so that the user
  * can remove such a file. The function reads the `version` of the file without a link and
  * without the mode and owner checks. A file with a newer version gives `newer`, so the caller
- * never removes it. A link, or a file that is no data, gives `unsafe`.
+ * never removes it. A link, or a file with another content, gives `unsafe`. A file that cannot
+ * be read keeps its `storage-unsafe` error, because its version is unknown.
  */
 export function readLoginOrUnsafe(
   ctx: StoreContext,
@@ -114,8 +115,16 @@ export function readLoginOrUnsafe(
     ) {
       throw error;
     }
+    if (error.details.reason === "symlink") {
+      // The caller unlinks the link itself. The target is never read.
+      return { kind: "unsafe" };
+    }
     const text = readFileUnchecked(error.details.path);
-    const parsed = text === undefined ? undefined : parseTokenFile(text);
+    if (text === undefined) {
+      // The file cannot be read, so its version is unknown. It could be newer. Keep it.
+      throw error;
+    }
+    const parsed = parseTokenFile(text);
     return parsed?.kind === "newer" ? parsed : { kind: "unsafe" };
   }
 }
