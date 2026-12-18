@@ -53,8 +53,9 @@ await logoutAll({}, ctx);
   `revocation-failed` warning, because it cannot read the refresh token.
 - `logoutAll({})` does this for each file. One failure does not stop the other files. A corrupt
   file stays on disk and appears as `unreadable`. If the host cancels during the call, the logins
-  that the call already processed stay logged out and their files stay removed. The call then
-  fails with `aborted`.
+  that the call already processed stay logged out and their files stay removed. The login in
+  progress keeps its file, also when the host cancels in the `revocation-failed` warning. The call
+  then fails with `aborted`.
 - `listLogins({})` gives each stored login of each readable file, and the files that it cannot
   read.
 
