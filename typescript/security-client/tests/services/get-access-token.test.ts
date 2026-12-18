@@ -490,6 +490,22 @@ describe("getAccessToken: the answer of the IdP", () => {
     assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
   });
 
+  test("a cancel by the host in the same turn as a ready answer still stores the tokens", async () => {
+    const tokenDir = await setup();
+    const controller = new AbortController();
+    const ready = () => {
+      queueMicrotask(() => controller.abort());
+      return jsonResponse({
+        access_token: "access-new",
+        refresh_token: "refresh-new",
+        expires_in: 3600,
+      });
+    };
+    const { run } = await call(tokenDir, ready, { signal: controller.signal });
+    assert.strictEqual((await failure(run())).code, "aborted");
+    assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
+  });
+
   test("a cancel by the host during that read is stored, and the call gives aborted", async () => {
     const tokenDir = await setup();
     const controller = new AbortController();

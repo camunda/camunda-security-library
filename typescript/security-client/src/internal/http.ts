@@ -42,16 +42,13 @@ async function raceWithSignal(
       signal.addEventListener("abort", onAbort, { once: true });
     }
   });
-  pending.then(
-    (late) => {
-      if (signal.aborted) {
-        discard(late);
-      }
-    },
-    () => undefined,
-  );
   try {
     return await Promise.race([pending, aborted]);
+  } catch (error) {
+    // The race failed, so nobody reads a late answer. A response that wins the race stays whole,
+    // even when the signal fires in the same turn.
+    pending.then(discard, () => undefined);
+    throw error;
   } finally {
     if (onAbort) {
       signal.removeEventListener("abort", onAbort);
