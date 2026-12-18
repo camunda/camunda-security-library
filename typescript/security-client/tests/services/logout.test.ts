@@ -545,6 +545,22 @@ describe("listLogins", () => {
     }
   });
 
+  test("extra properties of the identity are not listed", async () => {
+    const tokenDir = freshTokenDir();
+    const login = loginFile("a");
+    writeRaw(
+      tokenDir,
+      "a",
+      JSON.stringify({
+        ...login,
+        identity: { ...login.identity, refreshToken: "SECRET-TEXT", extra: 1 },
+      }),
+    );
+    const { logins } = await listLoginsWith({}, { tokenDir }, FAST);
+    assert.deepStrictEqual(logins[0]?.identity, login.identity);
+    assert.ok(!JSON.stringify(logins).includes("SECRET-TEXT"));
+  });
+
   test("a file with no port gives no port key", async () => {
     const tokenDir = freshTokenDir();
     await saveLogin({ tokenDir }, loginFile("a"));

@@ -113,5 +113,13 @@ export function parseTokenFile(text: string): ParsedTokenFile {
   if (!isTokenFile(value)) {
     return { kind: "invalid" };
   }
-  return { kind: "ok", file: value as unknown as TokenFile };
+  const file = value as unknown as TokenFile;
+  const { issuer, subject, username } = file.identity;
+  // Copy the known fields only, so that an extra property of a file never reaches a reader.
+  const identity: Identity = {
+    issuer,
+    subject,
+    ...(username === undefined ? {} : { username }),
+  };
+  return { kind: "ok", file: { ...file, identity } };
 }
