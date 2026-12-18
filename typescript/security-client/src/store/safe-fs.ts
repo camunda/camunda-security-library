@@ -41,6 +41,7 @@ import {
 import { dirname, isAbsolute, join, normalize, posix, win32 } from "node:path";
 import { AuthError } from "../errors.ts";
 import { sleep } from "../internal/abort.ts";
+import { MAX_BODY_BYTES } from "../internal/http.ts";
 import { codeOf } from "../internal/plain.ts";
 import type { ResolvedInternals } from "./internals.ts";
 import type { HeldLock } from "./lock.ts";
@@ -52,8 +53,15 @@ type Platform = Pick<ResolvedInternals, "platform" | "uid">;
 const GROUP_OTHER = 0o077;
 const GROUP_OTHER_WRITE = 0o022;
 const STICKY = 0o1000;
-/** A token file is a few KiB. A larger file is not a token file. */
-const MAX_FILE_BYTES = 1024 * 1024;
+/**
+ * The largest token file that the store writes and reads. A file holds at most three tokens (access,
+ * refresh and ID), and each one came from an answer of at most {@link MAX_BODY_BYTES}. A refresh
+ * can keep an old ID token and add a new access token, so the file can hold tokens of two
+ * answers. The metadata is small. JSON escaping does not make a string longer than the answer that
+ * held it. 4 times the answer limit leaves room for all of this. The writer refuses a larger file,
+ * so a file that the store writes can always be read back.
+ */
+export const MAX_FILE_BYTES = 4 * MAX_BODY_BYTES;
 
 export const unsafe = (
   path: string,
@@ -441,6 +449,10 @@ export async function writeFileAtomic(
   signal?: AbortSignal,
 ): Promise<void> {
   const target = join(lock.dir, name);
+  if (Buffer.byteLength(data) > MAX_FILE_BYTES) {
+    // The reader refuses a larger file, so the writer must not write it. The old file stays.
+    throw failed(target, "write", { code: "EFBIG" });
+  }
   const temp = join(lock.dir, `.${name}.${randomUUID()}.tmp`);
   try {
     const fd = openSync(

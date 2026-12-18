@@ -14,6 +14,7 @@ import {
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { AuthError, isAuthError } from "../../src/errors.ts";
+import { MAX_BODY_BYTES } from "../../src/internal/http.ts";
 import {
   listHashes,
   ownerOf,
@@ -25,6 +26,7 @@ import {
 } from "../../src/store/index.ts";
 import type { HeldLock } from "../../src/store/lock.ts";
 import {
+  MAX_FILE_BYTES,
   readFileSafe,
   removeTempFiles,
   requirePrivate,
@@ -627,6 +629,49 @@ describe("mode and parent errors", () => {
       () => readLogin({ tokenDir }, hashOf(KEY)),
       (e) => isAuthError(e) && !e.message.includes("tokenDir"),
     );
+  });
+});
+
+describe("the size of a token file", () => {
+  test("a file over the read limit is refused at the write, and the old file stays", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(KEY));
+    const before = readFileSync(join(tokenDir, tokenFileNameOf(KEY)), "utf8");
+    const huge = loginFile(KEY, {
+      tokens: {
+        accessToken: `SECRET-${"a".repeat(MAX_FILE_BYTES)}`,
+        expiresAt: 1,
+      },
+    });
+    await assert.rejects(saveLogin({ tokenDir }, huge), (e) => {
+      assert.ok(isAuthError(e));
+      assert.strictEqual(e.code, "storage-failed");
+      assert.strictEqual(e.details.operation, "write");
+      assert.ok(!JSON.stringify([e.message, e.details]).includes("SECRET"));
+      return true;
+    });
+    assert.strictEqual(
+      readFileSync(join(tokenDir, tokenFileNameOf(KEY)), "utf8"),
+      before,
+    );
+    assert.deepStrictEqual(readdirSync(tokenDir), [tokenFileNameOf(KEY)]);
+  });
+
+  test("a file just under the limit is written and read back", async () => {
+    const tokenDir = freshTokenDir();
+    const overhead = JSON.stringify(loginFile(KEY)).length + 64;
+    const file = loginFile(KEY, {
+      tokens: {
+        accessToken: "a".repeat(MAX_FILE_BYTES - overhead),
+        expiresAt: 1,
+      },
+    });
+    await saveLogin({ tokenDir }, file);
+    assert.strictEqual(readLogin({ tokenDir }, hashOf(KEY)).kind, "ok");
+  });
+
+  test("the read limit holds three tokens of the largest response", () => {
+    assert.ok(MAX_FILE_BYTES >= 3 * MAX_BODY_BYTES + 64 * 1024);
   });
 });
 
