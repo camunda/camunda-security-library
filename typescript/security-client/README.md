@@ -70,6 +70,9 @@ refuses a symbolic link. A file that is
 corrupt or unreadable means "logged out". Only `logout` of that key and a new login of that key
 change it: `logout` removes it, and a login replaces it. A file with a newer
 `version` gives `unsupported-version`, and the package never changes it.
+A file that the process cannot open or read (for example, the mode 0000) has an unknown version. The
+package never changes it: `logout` and a login fail with `storage-failed` (operation `read`, with
+the system code), and `logoutAll` reports it as `failed`.
 
 A write goes to a temporary file and a rename. Each key has a lock file, so two processes do not
 refresh the same login at the same time. A process that waits for the lock reads the file again

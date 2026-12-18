@@ -506,7 +506,7 @@ describe("owner and write checks before the open", () => {
   );
 
   test(
-    "a file of the current user that cannot be opened stays unreadable",
+    "a file of the current user that cannot be opened fails with storage-failed",
     posixOnly,
     (t) => {
       if (process.getuid?.() === 0) {
@@ -516,9 +516,13 @@ describe("owner and write checks before the open", () => {
       const dir = freshTokenDir();
       const file = writeRaw(dir, KEY, "x");
       chmodSync(file, 0o000);
-      assert.deepStrictEqual(
-        readFileSafe(file, { platform: "linux", uid: process.getuid?.() }),
-        { kind: "unreadable" },
+      assert.throws(
+        () =>
+          readFileSafe(file, { platform: "linux", uid: process.getuid?.() }),
+        (e) =>
+          isAuthError(e) &&
+          e.code === "storage-failed" &&
+          (e.details as { systemCode?: string }).systemCode === "EACCES",
       );
     },
   );

@@ -1030,3 +1030,81 @@ describe("a token file over the read limit", () => {
     });
   });
 });
+
+describe("a token file that the process cannot open", () => {
+  const denied = (e: unknown) =>
+    isAuthError(e) &&
+    e.code === "storage-failed" &&
+    e.details.operation === "read" &&
+    (e.details as { systemCode?: string }).systemCode === "EACCES";
+  // The mode 0000 passes the owner and write checks. Its version is unknown, so the file stays.
+  const locked = (t: { skip: (why: string) => void }, key = "a") => {
+    if (process.getuid?.() === 0) {
+      t.skip("root can open any file");
+      return undefined;
+    }
+    const tokenDir = freshTokenDir();
+    const file = writeRaw(tokenDir, key, JSON.stringify({ version: 9, key }));
+    chmodSync(file, 0o000);
+    return { tokenDir, file };
+  };
+
+  test(
+    "logout({ key }) fails with EACCES and keeps the file",
+    posixOnly,
+    async (t) => {
+      const setup = locked(t);
+      if (!setup) return;
+      const { ctx, fake } = context(setup.tokenDir);
+      await assert.rejects(logoutWith({ key: "a" }, ctx, FAST), denied);
+      assert.ok(existsSync(setup.file));
+      assert.strictEqual(fake.calls.length, 0);
+    },
+  );
+
+  test(
+    "saveLogin fails with EACCES and keeps the file",
+    posixOnly,
+    async (t) => {
+      const setup = locked(t);
+      if (!setup) return;
+      await assert.rejects(
+        saveLogin({ tokenDir: setup.tokenDir }, loginFile("a"), FAST),
+        denied,
+      );
+      chmodSync(setup.file, 0o600);
+      assert.strictEqual(
+        readFileSync(setup.file, "utf8"),
+        JSON.stringify({ version: 9, key: "a" }),
+      );
+    },
+  );
+
+  test(
+    "logoutAll reports it as failed and keeps the file",
+    posixOnly,
+    async (t) => {
+      const setup = locked(t);
+      if (!setup) return;
+      const { ctx } = context(setup.tokenDir);
+      const { entries } = await logoutAllWith({}, ctx, FAST);
+      const [entry] = entries;
+      assert.ok(
+        entries.length === 1 &&
+          entry?.status === "failed" &&
+          entry.error.code === "storage-failed",
+      );
+      assert.ok(existsSync(setup.file));
+    },
+  );
+
+  test("listLogins reports it as unreadable", posixOnly, async (t) => {
+    const setup = locked(t);
+    if (!setup) return;
+    assert.deepStrictEqual(
+      await listLoginsWith({}, { tokenDir: setup.tokenDir }, FAST),
+      { logins: [], unreadable: [{ fileHash: ownerOf("a").hash }] },
+    );
+    assert.ok(existsSync(setup.file));
+  });
+});

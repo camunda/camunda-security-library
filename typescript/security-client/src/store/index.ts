@@ -61,7 +61,8 @@ export const unsupportedVersion = (
  * and the read then uses the directory of the lock.
  *
  * @throws AuthError `storage-unsafe` or `storage-failed`. A file over the size limit gives
- * `storage-failed` with the system code `EFBIG`, and the file stays.
+ * `storage-failed` with the system code `EFBIG`, and the file stays. A file that cannot be opened
+ * or read (for example `EACCES`) gives `storage-failed` with its system code, and the file stays.
  */
 export function readLogin(
   ctx: StoreContext,
@@ -188,7 +189,9 @@ export function withLoginLock<T>(
  * A file of the key that is corrupt is replaced. A file with a newer version is not changed: the
  * call fails with `unsupported-version`. A file that cannot be read safely (a link, or an owner or
  * mode that is not safe) is not changed either: the call fails with `storage-unsafe`, because its
- * version is not known. `logout` removes such a file.
+ * version is not known. A file that the process cannot open or read (for example, the mode 0000) is
+ * not changed either: the call fails with `storage-failed` and the system code. `logout` removes a
+ * link or a file that is not safe, but keeps a file that it cannot read.
  */
 export function saveLogin(
   ctx: StoreContext,
