@@ -1,17 +1,17 @@
-name: security-client-release
-
 # Publishes the TypeScript package @camunda8/security-client (typescript/security-client) to npm.
 # It is not part of the Maven release (release.yml) and does not change it. The README of the
 # package describes the process, the tags and the dist-tags (section "Release").
 #
-# - A push to main that changes the package directory runs the release. semantic-release reads the
-#   commits since the last tag security-client-v<version> that change the package directory. It
-#   publishes a new version only if one of them is a feat, fix, perf or revert (see
-#   typescript/security-client/release.config.mjs). A push without such a commit publishes nothing.
-# - A manual run takes the input `dry-run` (default true). A dry run does everything except the
-#   publish: it creates no tag, no GitHub release and no npm version.
-# - Each release goes to the dist-tag `alpha`. A person with npm admin rights moves `latest` by
-#   hand (see the README of the package).
+# - The workflow runs by hand only (Actions, Run workflow). Nothing starts it on a push.
+# - semantic-release reads the commits since the last tag security-client-v<version> that change
+#   the package directory. It publishes a new version only if one of them is a feat, fix, perf or
+#   revert, or a breaking change (see typescript/security-client/release.config.mjs). Otherwise it
+#   publishes nothing. It pushes the tag and publishes to npm. It makes no GitHub release.
+# - Input `dry-run` (default true): do everything except the publish. A dry run creates no tag and
+#   no npm version.
+# - Input `kind`: `alpha` publishes to the npm dist-tag `alpha`. `latest` publishes to the
+#   dist-tag `latest`. The versions are plain 0.x.y in both cases.
+# - A real release always uses the current tip of `main` and runs only from `main`.
 # - Jobs: `test` (read-only) runs the lint, the unit tests and the integration test. `release`
 #   needs `test`, runs in the GitHub environment `npm-release` and publishes. `dry-run` needs `test`
 #   too, uses no environment and no npm login, and only prints the next version and the notes.
@@ -22,21 +22,22 @@ name: security-client-release
 # do not rename the file, or the environment, without a change on npmjs.com.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - typescript/security-client/**
   workflow_dispatch:
     inputs:
       dry-run:
-        description: Do everything except the publish (no tag, no GitHub release, no npm version).
+        description: Do everything except the publish (no tag and no npm version).
         type: boolean
         default: true
+      kind:
+        description: "alpha: publish to the npm dist-tag alpha. latest: publish to the dist-tag latest."
+        type: choice
+        options: [alpha, latest]
+        default: alpha
 
 # One real release at a time, and never cancel a run that is publishing. A dry run has its own
 # group, so that it neither waits for a release nor cancels one.
 concurrency:
-  group: security-client-release-${{ (github.event_name == 'workflow_dispatch' && inputs.dry-run) && 'dry' || 'publish' }}
+  group: security-client-release-${{ inputs.dry-run && 'dry' || 'publish' }}
   cancel-in-progress: false
 
 permissions:
@@ -51,7 +52,7 @@ jobs:
   test:
     name: Test
     # Not in a fork. A real release only from main. A dry run can start from any branch.
-    if: github.repository == 'camunda/camunda-security-library' && (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry-run))
+    if: github.repository == 'camunda/camunda-security-library' && (github.ref == 'refs/heads/main' || inputs.dry-run)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -59,6 +60,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A real release tests the current tip of main. A dry run tests the branch it started on.
+          ref: ${{ inputs.dry-run && github.ref || 'main' }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -75,15 +78,16 @@ jobs:
   dry-run:
     name: Dry run
     needs: [test]
-    if: github.event_name == 'workflow_dispatch' && inputs.dry-run
+    if: inputs.dry-run
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       # semantic-release checks with `git push --dry-run` that it may push. Nothing is pushed.
       contents: write
     env:
-      # The config then has no npm and GitHub plugins, so no npm login is needed.
+      # The config then has no npm plugin, so no npm login is needed.
       SECURITY_CLIENT_DRY_RUN: "true"
+      SECURITY_CLIENT_CHANNEL: ${{ inputs.kind }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,19 +107,21 @@ jobs:
   release:
     name: Release to npm
     needs: [test]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run)
+    if: ${{ !inputs.dry-run }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The environment has a deployment branch rule: main only. The trusted publisher on npmjs.com
     # names this environment.
     environment: npm-release
     permissions:
-      contents: write # the tag and the GitHub release
+      contents: write # the tag
       id-token: write # npm trusted publishing (OIDC) and provenance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # semantic-release needs all tags and commits. It writes the tag with GITHUB_TOKEN.
+          # The current tip of main, not the commit that started the run. semantic-release needs all
+          # tags and commits. It writes the tag with GITHUB_TOKEN.
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -140,35 +146,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
 
-      - name: Remember the release tags at HEAD
-        working-directory: .
-        run: echo "TAGS_BEFORE=$(git tag --points-at HEAD --list 'security-client-v*' | tr '\n' ' ')" >> "$GITHUB_ENV"
-
       - name: Release (semantic-release)
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          SECURITY_CLIENT_CHANNEL: ${{ inputs.kind }}
           NPM_CONFIG_PROVENANCE: "true"
           # setup-node sets a placeholder token. It would stop the OIDC login, so clear it.
           NODE_AUTH_TOKEN: ""
         run: npx semantic-release
-
-      - name: Keep the Maven release as the latest release of the repository
-        if: ${{ !cancelled() }}
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # semantic-release marks its GitHub release as the latest release of the repository.
-          # The repository page must keep showing the Maven release.
-          for tag in $(git tag --points-at HEAD --list 'security-client-v*'); do
-            case " $TAGS_BEFORE " in *" $tag "*) continue ;; esac
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
-          done
-          # Take the Maven release from the published GitHub releases, not from the tags. The Maven
-          # release workflow pushes its tag before it creates the release.
-          maven=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
-            --limit 100 --json tagName --jq '.[].tagName' \
-            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-          if [ -n "$maven" ]; then
-            gh release edit "$maven" --repo "$GITHUB_REPOSITORY" --latest
-          fi

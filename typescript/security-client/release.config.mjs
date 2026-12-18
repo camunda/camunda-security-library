@@ -1,11 +1,21 @@
 // semantic-release configuration for @camunda8/security-client. See the section "Release" in
-// README.md. Nothing is committed to the branch: semantic-release only pushes the tag, and it
-// creates the GitHub release with the release notes.
+// README.md. Nothing is committed to the branch and no GitHub release is made: semantic-release
+// only pushes the tag security-client-v<version> and publishes the package to npm.
 
-// Every release goes to the dist-tag "alpha". A person with npm admin rights moves "latest" by
-// hand. The branch is main. A dry run (the workflow sets SECURITY_CLIENT_DRY_RUN) uses only the
-// analysis plugin, so it needs no npm login and no GitHub token that can write.
+// The workflow sets SECURITY_CLIENT_CHANNEL from the input "kind" of the run. The branch is main.
+// "alpha" publishes to the npm dist-tag "alpha". "latest" publishes to the dist-tag "latest" (the
+// default channel of semantic-release, so no channel is set). The versions are plain 0.x.y in
+// both cases: semantic-release takes the last version from the tags of the branch, whatever the
+// channel. A dry run (the workflow sets SECURITY_CLIENT_DRY_RUN) uses only the analysis plugin, so
+// it needs no npm login.
 const dryRun = process.env.SECURITY_CLIENT_DRY_RUN === "true";
+const kind = process.env.SECURITY_CLIENT_CHANNEL ?? "alpha";
+if (kind !== "alpha" && kind !== "latest") {
+  throw new Error(
+    `SECURITY_CLIENT_CHANNEL must be "alpha" or "latest", not "${kind}".`,
+  );
+}
+const branch = kind === "alpha" ? { name: "main", channel: "alpha" } : "main";
 
 // A breaking change has "!" in the header, for example "feat(security-client)!: ...". The
 // header of a squash-merged commit is the title of the pull request.
@@ -16,7 +26,7 @@ const parserOpts = {
 export default {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: semantic-release fills in ${version}.
   tagFormat: "security-client-v${version}",
-  branches: [{ name: "main", channel: "alpha" }],
+  branches: [branch],
   plugins: [
     [
       "./release/package-commits.mjs",
@@ -34,20 +44,6 @@ export default {
         ],
       },
     ],
-    ...(dryRun
-      ? []
-      : [
-          ["@semantic-release/npm", { npmPublish: true }],
-          // No comments on issues and pull requests, no labels: the workflow needs no write
-          // access to them.
-          [
-            "@semantic-release/github",
-            {
-              successComment: false,
-              failComment: false,
-              releasedLabels: false,
-            },
-          ],
-        ]),
+    ...(dryRun ? [] : [["@semantic-release/npm", { npmPublish: true }]]),
   ],
 };
