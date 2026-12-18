@@ -12,6 +12,10 @@ const DEFAULT_PORTS_OF_PROTOCOL: Readonly<Record<string, string>> = {
 
 const PORT_SUFFIX = /^(.*):(\d+)$/;
 const IP_ADDRESS = /^(?:[\d.]+|\[.*\])$/;
+/** A URL delimiter, a space or a control character. No host name has one. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the check is for control characters.
+const FORBIDDEN_CHARACTER = /[/?#@\\\s\u0000-\u001f\u007f]/;
+const BRACKETED = /\[[^\]]*\]/;
 
 interface Entry {
   wildcard: boolean;
@@ -26,10 +30,15 @@ const withoutTrailingDot = (host: string): string =>
 /**
  * The host of a bare host name, as the URL parser writes it (lower case, punycode, compressed
  * IPv6). It returns undefined for text that is more than a host: a user name, a path, a query,
- * a port or a space.
+ * a port or a space. It refuses a colon outside the brackets of an IPv6 address, because the URL
+ * parser drops a default port such as 443 and the text would pass as a plain host.
  */
 function normalizeHost(text: string): string | undefined {
-  if (text === "" || text.includes("*")) {
+  if (
+    text === "" ||
+    text.includes("*") ||
+    text.replace(BRACKETED, "").includes(":")
+  ) {
     return undefined;
   }
   try {
@@ -40,8 +49,7 @@ function normalizeHost(text: string): string | undefined {
       url.port === "" &&
       url.search === "" &&
       url.hash === "" &&
-      url.pathname === "/" &&
-      !text.endsWith(":");
+      url.pathname === "/";
     return plain && url.hostname !== ""
       ? withoutTrailingDot(url.hostname)
       : undefined;
@@ -52,10 +60,12 @@ function normalizeHost(text: string): string | undefined {
 
 /**
  * The parts of a list entry, or undefined for an entry that does not parse. The host part is
- * normalized like the host of a URL.
+ * normalized like the host of a URL. An entry with a URL delimiter, a space or a control
+ * character does not parse, because the rest of the entry would lose its meaning (for example
+ * `oc.example.com:443/` would lose its port).
  */
 function parseEntry(entry: unknown): Entry | undefined {
-  if (typeof entry !== "string") {
+  if (typeof entry !== "string" || FORBIDDEN_CHARACTER.test(entry)) {
     return undefined;
   }
   const match = PORT_SUFFIX.exec(entry);
