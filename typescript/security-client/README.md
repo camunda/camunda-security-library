@@ -132,8 +132,9 @@ await login({ key: "my-profile", prompt: "login" }, ctx);
 - https is required for the component URL, the issuer and its endpoints. http is allowed for
   `localhost`, `127.0.0.1` and `[::1]`, and for other hosts if the input sets `allowHttp`. The
   stored data of the key keeps `allowHttp` and `port`. Else the error is `insecure-url`.
-- If `ctx.allowedHosts` has a list for the issuer, the host of the component URL must be on it
-  (`host-not-allowed`). An issuer with no list has no host check. A list entry matches the host
+- The host of the component URL must be on the list of the issuer in `ctx.allowedHosts`, or the
+  error is `host-not-allowed`. The check fails closed: with no `allowedHosts`, or with no list
+  for the issuer, no host is allowed. A list entry matches the host
   with its port or without it, in any letter case. The list is a policy of the host and is not
   stored.
 - The access token must be a JWT. The package reads `iss` and `aud` from its payload and does not
