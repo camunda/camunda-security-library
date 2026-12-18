@@ -13,8 +13,8 @@ export interface StoredTokens {
   /** Epoch milliseconds. */
   expiresAt: number;
   /**
-   * When the package got these tokens, in epoch milliseconds. It is the time of the token
-   * answer. `expiresAt - obtainedAt` is the lifetime of the access token. Files of older versions
+   * When the package sent the token request that got these tokens, in epoch milliseconds. It is
+   * not the time of the answer, so a slow answer never makes a token look valid for too long. `expiresAt - obtainedAt` is the lifetime of the access token. Files of older versions
    * of the package have no such field. The version of the file does not change for it.
    */
   obtainedAt?: number;

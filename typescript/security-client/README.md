@@ -121,7 +121,7 @@ the package uses the `exp` claim of the access token, or 60 seconds if the token
 
 A stored access token is valid while more than a margin is left. The margin is the smaller of
 30 seconds and half of the lifetime of the token. The lifetime is the expiry minus the time that
-the package got the token (`obtainedAt` in the token file). A token with a life of 20 seconds is
+the package sent the token request (`obtainedAt` in the token file). A token with a life of 20 seconds is
 refreshed when 10 seconds is left. A token file without `obtainedAt`, for example one of an older
 version of the package, uses the margin of 30 seconds.
 
