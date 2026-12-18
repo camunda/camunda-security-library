@@ -75,7 +75,7 @@ function isTokens(v: unknown): v is StoredTokens {
 function isTokenFile(v: Plain): boolean {
   return (
     v.version === FILE_VERSION &&
-    isText(v.key) &&
+    typeof v.key === "string" &&
     isText(v.url) &&
     isText(v.issuer) &&
     isText(v.clientId) &&

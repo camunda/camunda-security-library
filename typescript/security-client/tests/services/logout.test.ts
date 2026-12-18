@@ -14,6 +14,7 @@ import { describe, test } from "node:test";
 import type { AuthEvent } from "../../src/context.ts";
 import { isAuthError } from "../../src/errors.ts";
 import { listLogins, logout, logoutAll } from "../../src/index.ts";
+import { getAccessTokenCore } from "../../src/services/get-access-token.ts";
 import {
   listLoginsWith,
   logoutAllWith,
@@ -36,6 +37,7 @@ import {
 import {
   freshTokenDir,
   loginFile,
+  NOW,
   posixOnly,
   tempRoot,
   tokenFileNameOf,
@@ -1148,5 +1150,25 @@ describe("a token file that the process cannot open", () => {
       { logins: [], unreadable: [{ fileHash: ownerOf("a").hash }] },
     );
     assert.ok(existsSync(setup.file));
+  });
+});
+
+describe("a login with the empty text as its key", () => {
+  test("it is saved, listed, read, revoked and removed", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(""), FAST);
+    const listed = await listLoginsWith({}, { tokenDir }, FAST);
+    assert.deepStrictEqual(
+      [listed.logins.map((l) => l.key), listed.unreadable],
+      [[""], []],
+    );
+    const { ctx, fake } = context(tokenDir, undefined, { now: () => NOW });
+    const token = await getAccessTokenCore({ key: "" }, ctx, FAST);
+    assert.strictEqual(token.accessToken, "access-old");
+    const result = await logoutWith({ key: "" }, ctx, FAST);
+    assert.strictEqual(result.status, "logged-out");
+    assert.deepStrictEqual(result.warnings, []);
+    assert.strictEqual(fake.calls.length, 1);
+    assert.strictEqual(existsSync(fileOf(tokenDir, "")), false);
   });
 });
