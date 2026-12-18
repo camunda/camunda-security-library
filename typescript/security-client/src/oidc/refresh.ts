@@ -132,10 +132,14 @@ function readTokens(
   };
 }
 
-/** A 4xx answer with an OAuth error means that the login is gone. Any other 4xx answer does not. */
+/**
+ * A 4xx answer with an OAuth error means that the login is gone. Any other 4xx answer does not.
+ * An answer outside 4xx (a redirect, which the package does not follow) never does.
+ */
 function rejection(body: unknown, key: string, status: number): AuthError {
   const error = isPlain(body) ? body.error : undefined;
-  if (typeof error !== "string") {
+  const clientError = status >= 400 && status < 500;
+  if (!clientError || typeof error !== "string") {
     return refreshFailed(
       key,
       `The token endpoint answered with the status ${status}.`,
