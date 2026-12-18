@@ -1191,7 +1191,11 @@ describe("login: a login for an existing key", () => {
       listed.logins.map((l) => l.key),
       [""],
     );
-    const token = await getAccessTokenCore({ key: "" }, t.ctx, FAST);
+    const token = await getAccessTokenCore(
+      { key: "", targetUrl: "http://localhost" },
+      t.ctx,
+      FAST,
+    );
     assert.ok(token.accessToken.length > 0);
     assert.strictEqual(
       (await logoutWith({ key: "" }, t.ctx, FAST)).status,
@@ -1520,6 +1524,22 @@ describe("login: the error codes", () => {
         `${url} ${entry}`,
       );
     }
+  });
+
+  test("a wildcard entry matches the host of the component URL on a label boundary", async () => {
+    await (
+      await run(
+        fakeIdp(),
+        { url: "https://oc.example.com" },
+        { ctx: { allowedHosts: { [ISSUER]: ["*.example.com:443"] } } },
+      )
+    ).call();
+    const t = await run(
+      fakeIdp(),
+      { url: "https://oc.example.com" },
+      { ctx: { allowedHosts: { [ISSUER]: ["*.oc.example.com"] } } },
+    );
+    assert.strictEqual(await code(t.call()), "host-not-allowed");
   });
 
   test("no allowedHosts gives host-not-allowed, with no browser and no token request", async () => {
@@ -1939,7 +1959,11 @@ describe("login: the error codes", () => {
         listed.logins.map((l) => l.key),
         [KEY],
       );
-      const token = await getAccessTokenCore({ key: KEY }, t.ctx, FAST);
+      const token = await getAccessTokenCore(
+        { key: KEY, targetUrl: "http://localhost" },
+        t.ctx,
+        FAST,
+      );
       assert.ok(token.accessToken.length > 0);
     });
   }

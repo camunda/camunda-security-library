@@ -19,6 +19,8 @@ export interface Identity {
 export interface GetAccessTokenInput {
   /** The key of the stored login. */
   key: string;
+  /** The base URL of the request that uses the token. */
+  targetUrl: string;
   /**
    * Refresh the access token even if the stored one is still valid. Use it when a server answered
    * `401` to a token that the package counts as valid. The target-URL checks, the lock of the key

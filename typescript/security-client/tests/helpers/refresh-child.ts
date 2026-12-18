@@ -15,7 +15,7 @@ const send = (line: string) => process.stdout.write(`${line}\n`);
 async function run(): Promise<void> {
   try {
     const result = await getAccessTokenCore(
-      { key },
+      { key, targetUrl: "http://localhost" },
       { tokenDir },
       {
         lockPollMs: 5,

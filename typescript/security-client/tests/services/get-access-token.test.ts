@@ -79,7 +79,12 @@ async function call(
     onEvent: (e: AuthEvent) => events.push(e),
     ...extra,
   };
-  const run = () => getAccessTokenCore({ key: KEY }, ctx, internals);
+  const run = () =>
+    getAccessTokenCore(
+      { key: KEY, targetUrl: "http://localhost" },
+      ctx,
+      internals,
+    );
   return { fake, events, run };
 }
 
@@ -1266,7 +1271,11 @@ describe("getAccessToken: forceRefresh", () => {
     return {
       fake,
       run: (internals: StoreInternals = FAST) =>
-        getAccessTokenCore({ key: KEY, forceRefresh: true }, ctx, internals),
+        getAccessTokenCore(
+          { key: KEY, targetUrl: "http://localhost", forceRefresh: true },
+          ctx,
+          internals,
+        ),
     };
   };
 
@@ -1283,7 +1292,10 @@ describe("getAccessToken: forceRefresh", () => {
     const tokenDir = await setup(loginFile(KEY));
     const fake = fakeFetch(() => ok());
     const ctx = { tokenDir, fetch: fake.fetch, now: () => NOW };
-    for (const input of [{ key: KEY }, { key: KEY, forceRefresh: false }]) {
+    for (const input of [
+      { key: KEY, targetUrl: "http://localhost" },
+      { key: KEY, targetUrl: "http://localhost", forceRefresh: false },
+    ]) {
       assert.strictEqual(
         (await getAccessTokenCore(input, ctx, FAST)).accessToken,
         "access-old",
@@ -1544,13 +1556,25 @@ describe("getAccessToken: validity margin", () => {
     let now = NOW;
     const fake = fakeFetch(() => ok({ expires_in: 20 }));
     const ctx = { tokenDir, fetch: fake.fetch, now: () => now };
-    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    await getAccessTokenCore(
+      { key: KEY, targetUrl: "http://localhost" },
+      ctx,
+      FAST,
+    );
     assert.strictEqual(fake.calls.length, 1);
     now = NOW + 9_999;
-    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    await getAccessTokenCore(
+      { key: KEY, targetUrl: "http://localhost" },
+      ctx,
+      FAST,
+    );
     assert.strictEqual(fake.calls.length, 1);
     now = NOW + 10_000;
-    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    await getAccessTokenCore(
+      { key: KEY, targetUrl: "http://localhost" },
+      ctx,
+      FAST,
+    );
     assert.strictEqual(fake.calls.length, 2);
   });
 
@@ -1679,9 +1703,18 @@ describe("getAccessToken: the check of the access token in the answer", () => {
     const fake = fakeFetch(() =>
       ok({ access_token: jwt({ iss: "https://evil.example.com" }) }),
     );
-    const ctx = { tokenDir, fetch: fake.fetch, now: () => NOW };
+    const ctx = {
+      tokenDir,
+      fetch: fake.fetch,
+      now: () => NOW,
+      allowedHosts: STORED_ALLOWED_HOSTS,
+    };
     const error = await failure(
-      getAccessTokenCore({ key: KEY, forceRefresh: true }, ctx, FAST),
+      getAccessTokenCore(
+        { key: KEY, targetUrl: "http://localhost", forceRefresh: true },
+        ctx,
+        FAST,
+      ),
     );
     assert.strictEqual(error.code, "token-mismatch");
     assert.ok((storedTokens(tokenDir)?.expiresAt ?? NOW) <= NOW - 1);
