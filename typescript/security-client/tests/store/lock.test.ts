@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   statSync,
   symlinkSync,
   unlinkSync,
@@ -19,7 +18,8 @@ import {
   type StoreInternals,
   withLoginLock,
 } from "../../src/store/index.ts";
-import { isTaken, lockFileName } from "../../src/store/lock.ts";
+import { resolveInternals } from "../../src/store/internals.ts";
+import { isTaken, lockFileName, removeIfStale } from "../../src/store/lock.ts";
 import { deferred } from "../helpers/deferred.ts";
 import { freshTokenDir, posixOnly, tempRoot } from "../helpers/store.ts";
 
@@ -291,6 +291,7 @@ describe("lock", () => {
     writeFileSync(path, owner);
   };
   const names = (dir: string) => readdirSync(dir).sort();
+  const lockName = lockFileName(ownerOf("a").hash);
   const staleLock = (tokenDir: string, owner = "dead-process") => {
     mkdirSync(tokenDir, { recursive: true, mode: 0o700 });
     const path = lockPath(tokenDir, "a");
@@ -298,6 +299,11 @@ describe("lock", () => {
     const old = new Date(Date.now() - 3_600_000);
     utimesSync(path, old, old);
     return path;
+  };
+  const writeOld = (path: string) => {
+    writeFileSync(path, "stopped-breaker");
+    const old = new Date(Date.now() - 3_600_000);
+    utimesSync(path, old, old);
   };
   const waiter = (tokenDir: string, extra: StoreInternals) =>
     withLoginLock({ tokenDir }, ownerOf("a"), async () => "ran", {
@@ -307,46 +313,35 @@ describe("lock", () => {
       ...extra,
     });
 
-  test("a waiter does not remove a fresh lock that replaced the stale one", async () => {
+  test("W2 saw a stale lock, W1 replaced it with a fresh lock: W2 leaves it, and nobody else gets in", async () => {
     const tokenDir = freshTokenDir();
     const path = staleLock(tokenDir);
     let replaced = false;
+    let seenUnderBreak: string | undefined;
+    let breakExisted = false;
     await assert.rejects(
       waiter(tokenDir, {
         onLockStep: (step) => {
-          if (step === "stale-before-move" && !replaced) {
+          if (step === "stale-seen" && !replaced) {
+            // W1 removes the stale lock L0 and takes a new lock L1, after W2 looked at L0.
             replaced = true;
-            rewrite(path, "fresh-holder");
+            rewrite(path, "w1-lock");
+          }
+          if (step === "break-held") {
+            // W2 holds the break file now. A third process cannot create a lock, because L1
+            // exists, and L1 was not moved away.
+            seenUnderBreak = readFileSync(path, "utf8");
+            breakExisted = existsSync(`${path}.break`);
           }
         },
       }),
       (e) => isAuthError(e) && e.code === "lock-timeout",
     );
     assert.ok(replaced);
-    assert.strictEqual(readFileSync(path, "utf8"), "fresh-holder");
-    assert.deepStrictEqual(names(tokenDir), [lockFileName(ownerOf("a").hash)]);
-  });
-
-  test("a waiter that moved a fresh lock and finds a newer lock leaves the newer lock", async () => {
-    const tokenDir = freshTokenDir();
-    const path = staleLock(tokenDir);
-    let done = false;
-    await assert.rejects(
-      waiter(tokenDir, {
-        onLockStep: (step) => {
-          if (step === "stale-before-move" && !done) {
-            rewrite(path, "fresh-holder");
-          }
-          if (step === "stale-after-move" && !done) {
-            done = true;
-            writeFileSync(path, "third-holder");
-          }
-        },
-      }),
-      (e) => isAuthError(e) && e.code === "lock-timeout",
-    );
-    assert.strictEqual(readFileSync(path, "utf8"), "third-holder");
-    assert.deepStrictEqual(names(tokenDir), [lockFileName(ownerOf("a").hash)]);
+    assert.strictEqual(seenUnderBreak, "w1-lock");
+    assert.ok(breakExisted);
+    assert.strictEqual(readFileSync(path, "utf8"), "w1-lock");
+    assert.deepStrictEqual(names(tokenDir), [lockName]);
   });
 
   test("a waiter keeps a stale-looking lock that its holder refreshed after the check", async () => {
@@ -356,7 +351,7 @@ describe("lock", () => {
     await assert.rejects(
       waiter(tokenDir, {
         onLockStep: (step) => {
-          if (step === "stale-before-move" && !refreshed) {
+          if (step === "stale-seen" && !refreshed) {
             refreshed = true;
             const now = new Date();
             utimesSync(path, now, now);
@@ -367,38 +362,29 @@ describe("lock", () => {
     );
     assert.ok(refreshed);
     assert.strictEqual(readFileSync(path, "utf8"), "slow-holder");
-    assert.deepStrictEqual(names(tokenDir), [lockFileName(ownerOf("a").hash)]);
+    assert.deepStrictEqual(names(tokenDir), [lockName]);
   });
 
-  test("a waiter checks again when another stale lock replaced the one it saw", async () => {
+  test("a second waiter cannot remove the lock while one waiter holds the break file", async () => {
     const tokenDir = freshTokenDir();
     const path = staleLock(tokenDir);
-    const steps: string[] = [];
-    let replaced = false;
+    const env = resolveInternals({ ...FAST, staleLockMs: 60_000 });
+    let nested = false;
+    let lockKept = false;
     const result = await waiter(tokenDir, {
       onLockStep: (step) => {
-        steps.push(step);
-        if (step === "stale-before-move" && !replaced) {
-          replaced = true;
-          // The new file exists before the old one goes, so the two never share an inode number.
-          const next = `${path}.next`;
-          writeFileSync(next, "another-dead-process");
-          const old = new Date(Date.now() - 3_600_000);
-          utimesSync(next, old, old);
-          renameSync(next, path);
+        if (step === "break-held" && !nested) {
+          nested = true;
+          // The second waiter runs to its end here, because it finds the break file taken.
+          void removeIfStale(path, env);
+          // An error thrown in a hook is swallowed by the lock code, so the test checks later.
+          lockKept = existsSync(path);
         }
       },
     });
+    assert.ok(nested);
+    assert.ok(lockKept, "the second waiter removed the lock");
     assert.strictEqual(result, "ran");
-    assert.deepStrictEqual(
-      steps.filter((step) => step.startsWith("stale")),
-      [
-        "stale-before-move",
-        "stale-after-move",
-        "stale-before-move",
-        "stale-after-move",
-      ],
-    );
     assert.deepStrictEqual(names(tokenDir), []);
   });
 
@@ -409,37 +395,61 @@ describe("lock", () => {
     assert.deepStrictEqual(names(tokenDir), []);
   });
 
+  test("a break file of a stopped process is removed", async () => {
+    const tokenDir = freshTokenDir();
+    const path = staleLock(tokenDir);
+    writeOld(`${path}.break`);
+    assert.strictEqual(await waiter(tokenDir, {}), "ran");
+    assert.deepStrictEqual(names(tokenDir), []);
+  });
+
+  test("a break file that is not old is not removed, and the stale lock stays", async () => {
+    const tokenDir = freshTokenDir();
+    const path = staleLock(tokenDir);
+    writeFileSync(`${path}.break`, "live-breaker");
+    await assert.rejects(
+      waiter(tokenDir, {}),
+      (e) => isAuthError(e) && e.code === "lock-timeout",
+    );
+    assert.deepStrictEqual(names(tokenDir), [lockName, `${lockName}.break`]);
+  });
+
   test("a release does not remove a lock that replaced ours after the check", async () => {
     const tokenDir = freshTokenDir();
     const path = lockPath(tokenDir, "a");
     await withLoginLock({ tokenDir }, ownerOf("a"), async () => undefined, {
       ...FAST,
       onLockStep: (step) => {
-        if (step === "release-before-move") {
+        if (step === "release-seen") {
           rewrite(path, "new-holder");
         }
       },
     });
     assert.strictEqual(readFileSync(path, "utf8"), "new-holder");
-    assert.deepStrictEqual(names(tokenDir), [lockFileName(ownerOf("a").hash)]);
+    assert.deepStrictEqual(names(tokenDir), [lockName]);
   });
 
-  test("a release that moved a newer lock leaves the newest lock", async () => {
+  test("a release removes the lock although a break file of a stopped process is there", async () => {
+    const tokenDir = freshTokenDir();
+    await withLoginLock(
+      { tokenDir },
+      ownerOf("a"),
+      async () => writeOld(`${lockPath(tokenDir, "a")}.break`),
+      FAST,
+    );
+    assert.deepStrictEqual(names(tokenDir), []);
+  });
+
+  test("a release that cannot take the break file leaves the lock, and the lock goes stale", async () => {
     const tokenDir = freshTokenDir();
     const path = lockPath(tokenDir, "a");
-    await withLoginLock({ tokenDir }, ownerOf("a"), async () => undefined, {
-      ...FAST,
-      onLockStep: (step) => {
-        if (step === "release-before-move") {
-          rewrite(path, "new-holder");
-        }
-        if (step === "release-after-move") {
-          writeFileSync(path, "third-holder");
-        }
-      },
-    });
-    assert.strictEqual(readFileSync(path, "utf8"), "third-holder");
-    assert.deepStrictEqual(names(tokenDir), [lockFileName(ownerOf("a").hash)]);
+    await withLoginLock(
+      { tokenDir },
+      ownerOf("a"),
+      async () => writeFileSync(`${path}.break`, "live-breaker"),
+      FAST,
+    );
+    assert.deepStrictEqual(names(tokenDir), [lockName, `${lockName}.break`]);
   });
 
   test("a cancel by the host ends the wait", async () => {

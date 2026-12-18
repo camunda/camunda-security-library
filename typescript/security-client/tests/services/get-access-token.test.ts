@@ -513,6 +513,22 @@ describe("getAccessToken: lock", () => {
     return { holder, onLockContended: contended.resolve };
   };
 
+  test("a lock that was lost before the request sends no request", async () => {
+    const tokenDir = await setup();
+    const { fake, run } = await call(tokenDir, () => jsonResponse({}), {
+      onEvent: (event: AuthEvent) => {
+        if (event.type === "progress" && event.phase === "refresh") {
+          writeFileSync(
+            join(tokenDir, `${ownerOf(KEY).hash}.lock`),
+            "another-holder",
+          );
+        }
+      },
+    });
+    assert.strictEqual((await failure(run())).code, "lock-timeout");
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
   test("a call skips the refresh when another process refreshed while it waited", async () => {
     const tokenDir = await setup();
     const { holder, onLockContended } = await holdLock(tokenDir, () =>

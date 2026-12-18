@@ -129,6 +129,8 @@ async function refreshUnderLock(
     throw loginRequired(key, "no-refresh-token");
   }
   emit(ctx, { type: "progress", phase: "refresh" });
+  // A request spends the rotating refresh token. Send it only while this process holds the lock.
+  lock.assertHeld();
   let fresh: RefreshedTokens;
   try {
     fresh = await refreshTokens(
