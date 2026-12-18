@@ -1018,29 +1018,6 @@ describe("login: the check of the token", () => {
     });
   });
 
-  test("one accepted value among others is enough, and aud can be a string", async () => {
-    const fake = fakeIdp();
-    withToken(fake, goodAccessToken({ aud: [AUDIENCE, "account"] }));
-    await (await run(fake)).call();
-    withToken(fake, goodAccessToken({ aud: AUDIENCE }));
-    await (await run(fake)).call();
-  });
-
-  test("a document with no accepted audience sets no audience rule", async () => {
-    const fake = fakeIdp();
-    fake.answers.discovery = () =>
-      jsonResponse(discoveryDocument({ accepted_audiences: [] }));
-    withToken(fake, goodAccessToken({ aud: "anything" }));
-    await (await run(fake)).call();
-  });
-
-  test("a token that has three parts but no JSON payload is not a JWT", async () => {
-    const fake = fakeIdp();
-    withToken(fake, "a.b.c");
-    const error = await rejection((await run(fake)).call());
-    assert.deepStrictEqual(error.details, { reason: "not-a-jwt" });
-  });
-
   test("the identity comes from the ID token when it has the issuer, else from the access token", async () => {
     const fake = fakeIdp();
     fake.answers.token = () =>

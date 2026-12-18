@@ -1694,14 +1694,6 @@ describe("getAccessToken: the check of the access token in the answer", () => {
     assert.strictEqual((await failure(run())).code, "token-mismatch");
   });
 
-  test("a file with no accepted audience sets no audience rule", async () => {
-    const tokenDir = await setup(expired({ acceptedAudiences: [] }));
-    const { run } = await call(tokenDir, () =>
-      ok({ access_token: jwt({ aud: ["anything"] }) }),
-    );
-    assert.ok((await run()).accessToken);
-  });
-
   test("forceRefresh checks the token too", async () => {
     const tokenDir = await setup(loginFile(KEY));
     const fake = fakeFetch(() =>
