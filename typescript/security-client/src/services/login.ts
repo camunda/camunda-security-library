@@ -406,6 +406,8 @@ export async function loginWith(
       const identity = identityOf(claims, tokens.idToken, target.issuer);
       throwIfAborted(ctx.signal);
       await saveLogin(ctx, toTokenFile(target, tokens, identity), internals);
+      // The save does not see the signal. A cancel that came during it must not give a success.
+      throwIfAborted(ctx.signal);
       return { key: target.key, identity, expiresAt: tokens.expiresAt };
     },
   );
