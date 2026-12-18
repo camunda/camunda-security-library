@@ -318,7 +318,7 @@ describe("getAccessToken: refresh", () => {
     const tokenDir = await setup();
     const json = new TextEncoder().encode(
       JSON.stringify({
-        access_token: "access-new",
+        access_token: ACCESS_NEW,
         token_type: "Bearer",
         expires_in: 300,
       }),
@@ -331,7 +331,7 @@ describe("getAccessToken: refresh", () => {
       },
     });
     const { run } = await call(tokenDir, () => new Response(body));
-    assert.strictEqual((await run()).accessToken, "access-new");
+    assert.strictEqual((await run()).accessToken, ACCESS_NEW);
   });
 
   test("a refresh keeps the other data of the login", async () => {
