@@ -122,17 +122,10 @@ async function request(
   }
 }
 
-/** Read the body up to {@link MAX_BODY_BYTES}. Cancels the stream when the body is larger. */
-async function readText(response: Response): Promise<string | undefined> {
-  const declared = Number(response.headers.get("content-length"));
-  if (declared > MAX_BODY_BYTES) {
-    await discard(response);
-    return undefined;
-  }
-  const reader = response.body?.getReader();
-  if (!reader) {
-    return "";
-  }
+/** Read chunks up to {@link MAX_BODY_BYTES}. Cancels the stream when the body is larger. */
+async function readChunks(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): Promise<string | undefined> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -150,6 +143,37 @@ async function readText(response: Response): Promise<string | undefined> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/**
+ * Read the body up to {@link MAX_BODY_BYTES}. An abort cancels the reader, so a stream that
+ * ignores the signal cannot hang the call. The caller checks the signal after the read.
+ */
+async function readText(
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<string | undefined> {
+  const declared = Number(response.headers.get("content-length"));
+  if (declared > MAX_BODY_BYTES) {
+    await discard(response);
+    return undefined;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    return "";
+  }
+  const onAbort = () => {
+    reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    if (signal?.aborted) {
+      onAbort();
+    }
+    return await readChunks(reader);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
 async function readBody(
   response: Response,
   discoveryUrl: string,
@@ -158,7 +182,7 @@ async function readBody(
   const details = { url: discoveryUrl, status: response.status };
   let text: string | undefined;
   try {
-    text = await readText(response);
+    text = await readText(response, signal);
   } catch (cause) {
     throwIfAborted(signal);
     throw new AuthError(
@@ -168,6 +192,7 @@ async function readBody(
       { cause },
     );
   }
+  throwIfAborted(signal);
   if (text === undefined) {
     throw new AuthError(
       "discovery-failed",
@@ -177,12 +202,12 @@ async function readBody(
   }
   try {
     return JSON.parse(text);
-  } catch (cause) {
+  } catch {
+    // No cause: the message of a JSON error holds a part of the response text.
     throw new AuthError(
       "discovery-failed",
       `The answer of ${discoveryUrl} is not valid JSON.`,
       details,
-      { cause },
     );
   }
 }
@@ -226,6 +251,31 @@ function selectClient(
   return match;
 }
 
+/** Check the status. An answer that is not usable gives an error, and its body is dropped. */
+async function rejectBadStatus(
+  response: Response,
+  discoveryUrl: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (response.status !== 404 && response.ok && !signal?.aborted) {
+    return;
+  }
+  await discard(response);
+  throwIfAborted(signal);
+  if (response.status === 404) {
+    throw new AuthError(
+      "discovery-not-found",
+      `${discoveryUrl} does not exist. The component is old, the URL is wrong or the tenant is unknown.`,
+      { url: discoveryUrl },
+    );
+  }
+  throw new AuthError(
+    "discovery-failed",
+    `${discoveryUrl} answered with the status ${response.status}.`,
+    { url: discoveryUrl, status: response.status },
+  );
+}
+
 /**
  * Read the discovery document of a component and select one client.
  *
@@ -240,22 +290,7 @@ export async function discoverClient(
   const discoveryUrl = `${componentUrl}${WELL_KNOWN_PATH}`;
 
   const response = await request(discoveryUrl, ctx);
-  if (response.status === 404) {
-    await discard(response);
-    throw new AuthError(
-      "discovery-not-found",
-      `${discoveryUrl} does not exist. The component is old, the URL is wrong or the tenant is unknown.`,
-      { url: discoveryUrl },
-    );
-  }
-  if (!response.ok) {
-    await discard(response);
-    throw new AuthError(
-      "discovery-failed",
-      `${discoveryUrl} answered with the status ${response.status}.`,
-      { url: discoveryUrl, status: response.status },
-    );
-  }
+  await rejectBadStatus(response, discoveryUrl, ctx.signal);
   const body = await readBody(response, discoveryUrl, ctx.signal);
   throwIfAborted(ctx.signal);
 
