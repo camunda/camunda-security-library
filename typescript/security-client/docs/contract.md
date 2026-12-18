@@ -177,7 +177,7 @@ The file holds all data for later calls:
 - The `allowHttp` option and the fixed port, if the host set them.
 - The identity of the user, for display.
 - The tokens: the access token, its expiry (`expiresAt`), the refresh token and the ID token.
-- `tokens.obtainedAt`: the time when the package got the tokens, in epoch milliseconds. The lifetime of the access token is `expiresAt - obtainedAt`. A file of an older version of the package can have no `obtainedAt`. Then the margin is 30 seconds.
+- `tokens.obtainedAt`: the time when the package sent the token request that got the tokens, in epoch milliseconds. It is not the time of the answer, so a slow answer never makes a token look valid for too long. The lifetime of the access token is `expiresAt - obtainedAt`. A file of an older version of the package can have no `obtainedAt`. Then the margin is 30 seconds.
 - A schema `version`.
 
 A key keeps the settings of its last `login({ url })`. A new `login({ url, key })` replaces all stored settings. An omitted `allowHttp` or `port` goes back to the default.
