@@ -132,6 +132,9 @@ export async function exchangeCode(
   timeoutMs: number,
 ): Promise<ExchangedTokens> {
   throwIfAborted(ctx.signal);
+  // The time of issue is the time before the request. A slow answer must not make the token look
+  // valid longer than it is.
+  const sentAt = (ctx.now ?? Date.now)();
   let answer: Awaited<ReturnType<typeof postForm>>;
   try {
     answer = await postForm(
@@ -166,7 +169,7 @@ export async function exchangeCode(
   if (response.status >= 200 && response.status < 300) {
     const body = await readBody(response, readSignal, ctx);
     throwIfAborted(ctx.signal);
-    return readTokens(body, response.status, (ctx.now ?? Date.now)());
+    return readTokens(body, response.status, sentAt);
   }
   if (response.status >= 500) {
     discard(response);
