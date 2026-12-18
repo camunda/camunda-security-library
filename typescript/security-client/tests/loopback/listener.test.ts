@@ -46,4 +46,30 @@ describe("loopback listener", { timeout: 10_000 }, () => {
       await listener.close();
     }
   });
+
+  test("respond settles when the browser closed the held connection", async () => {
+    const listener = await startListener([0], STATE);
+    assert.ok(listener);
+    try {
+      const client = request({
+        host: "127.0.0.1",
+        port: listener.port,
+        path: `/callback?state=${STATE}&code=abc`,
+      });
+      client.on("error", () => undefined);
+      client.end();
+      await listener.result;
+      const closed = new Promise((resolve) => client.once("close", resolve));
+      client.destroy();
+      await closed;
+      // A round trip after the close: the server has handled the close of the first connection.
+      assert.match(
+        await rawRequest(listener.port, "/callback"),
+        /^HTTP\/1\.1 410 /,
+      );
+      await listener.respond(true);
+    } finally {
+      await listener.close();
+    }
+  });
 });

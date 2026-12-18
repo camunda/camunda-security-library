@@ -157,6 +157,11 @@ export async function startListener(
     if (res === undefined) {
       return Promise.resolve();
     }
+    if (res.closed || res.destroyed) {
+      // The browser closed the connection. The `close` event is gone, so waiting for it would
+      // never end, and the login would keep the port bound.
+      return Promise.resolve();
+    }
     return new Promise((resolve) => {
       res.once("close", resolve);
       respond(res, success ? 200 : 400, success ? SUCCESS_PAGE : ERROR_PAGE);
