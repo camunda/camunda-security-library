@@ -8,9 +8,11 @@ import {
   fileHashOf,
   type LockOwner,
   listHashes,
+  listTempHashes,
   readLogin,
   readLoginOrUnsafe,
   removeLogin,
+  removeOrphanTempFiles,
   type StoreInternals,
   type TokenFile,
   unsupportedVersion,
@@ -125,6 +127,8 @@ export async function logoutWith(
   const { key } = input;
   const hash = fileHashOf(key);
   if (readLoginOrUnsafe(ctx, hash, internals).kind === "missing") {
+    // A temporary file of a crashed write can hold tokens. It is not a login, so the result stays.
+    await removeOrphanTempFiles(ctx, { hash, key }, internals);
     return { key, status: "not-found", warnings: [] };
   }
   const warnings = await logoutFile(hash, key, ctx, internals, true);
@@ -187,7 +191,8 @@ export async function logoutAllWith(
   internals?: StoreInternals,
 ): Promise<LogoutAllResult> {
   const entries: LogoutEntry[] = [];
-  for (const hash of listHashes(ctx, internals)) {
+  const hashes = listHashes(ctx, internals);
+  for (const hash of hashes) {
     throwIfAborted(ctx.signal);
     try {
       entries.push(await logoutEntry(hash, ctx, internals));
@@ -195,7 +200,32 @@ export async function logoutAllWith(
       entries.push(failedEntry(hash, error));
     }
   }
+  entries.push(...(await removeOrphanTemps(hashes, ctx, internals)));
   return { entries };
+}
+
+/**
+ * Remove the temporary files of the keys that have no token file. They are not logins, so only a
+ * failure makes an entry. The key is unknown, so the lock error names the hash.
+ */
+async function removeOrphanTemps(
+  withFile: string[],
+  ctx: LogoutContext,
+  internals: StoreInternals | undefined,
+): Promise<LogoutEntry[]> {
+  const failures: LogoutEntry[] = [];
+  for (const hash of listTempHashes(ctx, internals)) {
+    if (withFile.includes(hash)) {
+      continue;
+    }
+    throwIfAborted(ctx.signal);
+    try {
+      await removeOrphanTempFiles(ctx, { hash, key: hash }, internals);
+    } catch (error) {
+      failures.push(failedEntry(hash, error));
+    }
+  }
+  return failures;
 }
 
 const toStoredLogin = (file: TokenFile): StoredLogin => ({

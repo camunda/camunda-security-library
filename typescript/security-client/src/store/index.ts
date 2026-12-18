@@ -7,7 +7,12 @@ import { join } from "node:path";
 import type { AuthContext } from "../context.ts";
 import { AuthError, isAuthError } from "../errors.ts";
 import { resolveInternals, type StoreInternals } from "./internals.ts";
-import { FILE_NAME_PATTERN, fileHashOf, tokenFileName } from "./key.ts";
+import {
+  FILE_NAME_PATTERN,
+  fileHashOf,
+  TEMP_FILE_PATTERN,
+  tokenFileName,
+} from "./key.ts";
 import { type HeldLock, type LockOwner, withLock } from "./lock.ts";
 import {
   failed,
@@ -187,21 +192,65 @@ function refuseNewerFile(
   }
 }
 
-/** The hashes of all token files. Lock files and temporary files do not count. Sorted. */
-export function listHashes(
-  ctx: StoreContext,
-  internals?: StoreInternals,
-): string[] {
+function listNames(ctx: StoreContext, internals?: StoreInternals): string[] {
   const env = resolveInternals(internals);
   if (!prepareDir(ctx.tokenDir, false, "read", env)) {
     return [];
   }
   try {
-    return readdirSync(ctx.tokenDir)
-      .filter((name) => FILE_NAME_PATTERN.test(name))
-      .map((name) => name.slice(0, -".json".length))
-      .sort();
+    return readdirSync(ctx.tokenDir);
   } catch (cause) {
     throw failed(ctx.tokenDir, "read", cause);
   }
+}
+
+/** The hashes of all token files. Lock files and temporary files do not count. Sorted. */
+export function listHashes(
+  ctx: StoreContext,
+  internals?: StoreInternals,
+): string[] {
+  return listNames(ctx, internals)
+    .filter((name) => FILE_NAME_PATTERN.test(name))
+    .map((name) => name.slice(0, -".json".length))
+    .sort();
+}
+
+/** The hashes that have at least one temporary file of an unfinished write. Sorted. */
+export function listTempHashes(
+  ctx: StoreContext,
+  internals?: StoreInternals,
+): string[] {
+  const hashes = new Set<string>();
+  for (const name of listNames(ctx, internals)) {
+    const hash = TEMP_FILE_PATTERN.exec(name)?.[1];
+    if (hash !== undefined) {
+      hashes.add(hash);
+    }
+  }
+  return [...hashes].sort();
+}
+
+/**
+ * Remove the temporary files of a hash that did not finish, for example after a crash. A
+ * temporary file can hold tokens, and a crash before the first rename leaves one with no token
+ * file. The function holds the lock of the key while it removes. It takes no lock, and it does not
+ * create the directory, when there is nothing to remove.
+ */
+export async function removeOrphanTempFiles(
+  ctx: StoreContext,
+  who: LockOwner,
+  internals?: StoreInternals,
+): Promise<void> {
+  if (!listTempHashes(ctx, internals).includes(who.hash)) {
+    return;
+  }
+  await withLoginLock(
+    ctx,
+    who,
+    async (lock) => {
+      lock.assertHeld();
+      removeTempFiles(ctx.tokenDir, who.hash);
+    },
+    internals,
+  );
 }

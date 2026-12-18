@@ -9,6 +9,9 @@ export function fileHashOf(key: string): string {
 
 export const FILE_NAME_PATTERN = /^[0-9a-f]{64}\.json$/;
 
+/** A temporary file of a write that did not finish: `.<hash>.json.<id>.tmp`. Group 1 is the hash. */
+export const TEMP_FILE_PATTERN = /^\.([0-9a-f]{64})\.json\..+\.tmp$/;
+
 export const tokenFileName = (hash: string): string => `${hash}.json`;
 
 /**

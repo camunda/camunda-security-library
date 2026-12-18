@@ -589,6 +589,101 @@ describe("logout and leftover temporary files", () => {
     );
   });
 
+  test("logout removes the temporary file of a key that has no file, and says not-found", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const mine = leftover(tokenDir, "a");
+    const other = leftover(tokenDir, "b");
+    const { ctx, fake } = context(tokenDir);
+    assert.deepStrictEqual(await logoutWith({ key: "a" }, ctx, FAST), {
+      key: "a",
+      status: "not-found",
+      warnings: [],
+    });
+    assert.strictEqual(existsSync(mine), false);
+    assert.ok(existsSync(other));
+    assert.strictEqual(fake.calls.length, 0);
+    assert.ok(existsSync(fileOf(tokenDir, "b")));
+  });
+
+  test("logoutAll removes the temporary files of keys that have no file, and lists no login for them", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const orphans = [leftover(tokenDir, "a"), leftover(tokenDir, "c")];
+    assert.deepStrictEqual(await listLoginsWith({}, { tokenDir }, FAST), {
+      logins: [
+        {
+          key: "b",
+          url: "https://oc.example.com",
+          issuer: "https://idp.example.com",
+          clientId: "cli",
+          requestParameters: { scope: "openid offline_access" },
+          allowHttp: false,
+          identity: {
+            issuer: "https://idp.example.com",
+            subject: "sub-1",
+            username: "ann",
+          },
+        },
+      ],
+      unreadable: [],
+    });
+    const { ctx } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, FAST);
+    assert.deepStrictEqual(
+      entries.map((e) => e.key),
+      ["b"],
+    );
+    assert.deepStrictEqual(
+      orphans.map((f) => existsSync(f)),
+      [false, false],
+    );
+    assert.deepStrictEqual(readdirSync(tokenDir), []);
+  });
+
+  test("the removal of an orphan temporary file waits for the lock of the key", async () => {
+    const tokenDir = freshTokenDir();
+    mkdirSync(tokenDir, { mode: 0o700 });
+    const orphan = leftover(tokenDir, "a");
+    const { ctx } = context(tokenDir);
+    const contended = deferred();
+    const release = deferred();
+    const holder = withLoginLock(
+      { tokenDir },
+      ownerOf("a"),
+      () => release.promise,
+      FAST,
+    );
+    const slow = {
+      ...FAST,
+      lockTimeoutMs: 60,
+      onLockContended: () => contended.resolve(),
+    };
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, slow),
+      (e) => isAuthError(e) && e.code === "lock-timeout",
+    );
+    await contended.promise;
+    assert.ok(existsSync(orphan));
+    const { entries } = await logoutAllWith({}, ctx, slow);
+    assert.strictEqual(entries.length, 1);
+    const [entry] = entries;
+    assert.ok(
+      entry?.status === "failed" && entry.error.code === "lock-timeout",
+    );
+    assert.ok(existsSync(orphan));
+    release.resolve();
+    await holder;
+  });
+
+  test("a missing directory stays missing", async () => {
+    const tokenDir = freshTokenDir();
+    const { ctx } = context(tokenDir);
+    await logoutAllWith({}, ctx, FAST);
+    await logoutWith({ key: "a" }, ctx, FAST);
+    assert.strictEqual(existsSync(tokenDir), false);
+  });
+
   test("a call that lost its lock does not remove the file", async () => {
     const tokenDir = freshTokenDir();
     await saveLogin({ tokenDir }, loginFile("a"));
