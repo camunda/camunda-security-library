@@ -101,3 +101,27 @@ describe("exchangeCode: cancel and an oversized answer", () => {
     );
   });
 });
+
+describe("exchangeCode: the time of issue", () => {
+  test("a slow answer does not make the token live longer: the time is read before the request", async () => {
+    let now = 1_000_000;
+    const slow = (() => {
+      // The endpoint needs 30 s to answer.
+      now += 30_000;
+      return Promise.resolve(
+        Response.json({
+          access_token: "a",
+          token_type: "Bearer",
+          expires_in: 60,
+        }),
+      );
+    }) as typeof fetch;
+    const tokens = await exchangeCode(
+      EXCHANGE,
+      { fetch: slow, now: () => now },
+      60_000,
+    );
+    assert.strictEqual(tokens.obtainedAt, 1_000_000);
+    assert.strictEqual(tokens.expiresAt, 1_000_000 + 60_000);
+  });
+});
