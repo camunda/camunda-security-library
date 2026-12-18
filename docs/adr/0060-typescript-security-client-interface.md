@@ -35,7 +35,7 @@ Which functions, which data and which errors does the package expose?
 
 **D2. The key is the only handle of the host, and the key is opaque to the client.** `login` returns the key. The host stores only the key, for example with its profile. The package has no object that the host keeps. A stored login is the stored data of one key. Any string is a valid key, also the empty text. The host can give its own key. Without a key from the host, the key is the issuer, the client ID and all request parameters. c8ctl uses the ID of the profile as the key, and its own key for Hub.
 
-**D3. The token file of a key holds all data for later calls.** The name of the file is the SHA-256 hash of the UTF-8 bytes of the key. A key can have an unpaired surrogate, so it is not well-formed UTF-16. For such a key, the package hashes a different byte form that loses no data. Thus two keys never share a file. The file also holds the key itself. The file holds:
+**D3. The token file of a key holds all data for later calls.** The name of the file is the SHA-256 hash of the UTF-8 bytes of the key. A key can have an unpaired surrogate, so it is not well-formed UTF-16. For such a key, the package hashes the byte 0xFF, then the UTF-16LE bytes of the key. This form loses no data. UTF-8 never contains the byte 0xFF, so this form never equals the UTF-8 bytes of another key. Thus two keys never share a file. The file also holds the key itself. The file holds:
 
 - The component URL, the issuer and the client ID.
 - The request parameters.
