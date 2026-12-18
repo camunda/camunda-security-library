@@ -22,9 +22,9 @@ name: security-client
 #   schemas/camunda-auth/ or of this workflow. Otherwise the jobs are skipped. A manual run always
 #   runs everything on all three systems.
 #
-# Later: the integration tests with Keycloak in a container (issue #927) get their own job here.
-# They run on Linux only, because the GitHub-hosted runners for macOS and Windows have no Docker.
-# Add the job to the `needs` list of `security-client-gate`.
+# The integration test (job `integration-test`) logs in against Keycloak in a container. It runs on
+# Linux only (Node 24), because the GitHub-hosted runners for macOS and Windows have no Docker. It
+# runs whenever the unit tests run, and `security-client-gate` waits for it.
 
 on:
   pull_request:
@@ -94,7 +94,7 @@ jobs:
           # Files whose change can break on macOS or Windows: the token store, the lock and the
           # file paths, the package and build files, the tests, and this workflow file (so that a
           # change of the matrix tests itself).
-          PLATFORM_SENSITIVE='^(typescript/security-client/(src/store/|src/services/|src/oidc/|src/internal/|src/defaults\.ts$|package(-lock)?\.json$|tests/|tsup\.config\.ts$|tsconfig[^/]*\.json$)|\.github/workflows/security-client\.yml$)'
+          PLATFORM_SENSITIVE='^(typescript/security-client/(src/store/|src/services/|src/oidc/|src/internal/|src/loopback/|src/defaults\.ts$|package(-lock)?\.json$|tests/|tsup\.config\.ts$|tsconfig[^/]*\.json$)|\.github/workflows/security-client\.yml$)'
           # Use here-strings, not "echo | grep -q": with pipefail, grep -q can end the pipe early and
           # echo then fails with SIGPIPE on a long file list, which reads as "no match".
           changed=true
@@ -157,11 +157,29 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  integration-test:
+    name: Integration test with Keycloak (Node 24 / ubuntu-latest)
+    needs: [select]
+    if: needs.select.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: typescript/security-client/package-lock.json
+      - run: npm ci
+      - run: npm run test:integration
+
   # The one check to require in the ruleset. It runs also when a job failed or the package did not
   # change. It does not run in a cancelled run, because a newer run reports the result.
   security-client-gate:
     name: security-client-gate
-    needs: [select, lint, unit-test]
+    needs: [select, lint, unit-test, integration-test]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -174,8 +192,9 @@ jobs:
           SELECT: ${{ needs.select.result }}
           LINT: ${{ needs.lint.result }}
           UNIT_TEST: ${{ needs.unit-test.result }}
+          INTEGRATION_TEST: ${{ needs.integration-test.result }}
         run: |
-          echo "changed=$CHANGED select=$SELECT lint=$LINT unit-test=$UNIT_TEST"
+          echo "changed=$CHANGED select=$SELECT lint=$LINT unit-test=$UNIT_TEST integration-test=$INTEGRATION_TEST"
           if [ "$SELECT" != "success" ]; then
             echo "::error::The selection job did not succeed: $SELECT"
             exit 1
@@ -185,7 +204,7 @@ jobs:
           else
             expected=skipped
           fi
-          for result in "$LINT" "$UNIT_TEST"; do
+          for result in "$LINT" "$UNIT_TEST" "$INTEGRATION_TEST"; do
             if [ "$result" != "$expected" ]; then
               echo "::error::A job ended with '$result'. Expected '$expected'."
               exit 1
