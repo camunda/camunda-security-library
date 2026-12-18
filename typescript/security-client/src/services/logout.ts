@@ -98,7 +98,7 @@ async function logoutFile(
         const warning = unreadableWarning(key, ctx);
         // The host can cancel in the warning callback. A cancelled call must keep the file.
         throwIfAborted(ctx.signal);
-        await removeLogin(lock, hash, internals);
+        await removeLogin(lock, hash, internals, ctx.signal);
         return [warning];
       }
       if (
@@ -114,7 +114,7 @@ async function logoutFile(
       const warnings = await revoke(current.file, ctx, internals, lock);
       // The host can cancel in the warning callback. A cancelled call must keep the file.
       throwIfAborted(ctx.signal);
-      await removeLogin(lock, hash, internals);
+      await removeLogin(lock, hash, internals, ctx.signal);
       return warnings;
     },
     internals,

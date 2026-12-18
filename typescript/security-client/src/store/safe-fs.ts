@@ -40,7 +40,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, normalize, posix, win32 } from "node:path";
 import { AuthError } from "../errors.ts";
-import { sleep } from "../internal/abort.ts";
+import { sleep, throwIfAborted } from "../internal/abort.ts";
 import { MAX_BODY_BYTES } from "../internal/http.ts";
 import { codeOf } from "../internal/plain.ts";
 import type { ResolvedInternals } from "./internals.ts";
@@ -438,6 +438,7 @@ export async function removeTempFiles(
   lock: HeldLock,
   hash: string,
   platform: Platform,
+  signal?: AbortSignal,
 ): Promise<void> {
   lock.assertHeld();
   const prefix = `.${hash}.json.`;
@@ -449,7 +450,7 @@ export async function removeTempFiles(
   }
   for (const name of names) {
     if (name.startsWith(prefix) && name.endsWith(".tmp")) {
-      await removeTempFile(lock, join(lock.dir, name), platform);
+      await removeTempFile(lock, join(lock.dir, name), platform, signal);
     }
   }
 }
@@ -458,6 +459,7 @@ async function removeTempFile(
   lock: HeldLock,
   path: string,
   platform: Platform,
+  signal: AbortSignal | undefined,
 ): Promise<void> {
   try {
     await retryBusy(
@@ -466,7 +468,7 @@ async function removeTempFile(
         lock.assertHeld();
         unlinkSync(path);
       },
-      undefined,
+      signal,
     );
   } catch (cause) {
     if (cause instanceof AuthError) {
@@ -535,7 +537,8 @@ function removeQuietly(path: string): void {
 
 /**
  * Remove a file in the directory of the lock. A file that does not exist is not an error. The
- * function checks the lock right before the unlink, and again for each retry.
+ * function checks the lock and the signal right before the unlink, and again for each retry. A
+ * cancel gives `aborted` and the file stays.
  */
 export async function removeFile(
   lock: HeldLock,
@@ -549,6 +552,8 @@ export async function removeFile(
       platform,
       () => {
         lock.assertHeld();
+        // The host can cancel while the call waits. A cancelled call must keep the file.
+        throwIfAborted(signal);
         try {
           unlinkSync(file);
         } catch (cause) {
