@@ -165,6 +165,8 @@ export async function exchangeCode(
   }
   if (response.status >= 500) {
     discard(response);
+    // A cancel that came with the answer wins over the error of the IdP.
+    throwIfAborted(ctx.signal);
     throw failed(
       `The token endpoint answered with the status ${response.status}.`,
       response.status,

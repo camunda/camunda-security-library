@@ -36,4 +36,22 @@ describe("exchangeCode: cancel during the body read", () => {
       );
     });
   }
+
+  for (const status of [500, 503, 429]) {
+    test(`a cancel as an answer with the status ${status} arrives gives aborted`, async () => {
+      const controller = new AbortController();
+      const cancelling = (() => {
+        controller.abort();
+        return Promise.resolve(new Response("", { status }));
+      }) as typeof fetch;
+      await assert.rejects(
+        exchangeCode(
+          EXCHANGE,
+          { fetch: cancelling, signal: controller.signal },
+          60_000,
+        ),
+        (error) => isAuthError(error) && error.code === "aborted",
+      );
+    });
+  }
 });
