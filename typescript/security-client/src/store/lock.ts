@@ -62,8 +62,8 @@ import { failed, prepareDir, retryBusy, unsafe } from "./safe-fs.ts";
 export interface LockOwner {
   /** The SHA-256 of the key. It names the lock file. */
   hash: string;
-  /** The key, for the error `lock-timeout`. */
-  key: string;
+  /** The key, for the error `lock-timeout`. Missing when the key of the files is unknown. */
+  key?: string;
 }
 
 export const lockFileName = (hash: string): string => `${hash}.lock`;
@@ -297,6 +297,9 @@ function startHeartbeat(
   return timer;
 }
 
+const keyOf = (who: LockOwner): { key?: string } =>
+  who.key === undefined ? {} : { key: who.key };
+
 async function acquire(
   path: string,
   who: LockOwner,
@@ -320,7 +323,7 @@ async function acquire(
       throw new AuthError(
         "lock-timeout",
         "Another process holds the lock of this login, and it did not release the lock in time.",
-        { key: who.key, timeoutMs: env.lockTimeoutMs },
+        { ...keyOf(who), timeoutMs: env.lockTimeoutMs },
       );
     }
     await sleep(env.lockPollMs, signal);
@@ -362,7 +365,7 @@ function assertHeld(
     throw new AuthError(
       "lock-timeout",
       "This process lost the lock of the login. A holder that stops for too long, or a removal by another process at the wrong time, can cause this. The file stays as it is.",
-      { key: who.key, timeoutMs: env.staleLockMs },
+      { ...keyOf(who), timeoutMs: env.staleLockMs },
     );
   }
 }

@@ -231,7 +231,7 @@ export async function logoutAllWith(
  * Remove the temporary files that stay after the pass over the token files. They belong to keys
  * that have no token file, or whose token file is corrupt or newer. The function never touches a
  * token file. A temporary file is not a login, so only a failure makes an entry, and only when the
- * hash has no entry yet. The key is unknown, so the lock error names the hash.
+ * hash has no entry yet. The key is unknown, so the lock error has no key.
  */
 async function removeLeftoverTemps(
   entries: LogoutEntry[],
@@ -242,7 +242,7 @@ async function removeLeftoverTemps(
   for (const hash of listTempHashes(ctx, internals)) {
     throwIfAborted(ctx.signal);
     try {
-      await removeOrphanTempFiles(ctx, { hash, key: hash }, internals);
+      await removeOrphanTempFiles(ctx, { hash }, internals);
     } catch (error) {
       const failure = failedEntry(hash, error);
       if (!entries.some((entry) => entry.fileHash === hash)) {

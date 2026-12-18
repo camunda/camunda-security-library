@@ -12,6 +12,21 @@ export interface Identity {
   username?: string;
 }
 
+/** The input of `getAccessToken`. */
+export interface GetAccessTokenInput {
+  /** The key of the stored login. */
+  key: string;
+  /**
+   * Refresh the access token even if the stored one is still valid. Use it when a server answered
+   * `401` to a token that the package counts as valid. The target-URL checks, the lock of the key
+   * and the re-read of the token file under the lock apply as for any refresh. If another process
+   * stored a new access token while this call waited for the lock, the call returns that token
+   * and sends no request. Without a refresh token, the call fails with `login-required` and the
+   * reason `no-refresh-token`, as for an expired token. The default is `false`.
+   */
+  forceRefresh?: boolean;
+}
+
 export interface AccessTokenResult {
   accessToken: string;
   expiresAt: number;

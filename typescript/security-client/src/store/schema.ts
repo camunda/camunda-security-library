@@ -12,6 +12,12 @@ export interface StoredTokens {
   accessToken: string;
   /** Epoch milliseconds. */
   expiresAt: number;
+  /**
+   * When the package got these tokens, in epoch milliseconds. It is the time of the token
+   * answer. `expiresAt - obtainedAt` is the lifetime of the access token. Files of older versions
+   * of the package have no such field. The version of the file does not change for it.
+   */
+  obtainedAt?: number;
   refreshToken?: string;
   idToken?: string;
 }
@@ -68,6 +74,8 @@ function isTokens(v: unknown): v is StoredTokens {
     isText(v.accessToken) &&
     typeof v.expiresAt === "number" &&
     Number.isFinite(v.expiresAt) &&
+    (v.obtainedAt === undefined ||
+      (typeof v.obtainedAt === "number" && Number.isFinite(v.obtainedAt))) &&
     isOptionalText(v.refreshToken) &&
     isOptionalText(v.idToken)
   );

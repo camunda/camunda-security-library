@@ -119,6 +119,18 @@ answer or a 429 answer gives `refresh-failed`. A 4xx answer with an OAuth `error
 `refresh-failed`. In each `refresh-failed` case, the stored tokens stay. If a token response has no `expires_in`,
 the package uses the `exp` claim of the access token, or 60 seconds if the token has none.
 
+A stored access token is valid while more than a margin is left. The margin is the smaller of
+30 seconds and half of the lifetime of the token. The lifetime is the expiry minus the time that
+the package got the token (`obtainedAt` in the token file). A token with a life of 20 seconds is
+refreshed when 10 seconds is left. A token file without `obtainedAt`, for example one of an older
+version of the package, uses the margin of 30 seconds.
+
+`getAccessToken` has the input `forceRefresh`. If it is `true`, the call refreshes even if the
+stored access token is valid. Use it when a server answered `401` to a token that the package
+counts as valid. The call takes the lock of the key and reads the file again. If another process
+stored a new access token while the call waited, the call returns that token and sends no request.
+Without a refresh token, the call gives `login-required` with the reason `no-refresh-token`.
+
 The host signal (`signal`) is checked before the refresh request is sent and after the new tokens
 are written. In between, it does not cancel the request: only the time limit of the request
 applies. A cancel during a refresh takes effect when the request ends, after at most the time
