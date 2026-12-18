@@ -38,7 +38,12 @@ import {
   openIdConfiguration,
   session,
 } from "../helpers/fake-idp.ts";
-import { freshTokenDir, loginFile, posixOnly } from "../helpers/store.ts";
+import {
+  freshTokenDir,
+  loginFile,
+  posixOnly,
+  writeRaw,
+} from "../helpers/store.ts";
 
 const KEY = "profile-1";
 const FAST: LoginInternals = { lockPollMs: 2, lockTimeoutMs: 200 };
@@ -734,6 +739,39 @@ describe("login: a login for an existing key", () => {
       (await listLoginsWith({}, t.ctx, FAST)).logins.length,
       0,
     );
+  });
+
+  test("a file of another key under the name of this key stops login({ url, key }) before the browser opens", async () => {
+    const tokenDir = freshTokenDir();
+    const path = writeRaw(
+      tokenDir,
+      KEY,
+      JSON.stringify(loginFile("another-key")),
+    );
+    const before = readFileSync(path, "utf8");
+    const fake = fakeIdp();
+    let opened = 0;
+    const t = await run(fake, undefined, {
+      tokenDir,
+      browser: () => {
+        opened += 1;
+        return Promise.resolve();
+      },
+    });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "storage-failed");
+    assert.strictEqual(error.details.operation, "write");
+    assert.strictEqual(error.details.systemCode, "EEXIST");
+    assert.strictEqual(opened, 0);
+    assert.ok(!fake.calls.some((c) => c.url.includes("/auth")));
+    assert.strictEqual(readFileSync(path, "utf8"), before);
+  });
+
+  test("login({ key }) on a file of another key under its name gives login-required", async () => {
+    const tokenDir = freshTokenDir();
+    writeRaw(tokenDir, KEY, JSON.stringify(loginFile("another-key")));
+    const t = await run(fakeIdp(), { key: KEY }, { tokenDir });
+    assert.strictEqual((await rejection(t.call())).code, "login-required");
   });
 
   test("a cancel while the save finishes gives aborted, and the browser gets the error page", async () => {
