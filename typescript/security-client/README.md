@@ -116,8 +116,18 @@ A refresh has these results. The status of the answer decides first. A network e
 answer or a 429 answer gives `refresh-failed`. A 4xx answer with an OAuth `error` gives
 `login-required` with the reason `refresh-rejected`. A 4xx answer with no OAuth `error` gives
 `refresh-failed`. A 2xx answer with a body that is not a valid token response also gives
-`refresh-failed`. In each `refresh-failed` case, the stored tokens stay. If a token response has no `expires_in`,
-the package uses the `exp` claim of the access token, or 60 seconds if the token has none.
+`refresh-failed`. In these cases, the stored tokens stay unchanged.
+
+Two `refresh-failed` cases are different. In both, the IdP sent a complete and valid token
+response, and the package stores the new tokens before it reports the error. The IdP can rotate
+the refresh token, so the stored refresh token can be a new one. The first case is a response
+that did not end before the time limit, although all of its bytes arrived. The second case is a
+response whose access token has already expired. In the second case, the response has no
+`expires_in`, and the `exp` claim of the access token is in the past. A call after the error
+uses the stored tokens.
+
+If a token response has no `expires_in`, the package uses the `exp` claim of the access token,
+or 60 seconds if the token has none.
 
 A stored access token is valid while more than a margin is left. The margin is the smaller of
 30 seconds and half of the lifetime of the token. The lifetime is the expiry minus the time that
