@@ -10,6 +10,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { plainText } from "../internal/plain.ts";
 import { oauthErrorOf } from "../oidc/oauth-error.ts";
 import { ERROR_PAGE, NOT_FOUND_PAGE, SUCCESS_PAGE } from "./pages.ts";
 
@@ -42,12 +43,6 @@ export interface LoopbackListener {
    */
   close(): Promise<void>;
 }
-
-const MAX_ERROR_TEXT = 200;
-
-/** The text of the IdP for display: no control characters, and not too long. */
-export const plainText = (text: string): string =>
-  text.replace(/\p{Cc}/gu, "").slice(0, MAX_ERROR_TEXT);
 
 const sameText = (a: string, b: string): boolean => {
   const x = Buffer.from(a);
