@@ -323,6 +323,18 @@ describe("getAccessToken: the answer of the IdP", () => {
       { key: KEY, status: 503 },
     ],
     [
+      "300 with invalid_grant",
+      () => jsonResponse({ error: "invalid_grant" }, 300),
+      "refresh-failed",
+      { key: KEY, status: 300 },
+    ],
+    [
+      "302 with invalid_grant",
+      () => jsonResponse({ error: "invalid_grant" }, 302),
+      "refresh-failed",
+      { key: KEY, status: 302 },
+    ],
+    [
       "429 with invalid_grant",
       () => jsonResponse({ error: "invalid_grant" }, 429),
       "refresh-failed",
