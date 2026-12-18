@@ -28,6 +28,7 @@ import {
   removeTempFiles,
   requirePrivate,
   requireTrustedAncestor,
+  stripTrailingSeparators,
 } from "../../src/store/safe-fs.ts";
 import {
   freshTokenDir,
@@ -676,6 +677,46 @@ describe("token directory path", () => {
       assert.deepStrictEqual(readdirSync(join(b, "tokens")), []);
     },
   );
+
+  test(
+    "a token directory that is a link is refused with a trailing slash too",
+    posixOnly,
+    async (t) => {
+      const root = tempRoot();
+      const real = join(root, "real");
+      mkdirSync(real, { mode: 0o700 });
+      const link = join(root, "link");
+      try {
+        symlinkSync(real, link, "dir");
+      } catch {
+        t.skip("the system does not let this user create a directory symlink");
+        return;
+      }
+      for (const tokenDir of [`${link}/`, `${link}//`, `${link}/./`]) {
+        expectAuthError(
+          () => readLogin({ tokenDir }, hashOf(KEY)),
+          "storage-unsafe",
+          { reason: "symlink", path: link },
+        );
+        await assert.rejects(
+          saveLogin({ tokenDir }, loginFile(KEY)),
+          (e) => isAuthError(e) && e.code === "storage-unsafe",
+        );
+      }
+      assert.deepStrictEqual(readdirSync(real), []);
+    },
+  );
+
+  test("a trailing separator is dropped, and a root path stays", () => {
+    assert.strictEqual(stripTrailingSeparators("/a/b//", "linux"), "/a/b");
+    assert.strictEqual(stripTrailingSeparators("/", "linux"), "/");
+    assert.strictEqual(stripTrailingSeparators("//", "linux"), "/");
+    assert.strictEqual(stripTrailingSeparators("C:\\", "win32"), "C:\\");
+    assert.strictEqual(
+      stripTrailingSeparators("C:\\a\\b\\", "win32"),
+      "C:\\a\\b",
+    );
+  });
 
   test("a path with .. is used in its normal form for the checks and for the files", async () => {
     const root = tempRoot();

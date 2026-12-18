@@ -38,7 +38,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, normalize } from "node:path";
+import { dirname, isAbsolute, join, normalize, posix, win32 } from "node:path";
 import { AuthError } from "../errors.ts";
 import { sleep } from "../internal/abort.ts";
 import { codeOf } from "../internal/plain.ts";
@@ -133,6 +133,22 @@ export function requirePrivate(
 }
 
 /**
+ * Remove the trailing separators of a path, but not the root. On POSIX, a path with a trailing
+ * slash makes the system follow a link in the last part, so the check for a link would miss it.
+ * `normalize("/a/b//")` is `/a/b/`, so the slash must go before `lstat`. The root stays: `/`, or
+ * `C:\` on Windows.
+ */
+export function stripTrailingSeparators(
+  path: string,
+  platform: string,
+): string {
+  const separators = platform === "win32" ? /[\\/]+$/ : /\/+$/;
+  const root = (platform === "win32" ? win32 : posix).parse(path).root;
+  const stripped = path.replace(separators, "");
+  return stripped.length < root.length ? root : stripped;
+}
+
+/**
  * Check one ancestor of the canonical directory. Another user who can write to an ancestor could
  * rename the directory away and put their own in its place. An ancestor must belong to root or to
  * the current user. Other users must not write to it, unless it has the sticky bit (as `/tmp`).
@@ -220,7 +236,7 @@ export function prepareDir(
     // is no error code for a bad argument, so this is `storage-failed` with the code EINVAL.
     throw failed(given, operation, { code: "EINVAL" });
   }
-  const dir = normalize(given);
+  const dir = stripTrailingSeparators(normalize(given), platform.platform);
   if (create) {
     createDir(dir, operation);
   }
