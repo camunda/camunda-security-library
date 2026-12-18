@@ -95,8 +95,9 @@ function isTokenFile(v: Plain): boolean {
     isOptionalText(v.revocationEndpoint) &&
     isTextArray(v.acceptedAudiences) &&
     typeof v.allowHttp === "boolean" &&
+    // The range check belongs to the login (`port-unavailable`). Other calls ignore the port.
     (v.port === undefined ||
-      (Number.isInteger(v.port) && (v.port as number) > 0)) &&
+      (typeof v.port === "number" && Number.isFinite(v.port))) &&
     isIdentity(v.identity) &&
     isTokens(v.tokens)
   );
