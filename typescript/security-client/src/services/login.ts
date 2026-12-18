@@ -37,7 +37,8 @@ import {
   type TokenFile,
 } from "../store/index.ts";
 import { resolveInternals } from "../store/internals.ts";
-import type { LoginInput, LoginResult, RequestParameters } from "../types.ts";
+import { FILE_VERSION } from "../store/schema.ts";
+import type { LoginInput, LoginResult } from "../types.ts";
 import { requireLogin } from "./get-access-token.ts";
 
 /** How long the user has to finish the login at the IdP. */
@@ -55,20 +56,7 @@ export interface LoginInternals extends StoreInternals {
 type LoginContext = AuthContext;
 
 /** Everything that the browser step needs. It comes from discovery or from the stored login. */
-interface Target {
-  key: string;
-  url: string;
-  issuer: string;
-  clientId: string;
-  requestParameters: RequestParameters;
-  acceptedAudiences: string[];
-  authorizationEndpoint: string;
-  tokenEndpoint: string;
-  revocationEndpoint?: string;
-  issParameterSupported: boolean;
-  allowHttp: boolean;
-  port?: number;
-}
+type Target = Omit<TokenFile, "version" | "identity" | "tokens">;
 
 /** A fixed port must be an integer from 1 to 65535. Else no port is free for the login. */
 function assertValidPort(port: number | undefined): void {
@@ -170,22 +158,8 @@ function targetFromStore(
   assertSecureUrl(file.authorizationEndpoint, "issuer", file.allowHttp);
   assertSecureUrl(file.tokenEndpoint, "issuer", file.allowHttp);
   assertHostAllowed(file.url, file.issuer, ctx.allowedHosts);
-  return {
-    key,
-    url: file.url,
-    issuer: file.issuer,
-    clientId: file.clientId,
-    requestParameters: file.requestParameters,
-    acceptedAudiences: file.acceptedAudiences,
-    authorizationEndpoint: file.authorizationEndpoint,
-    tokenEndpoint: file.tokenEndpoint,
-    ...(file.revocationEndpoint === undefined
-      ? {}
-      : { revocationEndpoint: file.revocationEndpoint }),
-    issParameterSupported: file.issParameterSupported === true,
-    allowHttp: file.allowHttp,
-    ...(file.port === undefined ? {} : { port: file.port }),
-  };
+  const { version, identity, tokens, ...target } = file;
+  return target;
 }
 
 async function openBrowser(
@@ -412,22 +386,11 @@ function toTokenFile(
   tokens: TokenFile["tokens"],
   identity: TokenFile["identity"],
 ): TokenFile {
+  const { issParameterSupported, ...rest } = target;
   return {
-    version: 1,
-    key: target.key,
-    url: target.url,
-    issuer: target.issuer,
-    clientId: target.clientId,
-    requestParameters: target.requestParameters,
-    authorizationEndpoint: target.authorizationEndpoint,
-    tokenEndpoint: target.tokenEndpoint,
-    ...(target.revocationEndpoint === undefined
-      ? {}
-      : { revocationEndpoint: target.revocationEndpoint }),
-    ...(target.issParameterSupported ? { issParameterSupported: true } : {}),
-    acceptedAudiences: target.acceptedAudiences,
-    allowHttp: target.allowHttp,
-    ...(target.port === undefined ? {} : { port: target.port }),
+    version: FILE_VERSION,
+    ...rest,
+    ...(issParameterSupported === true ? { issParameterSupported: true } : {}),
     identity,
     tokens,
   };

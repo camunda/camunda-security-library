@@ -112,6 +112,47 @@ function isTokenFile(v: Plain): boolean {
 }
 
 /**
+ * Copy the known fields only, so that an extra property of a file never reaches a reader, and a
+ * rewrite of the file never writes it back.
+ */
+function knownFields(file: TokenFile): TokenFile {
+  const { issuer, subject, username } = file.identity;
+  const { accessToken, expiresAt, obtainedAt, refreshToken, idToken } =
+    file.tokens;
+  return {
+    version: FILE_VERSION,
+    key: file.key,
+    url: file.url,
+    issuer: file.issuer,
+    clientId: file.clientId,
+    requestParameters: file.requestParameters,
+    authorizationEndpoint: file.authorizationEndpoint,
+    tokenEndpoint: file.tokenEndpoint,
+    ...(file.revocationEndpoint === undefined
+      ? {}
+      : { revocationEndpoint: file.revocationEndpoint }),
+    ...(file.issParameterSupported === undefined
+      ? {}
+      : { issParameterSupported: file.issParameterSupported }),
+    acceptedAudiences: file.acceptedAudiences,
+    allowHttp: file.allowHttp,
+    ...(file.port === undefined ? {} : { port: file.port }),
+    identity: {
+      issuer,
+      subject,
+      ...(username === undefined ? {} : { username }),
+    },
+    tokens: {
+      accessToken,
+      expiresAt,
+      ...(obtainedAt === undefined ? {} : { obtainedAt }),
+      ...(refreshToken === undefined ? {} : { refreshToken }),
+      ...(idToken === undefined ? {} : { idToken }),
+    },
+  };
+}
+
+/**
  * Check the text of a token file. A `version` above {@link FILE_VERSION} is reported before the
  * rest is read, because a newer file can have another shape. Any other problem is `invalid`. A
  * newer file and an invalid file keep their `key`, if they have a text one.
@@ -138,13 +179,7 @@ export function parseTokenFile(text: string): ParsedTokenFile {
       ? { kind: "invalid", key: value.key }
       : { kind: "invalid" };
   }
-  const file = value as unknown as TokenFile;
-  const { issuer, subject, username } = file.identity;
-  // Copy the known fields only, so that an extra property of a file never reaches a reader.
-  const identity: Identity = {
-    issuer,
-    subject,
-    ...(username === undefined ? {} : { username }),
-  };
-  return { kind: "ok", file: { ...file, identity } };
+  // Copy the known fields only, so that an extra property of a file never reaches a reader, and a
+  // rewrite of the file never writes it back.
+  return { kind: "ok", file: knownFields(value as unknown as TokenFile) };
 }
