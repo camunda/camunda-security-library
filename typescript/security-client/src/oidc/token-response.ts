@@ -6,14 +6,14 @@ import { expiryOf } from "./expiry.ts";
 const isOptionalText = (value: unknown): value is string | undefined =>
   value === undefined || typeof value === "string";
 
-/** The tokens of a token response, with the time of the answer as `obtainedAt`. */
+/** The tokens of a token response, with the time of the token request as `obtainedAt`. */
 export type ParsedTokens = StoredTokens & { obtainedAt: number };
 
 /**
  * The tokens of a 2xx answer, or `undefined` when the body is not a token response. The access
  * token must be a non-empty text with a usable expiry. A `token_type`, if present, must be
  * `Bearer` in any letter case. An empty refresh token or ID token counts as absent. `obtainedAt`
- * is `now`, the time of the answer.
+ * is `now`, the time when the caller sent the token request (not the time of the answer).
  */
 export function parseTokenResponse(
   body: unknown,
