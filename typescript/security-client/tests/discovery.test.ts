@@ -963,7 +963,9 @@ describe("discovery: skip rule", () => {
     );
     assert.doesNotMatch(JSON.stringify(error.details), /secret/);
     assert.deepStrictEqual(
-      (error.details as { clients: { id: string }[] }).clients.map((c) => c.id),
+      (
+        error.details as { clients: { discoveryClientId: string }[] }
+      ).clients.map((c) => c.discoveryClientId),
       ["a", "c"],
     );
   });
