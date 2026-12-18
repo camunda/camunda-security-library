@@ -58,11 +58,10 @@ async function readJson(
   response: Response,
   signal: AbortSignal | undefined,
   key: string,
-  host?: AbortSignal,
 ): Promise<{ body: unknown; cutOff: boolean }> {
   let read: Awaited<ReturnType<typeof readLimitedBody>>;
   try {
-    read = await readLimitedBody(response, signal, host);
+    read = await readLimitedBody(response, signal);
   } catch (cause) {
     throw refreshFailed(
       key,
@@ -163,6 +162,16 @@ function rejection(body: unknown, key: string, status: number): AuthError {
  * Exchange the refresh token for new tokens. The client is public: the request has the client ID
  * and no secret.
  *
+ * The host signal is checked before the send. After the send, it does not cancel the request:
+ * only the time limit `timeoutMs` bounds it. A cancel by the host during the request takes effect
+ * when the request ends, so after at most `timeoutMs`. The caller stores the tokens of a 2xx
+ * answer first, and then fails with `aborted`. The cost is a wait of up to `timeoutMs` for the
+ * cancel. The gain is that a cancel cannot lose the rotated refresh token.
+ *
+ * Residual risk: if the time limit fires in the same turn as a complete answer, the rotated
+ * refresh token can be lost. The effect is one extra login, as for a time limit just before the
+ * headers arrive.
+ *
  * @throws AuthError `refresh-failed`, `login-required` or `aborted`.
  */
 export async function refreshTokens(
@@ -182,7 +191,9 @@ export async function refreshTokens(
         refresh_token: refreshToken,
         client_id: login.clientId,
       },
-      ctx,
+      // The host signal does not cancel the request. Only the time limit bounds it. The caller
+      // checks the host signal again when the request has ended.
+      { fetch: ctx.fetch },
       timeoutMs,
     );
   } catch (cause) {
@@ -207,14 +218,13 @@ export async function refreshTokens(
   }
   if (status >= 200 && status < 300) {
     // A cancel by the host does not cut off this read. The answer can hold a rotated refresh
-    // token, and the caller must store it. The caller checks for the cancel after the write. The
-    // same holds for a complete answer that the time limit cut off: the caller stores it first.
+    // token, and the caller must store it. The caller checks for the cancel after the write. A
+    // complete answer that the time limit cut off is stored first too.
     try {
       const { body, cutOff } = await readJson(
         answer.response,
         answer.signal,
         key,
-        ctx.signal,
       );
       const tokens = readTokens(body, status, key, (ctx.now ?? Date.now)());
       return cutOff
@@ -226,15 +236,14 @@ export async function refreshTokens(
       throw error;
     }
   }
-  const signal = ctx.signal
-    ? AbortSignal.any([answer.signal, ctx.signal])
-    : answer.signal;
-  const { body, cutOff } = await readJson(answer.response, signal, key).catch(
-    (error: unknown) => {
-      throwIfAborted(ctx.signal);
-      throw error;
-    },
-  );
+  const { body, cutOff } = await readJson(
+    answer.response,
+    answer.signal,
+    key,
+  ).catch((error: unknown) => {
+    throwIfAborted(ctx.signal);
+    throw error;
+  });
   throwIfAborted(ctx.signal);
   if (cutOff) {
     throw cutOffError(key, status);

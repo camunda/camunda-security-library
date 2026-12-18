@@ -12,6 +12,10 @@
  * that sleeps) can lose its lock. At worst one refresh token is used twice, and the user logs in
  * again. The file never becomes corrupt, never holds foreign data, and nothing leaks.
  *
+ * Cancel rule: the host signal does not cancel a refresh request after the send. The caller waits,
+ * and the lock stays held for the whole request and the write. A cancel by the host takes effect
+ * after at most the time limit of the request (see `refreshTokens`).
+ *
  * Each lock holds a random owner ID.
  *
  * Heartbeat: the holder sets the modification time of its lock file to the current time every
