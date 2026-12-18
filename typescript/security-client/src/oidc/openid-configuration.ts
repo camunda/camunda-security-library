@@ -15,6 +15,11 @@ export interface OpenIdConfiguration {
   tokenEndpoint: string;
   /** The IdP may have none, or the package drops one that it must not use. */
   revocationEndpoint?: string;
+  /**
+   * `authorization_response_iss_parameter_supported` is the boolean `true` (RFC 9207, section 3).
+   * Then the callback of the IdP always has an `iss`.
+   */
+  issParameterSupported: boolean;
 }
 
 type ConfigContext = Pick<AuthContext, "fetch" | "signal">;
@@ -126,6 +131,8 @@ export async function readOpenIdConfiguration(
   return {
     authorizationEndpoint: authorization,
     tokenEndpoint: token,
+    issParameterSupported:
+      body.authorization_response_iss_parameter_supported === true,
     ...(revocation !== undefined && secure(revocation, allowHttp)
       ? { revocationEndpoint: revocation }
       : {}),

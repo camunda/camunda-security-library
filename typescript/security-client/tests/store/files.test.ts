@@ -186,6 +186,10 @@ describe("token file: unreadable, newer, corrupt", () => {
       JSON.stringify({ ...loginFile(KEY), allowHttp: "yes" }),
     ],
     [
+      "a file with a text issParameterSupported",
+      JSON.stringify({ ...loginFile(KEY), issParameterSupported: "true" }),
+    ],
+    [
       "a file with version 0",
       JSON.stringify({ ...loginFile(KEY), version: 0 }),
     ],

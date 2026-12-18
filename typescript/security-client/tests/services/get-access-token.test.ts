@@ -264,6 +264,13 @@ describe("getAccessToken: refresh", () => {
     assert.deepStrictEqual(events, [{ type: "progress", phase: "refresh" }]);
   });
 
+  test("a refresh keeps the flag that says the IdP sends iss", async () => {
+    const tokenDir = await setup(expired({ issParameterSupported: true }));
+    await (await call(tokenDir, () => ok())).run();
+    const read = readLogin({ tokenDir }, ownerOf(KEY).hash);
+    assert.ok(read.kind === "ok" && read.file.issParameterSupported === true);
+  });
+
   test("the file gets the new access token and keeps the other tokens", async () => {
     const tokenDir = await setup();
     await (await call(tokenDir, () => ok())).run();

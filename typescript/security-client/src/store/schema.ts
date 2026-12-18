@@ -34,6 +34,11 @@ export interface TokenFile {
   tokenEndpoint: string;
   /** The IdP may have none. Then a logout cannot revoke the token. */
   revocationEndpoint?: string;
+  /**
+   * The IdP said that it sends `iss` in each callback (RFC 9207). Then a callback with no `iss`
+   * is refused. A file with no value means that the IdP did not say so.
+   */
+  issParameterSupported?: boolean;
   acceptedAudiences: string[];
   allowHttp: boolean;
   port?: number;
@@ -93,6 +98,8 @@ function isTokenFile(v: Plain): boolean {
     isText(v.authorizationEndpoint) &&
     isText(v.tokenEndpoint) &&
     isOptionalText(v.revocationEndpoint) &&
+    (v.issParameterSupported === undefined ||
+      typeof v.issParameterSupported === "boolean") &&
     isTextArray(v.acceptedAudiences) &&
     typeof v.allowHttp === "boolean" &&
     // The range check belongs to the login (`port-unavailable`). Other calls ignore the port.

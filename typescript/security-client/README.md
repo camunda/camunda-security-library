@@ -145,9 +145,11 @@ await login({ key: "my-profile", prompt: "login" }, ctx);
 - The package checks the issuer of the callback before it sends the code to the token endpoint
   (RFC 9207, the mix-up attack). If the callback has an `iss` parameter, it must equal the issuer
   of the login. Else the error is `token-mismatch` with the reason `issuer-mismatch`. If the
-  callback has no `iss`, the authorization endpoint and the token endpoint must have the same
-  origin as the issuer. Else the error is `token-mismatch` with the reason `issuer-unverified`.
-  In both cases the package sends no request to the token endpoint. An IdP that has its token
+  callback has no `iss`, the error is `token-mismatch` with the reason `issuer-unverified` if the
+  OpenID configuration of the IdP has `authorization_response_iss_parameter_supported: true`
+  (RFC 9207, section 2.4). The package stores this fact in the token file, so `login({ key })`
+  uses it too. If the IdP does not say so, the authorization endpoint and the token endpoint must
+  have the same origin as the issuer. Else the error is the same. In all these cases the package sends no request to the token endpoint. An IdP that has its token
   endpoint on another host must send `iss`.
 - A login for an existing key replaces the stored login only after the new token passes the check.
   A failed login leaves the stored login as it was.
