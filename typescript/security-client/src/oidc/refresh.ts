@@ -2,7 +2,7 @@
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
-import { discard, postForm, readLimitedText } from "../internal/http.ts";
+import { discard, postForm, readLimitedBody } from "../internal/http.ts";
 import { isPlain } from "../internal/plain.ts";
 import type { TokenFile } from "../store/schema.ts";
 import { expiryOf } from "./expiry.ts";
@@ -14,6 +14,12 @@ export interface RefreshedTokens {
   /** Only when the IdP sends a new one. */
   refreshToken?: string;
   idToken?: string;
+  /**
+   * Set when the answer was complete and valid, but the stream did not end before the time limit.
+   * The caller stores the tokens first, because the answer can hold a rotated refresh token, and
+   * then throws this error.
+   */
+  lateFailure?: AuthError<"refresh-failed">;
 }
 
 type RefreshContext = Pick<AuthContext, "fetch" | "signal" | "now">;
@@ -37,18 +43,29 @@ const refreshFailed = (
     cause === undefined ? undefined : { cause },
   );
 
+const cutOffError = (
+  key: string,
+  status: number,
+): AuthError<"refresh-failed"> =>
+  refreshFailed(
+    key,
+    "The answer of the token endpoint did not end before the time limit.",
+    status,
+  );
+
 /**
  * Read the JSON body. A body that is not JSON gives `undefined`. A body that cannot be read, or
- * that is too large, gives `refresh-failed`.
+ * that is too large, gives `refresh-failed`. `cutOff` is true when the time limit or a cancel
+ * ended the read early. The body is then what was read so far.
  */
 async function readJson(
   response: Response,
   signal: AbortSignal | undefined,
   key: string,
-): Promise<unknown> {
-  let text: string | undefined;
+): Promise<{ body: unknown; cutOff: boolean }> {
+  let read: Awaited<ReturnType<typeof readLimitedBody>>;
   try {
-    text = await readLimitedText(response, signal);
+    read = await readLimitedBody(response, signal);
   } catch (cause) {
     throw refreshFailed(
       key,
@@ -57,7 +74,7 @@ async function readJson(
       cause,
     );
   }
-  if (text === undefined) {
+  if (read.text === undefined) {
     throw refreshFailed(
       key,
       "The answer of the token endpoint is too large.",
@@ -65,10 +82,10 @@ async function readJson(
     );
   }
   try {
-    return JSON.parse(text);
+    return { body: JSON.parse(read.text), cutOff: read.cutOff };
   } catch {
     // No cause: the message of a JSON error holds a part of the response text.
-    return undefined;
+    return { body: undefined, cutOff: read.cutOff };
   }
 }
 
@@ -186,19 +203,30 @@ export async function refreshTokens(
   }
   if (status >= 200 && status < 300) {
     // A cancel by the host does not cut off this read. The answer can hold a rotated refresh
-    // token, and the caller must store it. The caller checks for the cancel after the write.
-    const body = await readJson(answer.response, answer.signal, key);
-    return readTokens(body, status, key, (ctx.now ?? Date.now)());
+    // token, and the caller must store it. The caller checks for the cancel after the write. The
+    // same holds for a complete answer that the time limit cut off: the caller stores it first.
+    const { body, cutOff } = await readJson(
+      answer.response,
+      answer.signal,
+      key,
+    );
+    const tokens = readTokens(body, status, key, (ctx.now ?? Date.now)());
+    return cutOff
+      ? { ...tokens, lateFailure: cutOffError(key, status) }
+      : tokens;
   }
   const signal = ctx.signal
     ? AbortSignal.any([answer.signal, ctx.signal])
     : answer.signal;
-  const body = await readJson(answer.response, signal, key).catch(
+  const { body, cutOff } = await readJson(answer.response, signal, key).catch(
     (error: unknown) => {
       throwIfAborted(ctx.signal);
       throw error;
     },
   );
   throwIfAborted(ctx.signal);
+  if (cutOff) {
+    throw cutOffError(key, status);
+  }
   throw rejection(body, key, status);
 }
