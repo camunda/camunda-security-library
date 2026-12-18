@@ -5,6 +5,7 @@
  */
 
 import { isPlain } from "../internal/plain.ts";
+import { isPlainHttpUrl } from "../internal/url.ts";
 
 /** The version of the document that this package knows. */
 export const SUPPORTED_VERSION = 1;
@@ -41,7 +42,7 @@ function isStringArray(value: unknown): value is string[] {
  * The parameters that the login sets itself. The document cannot set them. ADR 0003, item 7.5.
  * The login sets `prompt` after all other parameters.
  */
-const CLIENT_OWNED_PARAMETERS: ReadonlySet<string> = new Set([
+export const CLIENT_OWNED_PARAMETERS: ReadonlySet<string> = new Set([
   "response_type",
   "client_id",
   "redirect_uri",
@@ -72,32 +73,6 @@ function readAuthorizationRequest(value: unknown): RequestParameters {
   return Object.fromEntries(entries);
 }
 
-/**
- * An issuer is safe when it is an http(s) URL with no user name, no password, no query, no
- * fragment, and no ASCII whitespace or control character. The check only decides if the entry is usable. The issuer string itself stays as it is.
- */
-function isSafeIssuer(issuer: string): boolean {
-  // `new URL` strips tabs, newlines and other control characters, but the original string stays.
-  // Such a character could reach a log or an error detail, so the entry is skipped.
-  if ([...issuer].some((c) => c.charCodeAt(0) <= 0x20 || c === "\u007f")) {
-    return false;
-  }
-  let url: URL;
-  try {
-    url = new URL(issuer);
-  } catch {
-    return false;
-  }
-  return (
-    (url.protocol === "http:" || url.protocol === "https:") &&
-    url.username === "" &&
-    url.password === "" &&
-    url.search === "" &&
-    url.hash === "" &&
-    !/[?#]/.test(issuer)
-  );
-}
-
 /** Read one entry. Returns `undefined` for an entry that the client skips. */
 function readClient(entry: unknown): DiscoveredClient | undefined {
   if (!isPlain(entry)) {
@@ -107,7 +82,8 @@ function readClient(entry: unknown): DiscoveredClient | undefined {
   if (
     !isNonEmptyString(id) ||
     !isNonEmptyString(issuer) ||
-    !isSafeIssuer(issuer) ||
+    // An issuer with credentials or a query could leak into an error. The entry is skipped.
+    !isPlainHttpUrl(issuer) ||
     !isNonEmptyString(clientId)
   ) {
     return undefined;

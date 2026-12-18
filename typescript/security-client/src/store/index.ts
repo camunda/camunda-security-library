@@ -229,7 +229,7 @@ export function withLoginLock<T>(
 
 /**
  * Write the login of a key and replace all stored data of the key. It holds the lock of the key.
- * The login (#927) calls it after the new token passes the check.
+ * The login calls it after the new token passes the check.
  *
  * A file of the key that is corrupt is replaced. A file with a newer version is not changed: the
  * call fails with `unsupported-version`. A file that cannot be read safely (a link, or an owner or
@@ -248,18 +248,25 @@ export function saveLogin(
     ctx,
     ownerOf(file.key),
     (lock) => {
-      refuseFileOfOthers(ctx, file.key, internals, lock);
+      refuseFileItCannotReplace(ctx, file.key, internals, lock);
       return writeLogin(lock, file, internals);
     },
     internals,
   );
 }
 
-function refuseFileOfOthers(
+/**
+ * Fail when a save of the key cannot replace the file of its hash. A file with a newer version
+ * gives `unsupported-version`. A file that holds the login of another key gives `storage-failed`
+ * with the system code `EEXIST`. A file that cannot be read safely gives `storage-unsafe`, or
+ * `storage-failed` with the system code. These files are refused, not replaced. Any other state
+ * passes: a save replaces a corrupt file.
+ */
+export function refuseFileItCannotReplace(
   ctx: StoreContext,
   key: string,
   internals: StoreInternals | undefined,
-  lock: HeldLock,
+  lock?: HeldLock,
 ): void {
   const hash = ownerOf(key).hash;
   const existing = readLogin(ctx, hash, internals, lock, key);
@@ -268,9 +275,13 @@ function refuseFileOfOthers(
   }
   if (existing.kind === "foreign") {
     // The file holds the login of another key. Its owner is unknown, so the call keeps it.
-    throw failed(join(lock.dir, tokenFileName(hash)), "write", {
-      code: "EEXIST",
-    });
+    throw failed(
+      join(lock?.dir ?? ctx.tokenDir, tokenFileName(hash)),
+      "write",
+      {
+        code: "EEXIST",
+      },
+    );
   }
 }
 

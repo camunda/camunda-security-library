@@ -5,7 +5,13 @@
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
-import { discard, MAX_BODY_BYTES, readLimitedText } from "../internal/http.ts";
+import {
+  discard,
+  fetchBounded,
+  MAX_BODY_BYTES,
+  readLimitedText,
+} from "../internal/http.ts";
+import { REQUEST_TIMEOUT_MS } from "../store/internals.ts";
 import {
   type DiscoveredClient,
   parseDocument,
@@ -31,7 +37,10 @@ export interface DiscoveryResult {
   client: DiscoveredClient;
 }
 
-type DiscoveryContext = Pick<AuthContext, "fetch" | "signal">;
+type DiscoveryContext = Pick<AuthContext, "fetch" | "signal"> & {
+  /** The time limit of the request and of the read of the body. */
+  timeoutMs?: number;
+};
 
 const WELL_KNOWN_PATH = "/.well-known/camunda-auth";
 
@@ -84,17 +93,18 @@ function componentUrlOf(input: string): string {
 async function request(
   discoveryUrl: string,
   ctx: DiscoveryContext,
-): Promise<Response> {
+): Promise<{ response: Response; timeout: AbortSignal }> {
   throwIfAborted(ctx.signal);
-  const doFetch = ctx.fetch ?? globalThis.fetch;
   try {
     // No Authorization header: the document is public. A redirect is an error, because it could
-    // send the request to another host.
-    return await doFetch(discoveryUrl, {
-      headers: { accept: "application/json" },
-      redirect: "error",
-      signal: ctx.signal,
-    });
+    // send the request to another host. A `fetch` that ignores its signal cannot hang the call.
+    const { response, signal } = await fetchBounded(
+      discoveryUrl,
+      { headers: { accept: "application/json" } },
+      ctx,
+      ctx.timeoutMs ?? REQUEST_TIMEOUT_MS,
+    );
+    return { response, timeout: signal };
   } catch (cause) {
     throwIfAborted(ctx.signal);
     throw new AuthError(
@@ -110,11 +120,12 @@ async function readBody(
   response: Response,
   discoveryUrl: string,
   signal: AbortSignal | undefined,
+  readSignal: AbortSignal | undefined,
 ): Promise<unknown> {
   const details = { url: discoveryUrl, status: response.status };
   let text: string | undefined;
   try {
-    text = await readLimitedText(response, signal);
+    text = await readLimitedText(response, readSignal);
   } catch (cause) {
     throwIfAborted(signal);
     throw new AuthError(
@@ -221,9 +232,13 @@ export async function discoverClient(
   const componentUrl = componentUrlOf(input.url);
   const discoveryUrl = `${componentUrl}${WELL_KNOWN_PATH}`;
 
-  const response = await request(discoveryUrl, ctx);
+  const { response, timeout } = await request(discoveryUrl, ctx);
   await rejectBadStatus(response, discoveryUrl, ctx.signal);
-  const body = await readBody(response, discoveryUrl, ctx.signal);
+  // The read ends at the time limit or at a cancel by the host. Only a cancel gives `aborted`.
+  const readSignal = ctx.signal
+    ? AbortSignal.any([ctx.signal, timeout])
+    : timeout;
+  const body = await readBody(response, discoveryUrl, ctx.signal, readSignal);
   throwIfAborted(ctx.signal);
 
   const parsed = parseDocument(body);

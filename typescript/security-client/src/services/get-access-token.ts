@@ -7,6 +7,7 @@ import { AuthError, isAuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
 import { emit } from "../internal/events.ts";
 import { type RefreshedTokens, refreshTokens } from "../oidc/refresh.ts";
+import { checkAccessToken } from "../oidc/token-check.ts";
 import {
   type HeldLock,
   ownerOf,
@@ -132,6 +133,28 @@ function withFreshTokens(
   };
 }
 
+/**
+ * The file after an answer whose access token failed the check. The IdP may have rotated the
+ * refresh token, so the file keeps the new one. It never keeps the rejected access token: the old
+ * access token stays, with an expiry in the past, so that no call serves it as valid. The next
+ * call refreshes again.
+ */
+function withRejectedAnswer(
+  current: TokenFile,
+  fresh: RefreshedTokens,
+): TokenFile {
+  const { accessToken, idToken } = current.tokens;
+  return {
+    ...current,
+    tokens: {
+      accessToken,
+      expiresAt: 0,
+      refreshToken: fresh.refreshToken ?? current.tokens.refreshToken,
+      ...(idToken === undefined ? {} : { idToken }),
+    },
+  };
+}
+
 async function refreshUnderLock(
   key: string,
   ctx: TokenContext,
@@ -174,6 +197,19 @@ async function refreshUnderLock(
   } catch (error) {
     return recoverFromRejection(error, current, ctx, internals, lock);
   }
+  try {
+    // The same check as the login, so that a change of the IdP cannot give a token that the login
+    // refuses. The check comes before the check of the expiry, as in the login.
+    checkAccessToken(
+      fresh.accessToken,
+      current.issuer,
+      current.acceptedAudiences,
+    );
+  } catch (error) {
+    await writeLogin(lock, withRejectedAnswer(current, fresh), internals);
+    throwIfAborted(ctx.signal);
+    throw error;
+  }
   const next = withFreshTokens(current, fresh);
   await writeLogin(lock, next, internals);
   // The write is done. Only now does a cancel by the host count.
@@ -200,8 +236,8 @@ async function refreshUnderLock(
  * refresh it at the stored token endpoint, under the lock of the key. The call reads no
  * discovery document.
  *
- * @throws AuthError `login-required`, `refresh-failed`, `unsupported-version`, `aborted`,
- *   `lock-timeout`, `storage-unsafe` or `storage-failed`.
+ * @throws AuthError `login-required`, `refresh-failed`, `token-mismatch`, `unsupported-version`,
+ *   `aborted`, `lock-timeout`, `storage-unsafe` or `storage-failed`.
  */
 export async function getAccessTokenCore(
   input: GetAccessTokenInput,
