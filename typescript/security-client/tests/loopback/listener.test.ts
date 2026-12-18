@@ -140,8 +140,11 @@ describe("loopback listener", { timeout: 10_000 }, () => {
     }
   }
 
-  const pending = (promise: Promise<unknown>): Promise<boolean> =>
-    Promise.race([promise.then(() => false), Promise.resolve(true)]);
+  /** True if the promise has not settled yet. It also sees a promise that settled before. */
+  const pending = async (promise: Promise<unknown>): Promise<boolean> => {
+    const marker = Symbol("pending");
+    return (await Promise.race([promise, Promise.resolve(marker)])) === marker;
+  };
 
   const assertSafeHeaders = (response: Response): void => {
     assert.strictEqual(
