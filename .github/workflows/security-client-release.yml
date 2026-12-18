@@ -57,6 +57,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      # The commit that this run tested. The later jobs build and release only this commit.
+      sha: ${{ steps.tested.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +71,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: typescript/security-client/package-lock.json
+      - id: tested
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run lint
       - run: npm run build
@@ -91,6 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.test.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -119,11 +125,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The current tip of main, not the commit that started the run. semantic-release needs all
-          # tags and commits. It writes the tag with GITHUB_TOKEN.
+          # The tip of main. The next step stops the job if it is not the commit that the test job
+          # tested. semantic-release needs all tags and commits. It writes the tag with GITHUB_TOKEN.
           ref: main
           fetch-depth: 0
           persist-credentials: false
+      - name: Check that main did not move after the tests
+        env:
+          TESTED: ${{ needs.test.outputs.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$TESTED" ]; then
+            echo "::error::main moved after the tests ($TESTED). Nothing is released. Start the workflow again."
+            exit 1
+          fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
