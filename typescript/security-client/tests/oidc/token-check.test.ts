@@ -55,3 +55,81 @@ describe("token check: the form of a JWT", () => {
     });
   }
 });
+
+describe("token check: the claims in the error are for display", () => {
+  const DIRTY = `evil\r\n\u001b[31mred${"a".repeat(500)}`;
+  const details = (claims: unknown, accepted: string[]) => {
+    const token = `${HEAD}.${part(claims)}.c2ln`;
+    try {
+      checkAccessToken(token, ISSUER, accepted);
+    } catch (error) {
+      if (isAuthError(error)) {
+        return {
+          details: error.details as Record<string, unknown>,
+          message: error.message,
+        };
+      }
+    }
+    throw new Error("no AuthError");
+  };
+
+  test("an issuer with control characters and a long value is cleaned and bounded", () => {
+    const { details: d, message } = details({ iss: DIRTY, aud: "api" }, [
+      "api",
+    ]);
+    const actual = (d as { actual: string }).actual;
+    assert.strictEqual(d.reason, "issuer-mismatch");
+    assert.ok(!/\p{Cc}/u.test(actual));
+    assert.ok(actual.length <= 200);
+    assert.ok(actual.startsWith("evil[31mred"));
+    assert.ok(!/\p{Cc}/u.test(message));
+  });
+
+  test("each audience value is cleaned and bounded", () => {
+    const { details: d } = details({ iss: ISSUER, aud: [DIRTY, "x\ny"] }, [
+      "api",
+    ]);
+    const actual = (d as { actual: string[] }).actual;
+    assert.strictEqual(d.reason, "audience-mismatch");
+    assert.strictEqual(actual.length, 2);
+    for (const value of actual) {
+      assert.ok(!/\p{Cc}/u.test(value));
+      assert.ok(value.length <= 200);
+    }
+    assert.strictEqual(actual[1], "xy");
+  });
+
+  test("an audience that is accepted still matches when it has no control characters", () => {
+    assert.doesNotThrow(() =>
+      checkAccessToken(`${HEAD}.${BODY}.c2ln`, ISSUER, ["api"]),
+    );
+  });
+
+  test("the comparison uses the original value, not the cleaned one", () => {
+    // After the clean, this issuer would equal the expected one.
+    assert.throws(
+      () =>
+        checkAccessToken(
+          `${HEAD}.${part({ iss: `${ISSUER}\n`, aud: "api" })}.c2ln`,
+          ISSUER,
+          ["api"],
+        ),
+      (e) =>
+        isAuthError(e) &&
+        e.code === "token-mismatch" &&
+        e.details.reason === "issuer-mismatch",
+    );
+    assert.throws(
+      () =>
+        checkAccessToken(
+          `${HEAD}.${part({ iss: ISSUER, aud: "ap\ni" })}.c2ln`,
+          ISSUER,
+          ["api"],
+        ),
+      (e) =>
+        isAuthError(e) &&
+        e.code === "token-mismatch" &&
+        e.details.reason === "audience-mismatch",
+    );
+  });
+});

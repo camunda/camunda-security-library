@@ -4,7 +4,7 @@
  * `token-mismatch`. The identity is for display only.
  */
 import { AuthError } from "../errors.ts";
-import { isPlain, type Plain } from "../internal/plain.ts";
+import { isPlain, type Plain, plainText } from "../internal/plain.ts";
 import type { Identity } from "../types.ts";
 
 /** A segment of a compact JWT: base64url characters, with no padding. */
@@ -74,7 +74,11 @@ export function checkAccessToken(
     throw new AuthError(
       "token-mismatch",
       "The issuer of the access token is not the issuer of the client.",
-      { reason: "issuer-mismatch", expected: issuer, actual: actualIssuer },
+      {
+        reason: "issuer-mismatch",
+        expected: issuer,
+        actual: plainText(actualIssuer),
+      },
     );
   }
   const actual = audiencesOf(claims.aud);
@@ -85,7 +89,11 @@ export function checkAccessToken(
     throw new AuthError(
       "token-mismatch",
       "The audience of the access token holds no audience that the component accepts.",
-      { reason: "audience-mismatch", accepted: acceptedAudiences, actual },
+      {
+        reason: "audience-mismatch",
+        accepted: acceptedAudiences,
+        actual: actual.map(plainText),
+      },
     );
   }
   return claims;

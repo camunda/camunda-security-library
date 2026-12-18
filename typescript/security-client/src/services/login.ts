@@ -8,6 +8,7 @@ import { discoverClient } from "../discovery/index.ts";
 import { AuthError } from "../errors.ts";
 import { aborted, throwIfAborted } from "../internal/abort.ts";
 import { emit } from "../internal/events.ts";
+import { plainText } from "../internal/plain.ts";
 import {
   assertPlainIssuer,
   assertSecureUrl,
@@ -17,7 +18,6 @@ import {
   type CallbackResult,
   DEFAULT_PORTS,
   type LoopbackListener,
-  plainText,
   startListener,
 } from "../loopback/listener.ts";
 import { buildAuthorizationUrl } from "../oidc/authorization-url.ts";
