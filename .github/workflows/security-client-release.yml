@@ -164,7 +164,11 @@ jobs:
             case " $TAGS_BEFORE " in *" $tag "*) continue ;; esac
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
           done
-          maven=$(git tag --list | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          # Take the Maven release from the published GitHub releases, not from the tags. The Maven
+          # release workflow pushes its tag before it creates the release.
+          maven=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 100 --json tagName --jq '.[].tagName' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
           if [ -n "$maven" ]; then
             gh release edit "$maven" --repo "$GITHUB_REPOSITORY" --latest
           fi
