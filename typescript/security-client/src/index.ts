@@ -1,7 +1,8 @@
 /**
  * Public entry point of `@camunda8/security-client`.
  *
- * The package has no public functions yet. Later changes add them here. See
+ * The package has these public functions: `logout`, `logoutAll`, `listLogins` and
+ * `defaultTokenDir`. Later changes add the others. See
  * docs/adr/0060-typescript-security-client-interface.md for the planned interface.
  */
 export type {
@@ -10,6 +11,7 @@ export type {
   AuthPhase,
   AuthWarning,
 } from "./context.ts";
+export { defaultTokenDir } from "./defaults.ts";
 export {
   type AnyAuthError,
   AUTH_ERROR_CODES,
@@ -20,3 +22,13 @@ export {
   isAuthError,
   toAuthErrorData,
 } from "./errors.ts";
+export { listLogins, logout, logoutAll } from "./services/public.ts";
+export type {
+  AccessTokenResult,
+  Identity,
+  ListLoginsResult,
+  LogoutAllResult,
+  LogoutEntry,
+  LogoutResult,
+  StoredLogin,
+} from "./types.ts";
