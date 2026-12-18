@@ -1431,6 +1431,39 @@ describe("getAccessToken: validity margin", () => {
     assert.strictEqual(tokens?.expiresAt, NOW + 60_000);
   });
 
+  describe("an answer with no expires_in and a JWT exp", () => {
+    const jwtWithExp = (expMs: number) =>
+      `h.${Buffer.from(JSON.stringify({ exp: Math.floor(expMs / 1000) })).toString("base64url")}.s`;
+
+    test("an exp at or before now gives refresh-failed, and the rotated refresh token is stored", async () => {
+      const tokenDir = await setup();
+      const { run } = await call(tokenDir, () =>
+        ok({
+          access_token: jwtWithExp(NOW - 1000),
+          expires_in: undefined,
+          refresh_token: "rotated",
+        }),
+      );
+      const error = await run().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      assert.ok(isAuthError(error));
+      assert.strictEqual(error.code, "refresh-failed");
+      assert.deepStrictEqual(error.details, { key: KEY });
+      assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "rotated");
+    });
+
+    test("an exp in the future still succeeds", async () => {
+      const tokenDir = await setup();
+      const access = jwtWithExp(NOW + 600_000);
+      const { run } = await call(tokenDir, () =>
+        ok({ access_token: access, expires_in: undefined }),
+      );
+      assert.strictEqual((await run()).accessToken, access);
+    });
+  });
+
   test("a refresh stores the time of the request as the time of issue", async () => {
     const tokenDir = await setup();
     const { run } = await call(tokenDir, () => ok({ expires_in: 20 }));
