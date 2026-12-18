@@ -1,0 +1,204 @@
+/** The refresh at the token endpoint. See ADR-0060, decisions D4 and D6. */
+import type { AuthContext } from "../context.ts";
+import { AuthError } from "../errors.ts";
+import { throwIfAborted } from "../internal/abort.ts";
+import { discard, postForm, readLimitedText } from "../internal/http.ts";
+import { isPlain } from "../internal/plain.ts";
+import type { TokenFile } from "../store/schema.ts";
+import { expiryOf } from "./expiry.ts";
+
+export interface RefreshedTokens {
+  accessToken: string;
+  /** Epoch milliseconds. */
+  expiresAt: number;
+  /** Only when the IdP sends a new one. */
+  refreshToken?: string;
+  idToken?: string;
+}
+
+type RefreshContext = Pick<AuthContext, "fetch" | "signal" | "now">;
+
+/**
+ * An OAuth error code is a short token. The code comes from the answer of the IdP. The package
+ * puts it in `details` only when it has this form, so an answer cannot carry other text there.
+ */
+const OAUTH_ERROR = /^[A-Za-z0-9_.-]{1,64}$/;
+
+const refreshFailed = (
+  key: string,
+  message: string,
+  status?: number,
+  cause?: unknown,
+): AuthError<"refresh-failed"> =>
+  new AuthError(
+    "refresh-failed",
+    message,
+    { key, ...(status === undefined ? {} : { status }) },
+    cause === undefined ? undefined : { cause },
+  );
+
+/**
+ * Read the JSON body. A body that is not JSON gives `undefined`. A body that cannot be read, or
+ * that is too large, gives `refresh-failed`.
+ */
+async function readJson(
+  response: Response,
+  signal: AbortSignal | undefined,
+  key: string,
+): Promise<unknown> {
+  let text: string | undefined;
+  try {
+    text = await readLimitedText(response, signal);
+  } catch (cause) {
+    throw refreshFailed(
+      key,
+      "The answer of the token endpoint cannot be read.",
+      response.status,
+      cause,
+    );
+  }
+  if (text === undefined) {
+    throw refreshFailed(
+      key,
+      "The answer of the token endpoint is too large.",
+      response.status,
+    );
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    // No cause: the message of a JSON error holds a part of the response text.
+    return undefined;
+  }
+}
+
+/** Make the tokens of a 2xx answer, or fail with `refresh-failed`. */
+function readTokens(
+  body: unknown,
+  status: number,
+  key: string,
+  now: number,
+): RefreshedTokens {
+  const invalid = () =>
+    refreshFailed(
+      key,
+      "The token endpoint answered with data that is not a token response.",
+      status,
+    );
+  if (!isPlain(body)) {
+    throw invalid();
+  }
+  const access = body.access_token;
+  const type = body.token_type;
+  const expiresAt =
+    typeof access === "string" && access !== ""
+      ? expiryOf(body.expires_in, access, now)
+      : undefined;
+  if (
+    typeof access !== "string" ||
+    expiresAt === undefined ||
+    (type !== undefined &&
+      (typeof type !== "string" || type.toLowerCase() !== "bearer"))
+  ) {
+    throw invalid();
+  }
+  const refresh = body.refresh_token;
+  const id = body.id_token;
+  if (
+    !(refresh === undefined || typeof refresh === "string") ||
+    !(id === undefined || typeof id === "string")
+  ) {
+    throw invalid();
+  }
+  return {
+    accessToken: access,
+    expiresAt,
+    ...(refresh ? { refreshToken: refresh } : {}),
+    ...(id ? { idToken: id } : {}),
+  };
+}
+
+/** A 4xx answer with an OAuth error means that the login is gone. Any other 4xx answer does not. */
+function rejection(body: unknown, key: string, status: number): AuthError {
+  const error = isPlain(body) ? body.error : undefined;
+  if (typeof error !== "string") {
+    return refreshFailed(
+      key,
+      `The token endpoint answered with the status ${status}.`,
+      status,
+    );
+  }
+  return new AuthError(
+    "login-required",
+    `The IdP rejected the refresh with the status ${status}. Log in again.`,
+    {
+      key,
+      reason: "refresh-rejected",
+      ...(OAUTH_ERROR.test(error) ? { error } : {}),
+    },
+  );
+}
+
+/**
+ * Exchange the refresh token for new tokens. The client is public: the request has the client ID
+ * and no secret.
+ *
+ * @throws AuthError `refresh-failed`, `login-required` or `aborted`.
+ */
+export async function refreshTokens(
+  login: TokenFile,
+  refreshToken: string,
+  ctx: RefreshContext,
+  timeoutMs: number,
+): Promise<RefreshedTokens> {
+  const key = login.key;
+  throwIfAborted(ctx.signal);
+  let answer: Awaited<ReturnType<typeof postForm>>;
+  try {
+    answer = await postForm(
+      login.tokenEndpoint,
+      {
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: login.clientId,
+      },
+      ctx,
+      timeoutMs,
+    );
+  } catch (cause) {
+    throwIfAborted(ctx.signal);
+    throw refreshFailed(
+      key,
+      "The request to the token endpoint failed.",
+      undefined,
+      cause,
+    );
+  }
+  const { status } = answer.response;
+  if (status >= 500 || status === 429) {
+    // The status decides first, whatever the body says.
+    discard(answer.response);
+    throw refreshFailed(
+      key,
+      `The token endpoint answered with the status ${status}.`,
+      status,
+    );
+  }
+  if (status >= 200 && status < 300) {
+    // A cancel by the host does not cut off this read. The answer can hold a rotated refresh
+    // token, and the caller must store it. The caller checks for the cancel after the write.
+    const body = await readJson(answer.response, answer.signal, key);
+    return readTokens(body, status, key, (ctx.now ?? Date.now)());
+  }
+  const signal = ctx.signal
+    ? AbortSignal.any([answer.signal, ctx.signal])
+    : answer.signal;
+  const body = await readJson(answer.response, signal, key).catch(
+    (error: unknown) => {
+      throwIfAborted(ctx.signal);
+      throw error;
+    },
+  );
+  throwIfAborted(ctx.signal);
+  throw rejection(body, key, status);
+}
