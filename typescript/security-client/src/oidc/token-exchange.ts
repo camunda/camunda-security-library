@@ -11,6 +11,8 @@ export interface ExchangedTokens {
   accessToken: string;
   /** Epoch milliseconds. */
   expiresAt: number;
+  /** Epoch milliseconds: the time that the expiry is counted from. */
+  obtainedAt: number;
   refreshToken?: string;
   idToken?: string;
 }
@@ -109,6 +111,7 @@ function readTokens(
   return {
     accessToken: access,
     expiresAt,
+    obtainedAt: now,
     ...(refresh ? { refreshToken: refresh } : {}),
     ...(id ? { idToken: id } : {}),
   };

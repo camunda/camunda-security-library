@@ -1631,6 +1631,24 @@ describe("login: the error codes", () => {
     );
   });
 
+  test("a login stores the time it got the token, so the margin follows the token lifetime", async () => {
+    const fake = fakeIdp();
+    fake.answers.token = () =>
+      new Response(
+        `{"access_token":${JSON.stringify(goodAccessToken())},"token_type":"Bearer","expires_in":20}`,
+        { headers: { "content-type": "application/json" } },
+      );
+    const t = await run(fake);
+    const before = Date.now();
+    const result = await t.call();
+    const stored = readLogin(t.ctx, ownerOf(KEY).hash);
+    assert.ok(stored.kind === "ok");
+    const { obtainedAt } = stored.file.tokens;
+    assert.ok(typeof obtainedAt === "number");
+    assert.ok(obtainedAt >= before && obtainedAt <= Date.now());
+    assert.strictEqual(result.expiresAt - obtainedAt, 20_000);
+  });
+
   test("a stored file over the read limit stops the login before the browser opens and stays", async () => {
     const tokenDir = freshTokenDir();
     const { writeRaw } = await import("../helpers/store.ts");
