@@ -35,6 +35,7 @@ import {
   heldStub,
   loginFile,
   NOW,
+  STORED_ALLOWED_HOSTS,
   tokenFileNameOf,
   writeRaw,
 } from "../helpers/store.ts";
@@ -77,8 +78,7 @@ async function call(
     fetch: fake.fetch,
     now: () => NOW,
     onEvent: (e: AuthEvent) => events.push(e),
-    // The default list allows the target of `run` for the issuer of `loginFile`.
-    allowedHosts: { "https://idp.example.com": ["localhost"] },
+    allowedHosts: STORED_ALLOWED_HOSTS,
     ...extra,
   };
   const run = () =>
@@ -1273,7 +1273,7 @@ describe("getAccessToken: forceRefresh", () => {
       tokenDir,
       fetch: fake.fetch,
       now: () => NOW,
-      allowedHosts: { "https://idp.example.com": ["localhost"] },
+      allowedHosts: STORED_ALLOWED_HOSTS,
       ...extra,
     };
     return {
@@ -1303,7 +1303,7 @@ describe("getAccessToken: forceRefresh", () => {
       tokenDir,
       fetch: fake.fetch,
       now: () => NOW,
-      allowedHosts: { "https://idp.example.com": ["localhost"] },
+      allowedHosts: STORED_ALLOWED_HOSTS,
     };
     for (const input of [
       { key: KEY, targetUrl: "http://localhost" },
@@ -1572,7 +1572,7 @@ describe("getAccessToken: validity margin", () => {
       tokenDir,
       fetch: fake.fetch,
       now: () => now,
-      allowedHosts: { "https://idp.example.com": ["localhost"] },
+      allowedHosts: STORED_ALLOWED_HOSTS,
     };
     await getAccessTokenCore(
       { key: KEY, targetUrl: "http://localhost" },

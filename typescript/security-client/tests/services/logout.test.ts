@@ -39,6 +39,7 @@ import {
   loginFile,
   NOW,
   posixOnly,
+  STORED_ALLOWED_HOSTS,
   tempRoot,
   tokenFileNameOf,
   writeRaw,
@@ -1309,7 +1310,7 @@ describe("a login with the empty text as its key", () => {
     );
     const { ctx, fake } = context(tokenDir, undefined, {
       now: () => NOW,
-      allowedHosts: { "https://idp.example.com": ["localhost"] },
+      allowedHosts: STORED_ALLOWED_HOSTS,
     });
     const token = await getAccessTokenCore(
       { key: "", targetUrl: "http://localhost" },

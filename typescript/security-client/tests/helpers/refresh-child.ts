@@ -16,7 +16,7 @@ async function run(): Promise<void> {
   try {
     const result = await getAccessTokenCore(
       { key, targetUrl: "http://localhost" },
-      // The issuer of `loginFile` and the target above.
+      // The same list as `STORED_ALLOWED_HOSTS`. This child process does not load the test helpers.
       { tokenDir, allowedHosts: { "https://idp.example.com": ["localhost"] } },
       {
         lockPollMs: 5,
