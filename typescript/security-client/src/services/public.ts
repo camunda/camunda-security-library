@@ -5,9 +5,12 @@
 import type { AuthContext } from "../context.ts";
 import type {
   ListLoginsResult,
+  LoginInput,
+  LoginResult,
   LogoutAllResult,
   LogoutResult,
 } from "../types.ts";
+import { loginWith } from "./login.ts";
 import { listLoginsWith, logoutAllWith, logoutWith } from "./logout.ts";
 
 /**
@@ -43,4 +46,18 @@ export function listLogins(
   ctx: AuthContext,
 ): Promise<ListLoginsResult> {
   return listLoginsWith(input, ctx);
+}
+
+/**
+ * Log in a user in the browser (authorization code flow, PKCE `S256`, loopback redirect) and store
+ * the tokens under the key. The stored login of an existing key changes only after the new token
+ * passes the check of `iss` and `aud`. The package does not check the signature.
+ *
+ * @throws AuthError see `loginWith` in `login.ts` for the list of codes.
+ */
+export function login(
+  input: LoginInput,
+  ctx: AuthContext,
+): Promise<LoginResult> {
+  return loginWith(input, ctx);
 }

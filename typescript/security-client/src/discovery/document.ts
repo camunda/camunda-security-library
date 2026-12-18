@@ -41,7 +41,7 @@ function isStringArray(value: unknown): value is string[] {
  * The parameters that the login sets itself. The document cannot set them. ADR 0003, item 7.5.
  * The login sets `prompt` after all other parameters.
  */
-const CLIENT_OWNED_PARAMETERS: ReadonlySet<string> = new Set([
+export const CLIENT_OWNED_PARAMETERS: ReadonlySet<string> = new Set([
   "response_type",
   "client_id",
   "redirect_uri",

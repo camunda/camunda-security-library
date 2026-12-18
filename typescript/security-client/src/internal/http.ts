@@ -57,13 +57,24 @@ async function raceWithSignal(
   }
 }
 
+/** An array value gives one parameter for each element, as RFC 8707 does for `resource`. */
+function encodeForm(form: Record<string, string | string[]>): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(form)) {
+    for (const v of Array.isArray(value) ? value : [value]) {
+      params.append(name, v);
+    }
+  }
+  return params.toString();
+}
+
 /**
  * Send a form. A redirect is an error, because it could send the secrets in the form to another
  * host. The request gets no `Authorization` header (the client is public).
  */
 export async function postForm(
   url: string,
-  form: Record<string, string>,
+  form: Record<string, string | string[]>,
   ctx: Pick<AuthContext, "fetch" | "signal">,
   timeoutMs: number,
 ): Promise<FormAnswer> {
@@ -89,7 +100,7 @@ export async function postForm(
           accept: "application/json",
           "content-type": "application/x-www-form-urlencoded",
         },
-        body: new URLSearchParams(form).toString(),
+        body: encodeForm(form),
         redirect: "error",
         signal: request,
       }),
