@@ -888,8 +888,19 @@ describe("token directory path", () => {
       "C:/csc-none/t",
       "\\\\srv\\sh\\t",
     ]) {
-      // create is false: nothing is made, and a missing directory gives undefined.
-      assert.doesNotThrow(() => prepareDir(given, false, "read", windows));
+      // create is false: nothing is made. The path must pass the check for a relative path. On a
+      // real Windows host, the lookup of a missing drive or server can still fail with another
+      // system code, which is not the refusal that this test is about.
+      try {
+        prepareDir(given, false, "read", windows);
+      } catch (e) {
+        assert.ok(isAuthError(e), String(e));
+        assert.notStrictEqual(
+          (e.details as { systemCode?: string }).systemCode,
+          "EINVAL",
+          `${given} was refused as a relative path`,
+        );
+      }
     }
   });
 
