@@ -328,6 +328,12 @@ describe("getAccessToken: the answer of the IdP", () => {
       { key: KEY, reason: "refresh-rejected" },
     ],
     [
+      "400 with an empty error",
+      () => jsonResponse({ error: "" }, 400),
+      "refresh-failed",
+      { key: KEY, status: 400 },
+    ],
+    [
       "400 with no OAuth error",
       () => jsonResponse({ message: "SECRET-TEXT" }, 400),
       "refresh-failed",
