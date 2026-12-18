@@ -52,7 +52,9 @@ await logoutAll({}, ctx);
   `not-found`. If the file of the key is corrupt, the call removes it and reports a
   `revocation-failed` warning, because it cannot read the refresh token.
 - `logoutAll({})` does this for each file. One failure does not stop the other files. A corrupt
-  file stays on disk and appears as `unreadable`.
+  file stays on disk and appears as `unreadable`. If the host cancels during the call, the logins
+  that the call already processed stay logged out and their files stay removed. The call then
+  fails with `aborted`.
 - `listLogins({})` gives each stored login of each readable file, and the files that it cannot
   read.
 

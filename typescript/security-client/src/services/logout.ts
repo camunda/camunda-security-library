@@ -97,6 +97,8 @@ async function logoutFile(
         removeUnreadable
       ) {
         const warning = unreadableWarning(key, ctx);
+        // The host can cancel in the warning callback. A cancelled call must keep the file.
+        throwIfAborted(ctx.signal);
         await removeLogin(lock, hash, internals);
         return [warning];
       }
@@ -192,6 +194,9 @@ function failedEntry(hash: string, error: unknown, key?: string): LogoutEntry {
 
 /**
  * Log out each stored login. A failure of one file does not stop the others.
+ *
+ * If the host cancels during the call, the logins that the call already processed stay logged out
+ * and their files stay removed. The call then fails with `aborted`.
  *
  * @throws AuthError `aborted`, `storage-unsafe` or `storage-failed` for the directory.
  */
