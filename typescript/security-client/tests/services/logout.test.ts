@@ -238,10 +238,14 @@ describe("logout", () => {
     const tokenDir = freshTokenDir();
     const file = writeRaw(tokenDir, "a", "{oops");
     const controller = new AbortController();
+    const warnings: string[] = [];
     const { ctx } = context(tokenDir, undefined, {
       signal: controller.signal,
       onEvent: (e: AuthEvent) => {
-        if (e.type === "warning") controller.abort();
+        if (e.type === "warning") {
+          warnings.push(e.warning.message);
+          controller.abort();
+        }
       },
     });
     await assert.rejects(
@@ -249,6 +253,9 @@ describe("logout", () => {
       (e) => isAuthError(e) && e.code === "aborted",
     );
     assert.strictEqual(existsSync(file), true);
+    // The warning comes before the removal, so it must not say that the file is removed.
+    assert.strictEqual(warnings.length, 1);
+    assert.ok(!/remov/i.test(warnings[0] ?? ""), warnings[0]);
   });
 
   describe("a host abort in the revocation-failed warning", () => {

@@ -62,8 +62,7 @@ function unreadableWarning(key: string, ctx: LogoutContext): AuthWarning {
   const warning: AuthWarning = {
     code: "revocation-failed",
     key,
-    message:
-      "The stored data cannot be read, so the token was not revoked. The package removed the file.",
+    message: "The stored data cannot be read, so the token was not revoked.",
   };
   emit(ctx, { type: "warning", warning });
   return warning;
