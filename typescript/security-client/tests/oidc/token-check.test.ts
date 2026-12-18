@@ -23,6 +23,9 @@ describe("token check: the form of a JWT", () => {
       `${HEAD}.${BODY}.!!!`,
     ],
     ["a signature with a space", `${HEAD}.${BODY}.ab cd`],
+    ["a signature of one character", `${HEAD}.${BODY}.a`],
+    ["a signature of five characters", `${HEAD}.${BODY}.abcde`],
+    ["a payload of a length of 1 mod 4", `${HEAD}.${BODY}a.c2ln`],
     ["an empty signature", `${HEAD}.${BODY}.`],
     ["a payload with a padding character", `${HEAD}.${BODY}=.c2ln`],
   ] as const) {
