@@ -1202,11 +1202,11 @@ describe("login: http and https", () => {
         token_type: "Bearer",
         expires_in: 60,
       });
-    const t = await run(fake, {
-      url: "http://oc.example.com",
-      key: KEY,
-      allowHttp: true,
-    });
+    const t = await run(
+      fake,
+      { url: "http://oc.example.com", key: KEY, allowHttp: true },
+      { ctx: { allowedHosts: { [issuer]: ["oc.example.com"] } } },
+    );
     await t.call();
     const stored = readLogin(t.ctx, ownerOf(KEY).hash);
     assert.ok(stored.kind === "ok" && stored.file.allowHttp);
@@ -1231,7 +1231,11 @@ describe("login: http and https", () => {
           token_type: "Bearer",
           expires_in: 60,
         });
-      const t = await run(fake, { url: `http://${host}:8080`, key: KEY });
+      const t = await run(
+        fake,
+        { url: `http://${host}:8080`, key: KEY },
+        { ctx: { allowedHosts: { [issuer]: [host] } } },
+      );
       await t.call();
     });
   }
@@ -1346,11 +1350,50 @@ describe("login: the error codes", () => {
     }
   });
 
-  test("an issuer with no entry in allowedHosts has no host check", async () => {
-    const t = await run(fakeIdp(), undefined, {
-      ctx: { allowedHosts: { "https://x.example": ["other.example.com"] } },
+  test("no allowedHosts gives host-not-allowed, with no browser and no token request", async () => {
+    const fake = fakeIdp();
+    const t = await run(fake, undefined, { ctx: { allowedHosts: undefined } });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "host-not-allowed");
+    assert.deepStrictEqual(error.details, {
+      host: "oc.example.com",
+      issuer: ISSUER,
     });
-    await t.call();
+    assert.strictEqual(t.opened.length, 0);
+    assert.ok(
+      !fake.calls.some((c) => new URL(c.url).pathname.endsWith("/token")),
+    );
+  });
+
+  test("allowedHosts with no entry for the issuer gives host-not-allowed, with no browser and no token request", async () => {
+    const fake = fakeIdp();
+    const t = await run(fake, undefined, {
+      ctx: { allowedHosts: { "https://x.example": ["oc.example.com"] } },
+    });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "host-not-allowed");
+    assert.deepStrictEqual(error.details, {
+      host: "oc.example.com",
+      issuer: ISSUER,
+    });
+    assert.strictEqual(t.opened.length, 0);
+    assert.ok(
+      !fake.calls.some((c) => new URL(c.url).pathname.endsWith("/token")),
+    );
+  });
+
+  test("login({ key }) with no allowedHosts gives host-not-allowed and no browser", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile(KEY, { issuer: ISSUER }));
+    const fake = fakeIdp();
+    const t = await run(
+      fake,
+      { key: KEY },
+      { tokenDir, ctx: { allowedHosts: undefined } },
+    );
+    assert.strictEqual(await code(t.call()), "host-not-allowed");
+    assert.strictEqual(t.opened.length, 0);
+    assert.strictEqual(fake.calls.length, 0);
   });
 
   test("an issuer with an empty list allows no host", async () => {

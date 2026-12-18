@@ -72,8 +72,8 @@ const DEFAULT_PORTS_OF_PROTOCOL: Readonly<Record<string, string>> = {
 };
 
 /**
- * The host of the URL must be on the list of the issuer. A context with no `allowedHosts`, or
- * with no entry for the issuer, sets no host check. The issuer match is exact. An entry with no
+ * The host of the URL must be on the list of the issuer. The check fails closed: a context with
+ * no `allowedHosts`, or with no entry for the issuer, allows no host. The issuer match is exact. An entry with no
  * port matches the host on any port. An entry with a port matches the host on that port only. A
  * URL with no port has the default port of its protocol, so `oc.example.com:443` matches
  * `https://oc.example.com`. The letter case does not matter.
@@ -83,13 +83,14 @@ function assertHostAllowed(
   issuer: string,
   allowedHosts: AuthContext["allowedHosts"],
 ): void {
-  if (allowedHosts === undefined || !Object.hasOwn(allowedHosts, issuer)) {
-    return;
-  }
   const { host, hostname, port, protocol } = new URL(componentUrl);
   const effective = port || DEFAULT_PORTS_OF_PROTOCOL[protocol] || "";
   const accepted = [hostname, `${hostname}:${effective}`];
-  const names = (allowedHosts[issuer] ?? []).map((h) => h.toLowerCase());
+  const list =
+    allowedHosts !== undefined && Object.hasOwn(allowedHosts, issuer)
+      ? (allowedHosts[issuer] ?? [])
+      : [];
+  const names = list.map((h) => h.toLowerCase());
   if (!accepted.some((a) => names.includes(a.toLowerCase()))) {
     throw new AuthError(
       "host-not-allowed",

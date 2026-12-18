@@ -141,6 +141,8 @@ export function session(
       opened.push(new URL(url));
       await browser(url);
     },
+    // The login fails closed without a host list, so the default context allows the test host.
+    allowedHosts: { [ISSUER]: [new URL(COMPONENT).hostname] },
     ...extra,
   };
   return { ctx, events, opened };

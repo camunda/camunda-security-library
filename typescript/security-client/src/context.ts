@@ -14,7 +14,10 @@ export interface AuthContext {
   onEvent?: (event: AuthEvent) => void;
   /** Opens the browser. */
   openUrl?: (url: string) => void | Promise<void>;
-  /** Allowed hosts for each issuer. The issuer match is an exact string comparison. */
+  /**
+   * Allowed hosts for each issuer. The issuer match is an exact string comparison. `login` fails
+   * with `host-not-allowed` when this is absent or has no list for the issuer.
+   */
   allowedHosts?: Record<string, string[]>;
   /** Clock in epoch milliseconds, for tests. */
   now?: () => number;
