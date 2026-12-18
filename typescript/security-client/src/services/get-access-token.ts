@@ -182,6 +182,16 @@ async function refreshUnderLock(
     // The answer was complete but did not end in time. The tokens are stored. The call still fails.
     throw fresh.lateFailure;
   }
+  if (fresh.expiresAt <= (ctx.now ?? Date.now)()) {
+    // The answer had no `expires_in`, and the `exp` of the access token is already past. The
+    // tokens are stored above, because the answer can hold a rotated refresh token. The call must
+    // not return an expired token as a success.
+    throw new AuthError(
+      "refresh-failed",
+      "The token endpoint answered with an access token that has already expired.",
+      { key },
+    );
+  }
   return result(next);
 }
 
