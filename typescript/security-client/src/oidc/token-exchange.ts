@@ -154,8 +154,12 @@ export async function exchangeCode(
     );
   }
   const { response } = answer;
+  // postForm stops the cancel of the host after the headers. The body read must still see it.
+  const readSignal = ctx.signal
+    ? AbortSignal.any([ctx.signal, answer.signal])
+    : answer.signal;
   if (response.status >= 200 && response.status < 300) {
-    const body = await readBody(response, answer.signal, ctx);
+    const body = await readBody(response, readSignal, ctx);
     throwIfAborted(ctx.signal);
     return readTokens(body, response.status, (ctx.now ?? Date.now)());
   }
@@ -166,7 +170,7 @@ export async function exchangeCode(
       response.status,
     );
   }
-  const body = await readBody(response, answer.signal, ctx);
+  const body = await readBody(response, readSignal, ctx);
   throwIfAborted(ctx.signal);
   const error = isPlain(body) ? body.error : undefined;
   throw failed(
