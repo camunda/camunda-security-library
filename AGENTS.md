@@ -5,6 +5,7 @@ A unified identity and authorization library for the Camunda 8 platform. The CSL
 ## Stack
 
 - Java 21 / Spring Boot 4 / Spring Web MVC / Maven 3.9 (the `client` module: Java 8, see [client/README.md](client/README.md))
+- TypeScript (`typescript/security-client`): the npm package `@camunda8/security-client` for user login in c8ctl and Desktop Modeler. Node.js, no Maven module. See [ADR-0060](docs/adr/0060-typescript-security-client-interface.md) and the [package README](typescript/security-client/README.md).
 - Architecture: Hexagonal (ports and adapters)
 - Testing: JUnit 5, Mockito, AssertJ, ArchUnit, Testcontainers, Pact
 - Formatting: Google Java Format (Spotless)
