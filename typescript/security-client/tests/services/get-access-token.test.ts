@@ -286,6 +286,26 @@ describe("getAccessToken: refresh", () => {
     assert.strictEqual(first.fake.calls.length, 1);
   });
 
+  test("an answer with a byte-order mark split over two chunks is stored", async () => {
+    const tokenDir = await setup();
+    const json = new TextEncoder().encode(
+      JSON.stringify({
+        access_token: "access-new",
+        token_type: "Bearer",
+        expires_in: 300,
+      }),
+    );
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new Uint8Array([0xef]));
+        stream.enqueue(new Uint8Array([0xbb, 0xbf, ...json]));
+        stream.close();
+      },
+    });
+    const { run } = await call(tokenDir, () => new Response(body));
+    assert.strictEqual((await run()).accessToken, "access-new");
+  });
+
   test("a refresh keeps the other data of the login", async () => {
     const tokenDir = await setup();
     await (await call(tokenDir, () => ok())).run();

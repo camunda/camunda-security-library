@@ -113,6 +113,23 @@ describe("http: a body that is complete but never ends", () => {
   });
 });
 
+describe("http: a body with a byte-order mark", () => {
+  test("the mark is stripped when it is split over two chunks", async () => {
+    const json = new TextEncoder().encode('{"access_token":"x"}');
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new Uint8Array([0xef]));
+        stream.enqueue(new Uint8Array([0xbb, 0xbf, ...json]));
+        stream.close();
+      },
+    });
+    assert.strictEqual(
+      await readLimitedText(new Response(body), undefined),
+      '{"access_token":"x"}',
+    );
+  });
+});
+
 describe("http: postForm", () => {
   test("a fetch that ignores the signal ends at the time limit", async () => {
     const never = (() =>
