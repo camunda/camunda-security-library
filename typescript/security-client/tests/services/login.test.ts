@@ -1791,6 +1791,25 @@ describe("login: the error codes", () => {
     assert.strictEqual(t.opened.length, 0);
   });
 
+  test("login-required: a stored revocation endpoint is not an http or https URL", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin(
+      { tokenDir },
+      loginFile(KEY, {
+        issuer: ISSUER,
+        revocationEndpoint: "file:///etc/passwd",
+      }),
+    );
+    const t = await run(fakeIdp(), { key: KEY }, { tokenDir });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "login-required");
+    assert.deepStrictEqual(error.details, {
+      key: KEY,
+      reason: "no-stored-data",
+    });
+    assert.strictEqual(t.opened.length, 0);
+  });
+
   test("login-timeout: the user does not finish in time", async () => {
     const t = await run(fakeIdp(), undefined, {
       browser: () => Promise.resolve(),
