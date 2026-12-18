@@ -1038,6 +1038,46 @@ describe("login: a login for an existing key", () => {
     assert.deepStrictEqual(storedAccess(t), OLD);
   });
 
+  describe("a token answer with no expires_in", () => {
+    const noExpiresIn = (fake: Fake, exp: number) => {
+      fake.answers.token = () =>
+        jsonResponse({
+          access_token: goodAccessToken({ exp }),
+          token_type: "Bearer",
+        });
+    };
+
+    test("an exp that is already past gives idp-request-failed, the failure page, and the stored login stays", async () => {
+      const fake = fakeIdp();
+      noExpiresIn(fake, Math.floor(Date.now() / 1000) - 60);
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, OLD);
+      let page: Promise<Response> | undefined;
+      const t = await run(fake, undefined, {
+        tokenDir,
+        browser: async (url) => {
+          page = callback(url, { code: "code-1" });
+        },
+      });
+      const error = await rejection(t.call());
+      assert.strictEqual(error.code, "idp-request-failed");
+      assert.deepStrictEqual(error.details, { step: "code-exchange" });
+      assert.strictEqual((await page)?.status, 400);
+      assert.deepStrictEqual(storedAccess(t), OLD);
+    });
+
+    test("an exp in the future lets the login succeed", async () => {
+      const fake = fakeIdp();
+      noExpiresIn(fake, Math.floor(Date.now() / 1000) + 600);
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, OLD);
+      const t = await run(fake, undefined, { tokenDir });
+      const result = await t.call();
+      assert.ok(result.expiresAt > Date.now());
+      assert.notDeepStrictEqual(storedAccess(t), OLD);
+    });
+  });
+
   test("the stored token stays when the login fails in any step", async () => {
     const failures: [
       string,

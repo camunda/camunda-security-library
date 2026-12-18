@@ -478,6 +478,15 @@ export async function loginWith(
       );
       const identity = identityOf(claims, tokens.idToken, target.issuer);
       throwIfAborted(ctx.signal);
+      if (tokens.expiresAt <= (ctx.now ?? Date.now)()) {
+        // The answer had no `expires_in`, and the `exp` of the access token is already past. The
+        // login must not replace a stored login with a token that cannot be used.
+        throw new AuthError(
+          "idp-request-failed",
+          "The token endpoint answered with an access token that has already expired.",
+          { step: "code-exchange" },
+        );
+      }
       await saveLogin(ctx, toTokenFile(target, tokens, identity), internals);
       // The save does not see the signal. A cancel that came during it must not give a success.
       // The login is stored by now, so the error names its key.
