@@ -211,8 +211,16 @@ function targetFromStore(
   };
 }
 
-async function openBrowser(url: string, ctx: LoginContext): Promise<void> {
+async function openBrowser(
+  url: string,
+  ctx: LoginContext,
+  isActive: () => boolean,
+): Promise<void> {
   emit(ctx, { type: "progress", phase: "browser" });
+  // The host can cancel in the event above. The login ends with aborted, so the URL is of no use.
+  if (ctx.signal?.aborted) {
+    return;
+  }
   if (ctx.openUrl === undefined) {
     emit(ctx, { type: "login-url", url });
     return;
@@ -220,8 +228,11 @@ async function openBrowser(url: string, ctx: LoginContext): Promise<void> {
   try {
     await ctx.openUrl(url);
   } catch {
-    // The host cannot open the browser. The user can open the URL by hand.
-    emit(ctx, { type: "login-url", url });
+    // The host cannot open the browser. The user can open the URL by hand, but only while the
+    // callback can still complete.
+    if (isActive() && !ctx.signal?.aborted) {
+      emit(ctx, { type: "login-url", url });
+    }
   }
 }
 
@@ -293,6 +304,7 @@ async function withCallback<T>(
 ): Promise<T> {
   const state = randomToken();
   const listener = await startOrFail(target, state, internals);
+  let active = true;
   try {
     const url = buildAuthorizationUrl({
       endpoint: target.authorizationEndpoint,
@@ -304,7 +316,7 @@ async function withCallback<T>(
       ...(prompt === undefined ? {} : { prompt }),
     });
     // The host callback can take long. The wait must not depend on it.
-    void openBrowser(url, ctx);
+    void openBrowser(url, ctx, () => active);
     const callback = await waitForCallback(
       listener,
       ctx.signal,
@@ -326,6 +338,7 @@ async function withCallback<T>(
     await listener.respond(true);
     return done;
   } finally {
+    active = false;
     // A login that failed leaves the browser with the error page. The page holds no error text.
     await listener.close();
   }
