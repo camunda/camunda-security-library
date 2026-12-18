@@ -142,6 +142,13 @@ await login({ key: "my-profile", prompt: "login" }, ctx);
   request has only `resource`. A wrong `iss` or an `aud` with no accepted audience gives
   `issuer-mismatch` or `audience-mismatch`. A document with no accepted audience sets no audience
   rule.
+- The package checks the issuer of the callback before it sends the code to the token endpoint
+  (RFC 9207, the mix-up attack). If the callback has an `iss` parameter, it must equal the issuer
+  of the login. Else the error is `token-mismatch` with the reason `issuer-mismatch`. If the
+  callback has no `iss`, the authorization endpoint and the token endpoint must have the same
+  origin as the issuer. Else the error is `token-mismatch` with the reason `issuer-unverified`.
+  In both cases the package sends no request to the token endpoint. An IdP that has its token
+  endpoint on another host must send `iss`.
 - A login for an existing key replaces the stored login only after the new token passes the check.
   A failed login leaves the stored login as it was.
 - The host signal is checked again after the save. If the host cancels while the login saves the

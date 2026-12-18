@@ -17,6 +17,7 @@ import {
   type CallbackResult,
   DEFAULT_PORTS,
   type LoopbackListener,
+  plainText,
   startListener,
 } from "../loopback/listener.ts";
 import { buildAuthorizationUrl } from "../oidc/authorization-url.ts";
@@ -236,6 +237,44 @@ async function openBrowser(
   }
 }
 
+const originOf = (url: string): string => new URL(url).origin;
+
+/**
+ * Mix-up defence (RFC 9207). Run it before any request to the token endpoint. A callback with an
+ * `iss` must name the issuer of the target. A callback with no `iss` is valid only when both
+ * endpoints have the origin of the issuer, else the code can go to another server than the IdP
+ * that issued it.
+ *
+ * @throws AuthError `token-mismatch`.
+ */
+function assertCallbackIssuer(target: Target, iss: string | undefined): void {
+  if (iss !== undefined) {
+    if (iss !== target.issuer) {
+      throw new AuthError(
+        "token-mismatch",
+        "The callback names an issuer that is not the issuer of the login.",
+        {
+          reason: "issuer-mismatch",
+          expected: target.issuer,
+          actual: plainText(iss),
+        },
+      );
+    }
+    return;
+  }
+  const origin = originOf(target.issuer);
+  if (
+    originOf(target.authorizationEndpoint) !== origin ||
+    originOf(target.tokenEndpoint) !== origin
+  ) {
+    throw new AuthError(
+      "token-mismatch",
+      "The callback has no issuer, and an endpoint of the login is not on the origin of the issuer.",
+      { reason: "issuer-unverified" },
+    );
+  }
+}
+
 /** Wait for the callback, for the cancel by the host or for the time limit. */
 function waitForCallback(
   listener: LoopbackListener,
@@ -334,6 +373,7 @@ async function withCallback<T>(
         },
       );
     }
+    assertCallbackIssuer(target, callback.iss);
     const done = await complete(callback.code, listener.redirectUri);
     await listener.respond(true);
     return done;

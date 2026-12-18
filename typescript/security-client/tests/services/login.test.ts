@@ -460,6 +460,160 @@ describe("login: the browser login", () => {
   });
 });
 
+describe("login: the issuer of the callback (RFC 9207)", () => {
+  const OTHER_ORIGIN = "https://other.example.net";
+  const tokenCalls = (fake: Fake) =>
+    fake.calls.filter((c) => new URL(c.url).pathname.endsWith("/token"));
+  const withIss = (iss: string) => (url: string) =>
+    callback(url, { code: "code-1", iss });
+  const storedOffOrigin = async (
+    overrides: Parameters<typeof loginFile>[1],
+  ): Promise<string> => {
+    const tokenDir = freshTokenDir();
+    await saveLogin(
+      { tokenDir },
+      loginFile(KEY, {
+        issuer: ISSUER,
+        clientId: CLIENT_ID,
+        acceptedAudiences: [AUDIENCE],
+        authorizationEndpoint: `${ISSUER}/protocol/openid-connect/auth`,
+        tokenEndpoint: `${ISSUER}/protocol/openid-connect/token`,
+        ...overrides,
+      }),
+    );
+    return tokenDir;
+  };
+
+  test("an iss that equals the issuer lets the code exchange happen", async () => {
+    const fake = fakeIdp();
+    const t = await run(fake, undefined, { browser: withIss(ISSUER) });
+    await t.call();
+    assert.strictEqual(tokenCalls(fake).length, 1);
+  });
+
+  test("an iss that differs gives token-mismatch issuer-mismatch, the browser gets the error page and no token request is sent", async () => {
+    const fake = fakeIdp();
+    let page: Promise<Response> | undefined;
+    const t = await run(fake, undefined, {
+      browser: async (url) => {
+        page = callback(url, {
+          code: "secret-code",
+          iss: "https://evil.example",
+        });
+      },
+    });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "token-mismatch");
+    assert.deepStrictEqual(error.details, {
+      reason: "issuer-mismatch",
+      expected: ISSUER,
+      actual: "https://evil.example",
+    });
+    assert.strictEqual((await page)?.status, 400);
+    assert.strictEqual(tokenCalls(fake).length, 0);
+    assert.ok(!error.message.includes("secret-code"));
+  });
+
+  test("an iss with a trailing slash is not the issuer", async () => {
+    const fake = fakeIdp();
+    const t = await run(fake, undefined, { browser: withIss(`${ISSUER}/`) });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "token-mismatch");
+    assert.strictEqual(tokenCalls(fake).length, 0);
+  });
+
+  test("the actual iss in the error has no control characters and is limited", async () => {
+    const fake = fakeIdp();
+    const t = await run(fake, undefined, {
+      browser: withIss(`https://evil\u0007.example/${"a".repeat(500)}`),
+    });
+    const error = await rejection(t.call());
+    const actual = (error.details as { actual: string }).actual;
+    assert.ok(!/\p{Cc}/u.test(actual));
+    assert.ok(actual.length <= 200);
+  });
+
+  test("no iss and endpoints on the origin of the issuer let the code exchange happen", async () => {
+    const fake = fakeIdp();
+    await (await run(fake)).call();
+    assert.strictEqual(tokenCalls(fake).length, 1);
+  });
+
+  test("no iss and a token endpoint on another origin gives token-mismatch issuer-unverified", async () => {
+    const fake = fakeIdp();
+    fake.answers.config = () =>
+      jsonResponse(
+        openIdConfiguration({ token_endpoint: `${OTHER_ORIGIN}/token` }),
+      );
+    const error = await rejection((await run(fake)).call());
+    assert.strictEqual(error.code, "token-mismatch");
+    assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+    assert.strictEqual(tokenCalls(fake).length, 0);
+  });
+
+  test("no iss and an authorization endpoint on another origin gives token-mismatch issuer-unverified", async () => {
+    const fake = fakeIdp();
+    fake.answers.config = () =>
+      jsonResponse(
+        openIdConfiguration({ authorization_endpoint: `${OTHER_ORIGIN}/auth` }),
+      );
+    const error = await rejection((await run(fake)).call());
+    assert.strictEqual(error.code, "token-mismatch");
+    assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+    assert.strictEqual(tokenCalls(fake).length, 0);
+  });
+
+  test("a matching iss lets an endpoint on another origin work", async () => {
+    const fake = fakeIdp();
+    fake.answers.config = () =>
+      jsonResponse(
+        openIdConfiguration({ token_endpoint: `${OTHER_ORIGIN}/token` }),
+      );
+    const t = await run(fake, undefined, { browser: withIss(ISSUER) });
+    await t.call();
+    assert.strictEqual(tokenCalls(fake).length, 1);
+  });
+
+  test("login({ key }) with no iss and a token endpoint on another origin gives issuer-unverified", async () => {
+    const fake = fakeIdp();
+    const tokenDir = await storedOffOrigin({
+      tokenEndpoint: `${OTHER_ORIGIN}/token`,
+    });
+    const t = await run(fake, { key: KEY }, { tokenDir });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "token-mismatch");
+    assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+    assert.strictEqual(tokenCalls(fake).length, 0);
+  });
+
+  test("login({ key }) with a different iss gives issuer-mismatch", async () => {
+    const fake = fakeIdp();
+    const tokenDir = await storedOffOrigin({});
+    const t = await run(
+      fake,
+      { key: KEY },
+      { tokenDir, browser: withIss("https://evil.example") },
+    );
+    const error = await rejection(t.call());
+    assert.deepStrictEqual(error.details, {
+      reason: "issuer-mismatch",
+      expected: ISSUER,
+      actual: "https://evil.example",
+    });
+    assert.strictEqual(tokenCalls(fake).length, 0);
+  });
+
+  test("an error callback keeps login-cancelled, with no issuer check", async () => {
+    const fake = fakeIdp();
+    const t = await run(fake, undefined, {
+      browser: (url) =>
+        callback(url, { error: "access_denied", iss: "https://evil.example" }),
+    });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "login-cancelled");
+  });
+});
+
 describe("login: the callback and the page that the browser shows", () => {
   test("the listener accepts one callback only: the second gets 410 and the first code is used", async () => {
     const fake = fakeIdp();
