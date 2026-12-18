@@ -241,14 +241,11 @@ async function openBrowser(
   }
 }
 
-const originOf = (url: string): string => new URL(url).origin;
-
 /**
  * Mix-up defence (RFC 9207). Run it before any request to the token endpoint. A callback with an
  * `iss` must name the issuer of the target. A callback with no `iss` is refused when the IdP
- * advertises the `iss` parameter (RFC 9207, section 2.4). Else it is valid only when both
- * endpoints have the origin of the issuer, or the code can go to another server than the IdP
- * that issued it.
+ * advertises the `iss` parameter (RFC 9207, section 2.4). Else it is valid: the host list of the
+ * issuer (`allowedHosts`) makes the issuer trusted, so the package does not compare origins.
  *
  * @throws AuthError `token-mismatch`.
  */
@@ -267,15 +264,10 @@ function assertCallbackIssuer(target: Target, iss: string | undefined): void {
     }
     return;
   }
-  const origin = originOf(target.issuer);
-  if (
-    target.issParameterSupported ||
-    originOf(target.authorizationEndpoint) !== origin ||
-    originOf(target.tokenEndpoint) !== origin
-  ) {
+  if (target.issParameterSupported) {
     throw new AuthError(
       "token-mismatch",
-      "The callback has no issuer. The IdP says that it sends one, or an endpoint of the login is not on the origin of the issuer.",
+      "The callback has no issuer, but the IdP says that it sends one.",
       { reason: "issuer-unverified" },
     );
   }

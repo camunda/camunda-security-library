@@ -147,9 +147,9 @@ await login({ key: "my-profile", prompt: "login" }, ctx);
   callback has no `iss`, the error is `token-mismatch` with the reason `issuer-unverified` if the
   OpenID configuration of the IdP has `authorization_response_iss_parameter_supported: true`
   (RFC 9207, section 2.4). The package stores this fact in the token file, so `login({ key })`
-  uses it too. If the IdP does not say so, the authorization endpoint and the token endpoint must
-  have the same origin as the issuer. Else the error is the same. In all these cases the package sends no request to the token endpoint. An IdP that has its token
-  endpoint on another host must send `iss`.
+  uses it too. If the IdP does not say so, a callback with no `iss` is accepted: the host list of
+  the issuer (`allowedHosts`) makes the issuer trusted, and the package does not compare the
+  origins of the endpoints. In the error cases the package sends no request to the token endpoint.
 - A login for an existing key replaces the stored login only after the new token passes the check.
   A failed login leaves the stored login as it was.
 - The host signal is checked again after the save. If the host cancels while the login saves the
