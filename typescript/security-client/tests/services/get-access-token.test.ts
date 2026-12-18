@@ -471,6 +471,29 @@ describe("getAccessToken: the answer of the IdP", () => {
     });
   });
 
+  test("a refresh that keeps a large ID token and stores a large access token reads back", async () => {
+    const big = (n: number, tag: string) => `${tag}${"a".repeat(n)}`;
+    const idToken = big(1_500_000, "id-");
+    const tokenDir = await setup(
+      expired({
+        tokens: {
+          accessToken: "access-old",
+          expiresAt: NOW - 1000,
+          refreshToken: "refresh-old",
+          idToken,
+        },
+      }),
+    );
+    const accessToken = big(900_000, "access-");
+    const { run } = await call(tokenDir, () =>
+      ok({ access_token: accessToken, refresh_token: "refresh-new" }),
+    );
+    assert.strictEqual((await run()).accessToken, accessToken);
+    const stored = storedTokens(tokenDir);
+    assert.strictEqual(stored?.refreshToken, "refresh-new");
+    assert.strictEqual(stored?.idToken, idToken);
+  });
+
   test("an answer that is too large gives refresh-failed", async () => {
     const tokenDir = await setup();
     const big = () =>
