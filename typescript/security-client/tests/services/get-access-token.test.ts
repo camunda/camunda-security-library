@@ -454,6 +454,34 @@ describe("getAccessToken: the answer of the IdP", () => {
     assert.strictEqual((await failure(run())).code, "refresh-failed");
   });
 
+  test("a complete answer that never ends does not succeed after the time limit", async () => {
+    const tokenDir = await setup();
+    const neverEnds = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(stream) {
+            stream.enqueue(
+              new TextEncoder().encode(
+                JSON.stringify({
+                  access_token: "access-new",
+                  expires_in: 3600,
+                }),
+              ),
+            );
+          },
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    const { run } = await call(
+      tokenDir,
+      neverEnds,
+      {},
+      { ...FAST, requestTimeoutMs: 30 },
+    );
+    assert.strictEqual((await failure(run())).code, "refresh-failed");
+    assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-old");
+  });
+
   test("a cancel by the host during the request gives aborted", async () => {
     const tokenDir = await setup();
     const controller = new AbortController();

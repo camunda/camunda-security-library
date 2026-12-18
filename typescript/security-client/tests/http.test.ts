@@ -63,6 +63,51 @@ describe("http: a body that is one branch of a tee", () => {
   });
 });
 
+describe("http: a body that is complete but never ends", () => {
+  /** Sends the bytes at once, then never closes. */
+  const openAfter = (text: string) =>
+    new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode(text));
+      },
+    });
+
+  test("the time limit rejects, and the bytes read so far are not an answer", async () => {
+    const response = new Response(openAfter('{"access_token":"x"}'));
+    const reason = await readLimitedText(
+      response,
+      AbortSignal.timeout(20),
+    ).then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    assert.notStrictEqual(reason, "resolved");
+    assert.strictEqual((reason as Error).name, "TimeoutError");
+  });
+
+  test("a cancel by the host rejects with the reason of the host", async () => {
+    const controller = new AbortController();
+    const reading = readLimitedText(
+      new Response(openAfter("partial")),
+      controller.signal,
+    ).then(
+      () => "resolved",
+      (error: unknown) => error,
+    );
+    const reason = new Error("host cancel");
+    controller.abort(reason);
+    assert.strictEqual(await settles(reading), reason);
+  });
+
+  test("a body that ends before the signal fires is returned", async () => {
+    const response = new Response("done");
+    assert.strictEqual(
+      await readLimitedText(response, AbortSignal.timeout(5000)),
+      "done",
+    );
+  });
+});
+
 describe("http: postForm", () => {
   test("a fetch that ignores the signal ends at the time limit", async () => {
     const never = (() =>
