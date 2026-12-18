@@ -27,7 +27,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize } from "node:path";
 import { AuthError } from "../errors.ts";
 import { sleep } from "../internal/abort.ts";
 import { codeOf } from "../internal/plain.ts";
@@ -173,7 +173,7 @@ export function requireTrustedAncestor(
  * file operations, because that needs a change at each call site, and the second check is enough.
  */
 function checkAncestors(dir: string, platform: Platform): void {
-  const parent = dirname(resolve(dir));
+  const parent = dirname(dir);
   let real: string;
   try {
     real = realpathSync(parent);
@@ -187,15 +187,24 @@ function checkAncestors(dir: string, platform: Platform): void {
 }
 
 /**
- * Check the token directory, and create it with the mode 0700 if `create` is set.
+ * Check the token directory, and create it with the mode 0700 if `create` is set. The path must
+ * be absolute.
  * @returns false if the directory does not exist and `create` is not set.
  */
 export function prepareDir(
-  dir: string,
+  given: string,
   create: boolean,
   operation: Operation,
   platform: Platform,
 ): boolean {
+  if (!isAbsolute(given)) {
+    // A relative path depends on the working directory, and the package does not read it. There
+    // is no error code for a bad argument, so this is `storage-failed` with the code EINVAL.
+    throw failed(given, operation, { code: "EINVAL" });
+  }
+  // The same lexical form as `join` gives for the file paths, so the check and the file
+  // operations see the same path. A link followed by `..` is not a case that this handles.
+  const dir = normalize(given);
   let stat = lstatIfExists(dir, operation);
   if (!stat) {
     if (!create) {
