@@ -274,7 +274,7 @@ describe("login: the browser login", () => {
     await t.call();
     assert.deepStrictEqual(
       (await Promise.all(wrongState)).map((r) => r.status),
-      [404, 404],
+      [400, 404],
     );
   });
 
@@ -512,6 +512,20 @@ describe("login: the issuer of the callback (RFC 9207)", () => {
     assert.strictEqual((await page)?.status, 400);
     assert.strictEqual(tokenCalls(fake).length, 0);
     assert.ok(!error.message.includes("secret-code"));
+  });
+
+  test("the error page for an iss mismatch does not say that a token was sent", async () => {
+    const fake = fakeIdp();
+    let page: Promise<Response> | undefined;
+    const t = await run(fake, undefined, {
+      browser: async (url) => {
+        page = callback(url, { code: "c", iss: "https://evil.example" });
+      },
+    });
+    await rejection(t.call());
+    const html = await (await page)?.text();
+    assert.ok(html?.includes("did not pass the security check"));
+    assert.ok(!html?.includes("sent a token"));
   });
 
   test("an iss with a trailing slash is not the issuer", async () => {
@@ -768,7 +782,54 @@ describe("login: the callback and the page that the browser shows", () => {
     await login;
     const response = await page;
     assert.strictEqual(response?.status, 200);
-    assert.ok((await response?.text())?.includes("Login complete"));
+    const body = (await response?.text()) ?? "";
+    assert.ok(body.includes("Login complete"));
+    // The component is the origin only, and the user is the user name of the identity.
+    assert.ok(body.includes(`<dd>${new URL(COMPONENT).origin}</dd>`));
+    assert.ok(body.includes("<dd>alice</dd>"));
+    assert.ok(!body.includes(`${new URL(COMPONENT).pathname}<`));
+  });
+
+  test("the success page shows the origin of the component, not its path", async () => {
+    const fake = fakeIdp();
+    let page: Promise<Response> | undefined;
+    const t = await run(
+      fake,
+      { url: `${COMPONENT}/deep/secret`, key: KEY },
+      {
+        browser: (url) => {
+          page = callback(url);
+          return Promise.resolve();
+        },
+      },
+    );
+    await t.call();
+    const body = (await (await page)?.text()) ?? "";
+    assert.ok(body.includes(`<dd>${COMPONENT}</dd>`));
+    assert.ok(!body.includes("deep") && !body.includes("secret"));
+  });
+
+  test("the success page has no user row when the identity has no user name", async () => {
+    const fake = fakeIdp();
+    fake.answers.token = () =>
+      jsonResponse({
+        access_token: goodAccessToken({ preferred_username: undefined }),
+        token_type: "Bearer",
+        expires_in: 300,
+      });
+    let page: Promise<Response> | undefined;
+    const t = await run(fake, undefined, {
+      browser: (url) => {
+        page = callback(url);
+        return Promise.resolve();
+      },
+    });
+    const result = await t.call();
+    assert.strictEqual(result.identity.subject, "user-1");
+    const body = (await (await page)?.text()) ?? "";
+    assert.ok(body.includes("Login complete"));
+    assert.ok(!body.includes("<dt>User</dt>"));
+    assert.ok(!body.includes("unknown") && !body.includes("user-1"));
   });
 
   test("a failed login gives the browser the error page, with no error text of the IdP", async () => {
@@ -811,7 +872,13 @@ describe("login: the callback and the page that the browser shows", () => {
     await rejection(t.call());
     const response = await page;
     assert.strictEqual(response?.status, 400);
-    assert.ok(((await response?.text()) ?? "").includes("Login failed"));
+    const body = (await response?.text()) ?? "";
+    assert.ok(body.includes("Login failed"));
+    assert.ok(
+      body.includes(
+        "<dt>Reason</dt><dd>The answer of the identity provider did not pass",
+      ),
+    );
   });
 
   test("a cancel by the host ends the held answer of the browser", async () => {
@@ -1820,6 +1887,25 @@ describe("login: the error codes", () => {
     };
     const error = await rejection((await run(fake)).call());
     assert.deepStrictEqual(error.details, { step: "code-exchange" });
+  });
+
+  test("the error page for a network error does not say that the IdP refused the request", async () => {
+    const fake = fakeIdp();
+    fake.answers.token = () => {
+      throw new TypeError("fetch failed");
+    };
+    let page: Promise<Response> | undefined;
+    const t = await run(fake, undefined, {
+      browser: async (url) => {
+        page = callback(url, { code: "c" });
+      },
+    });
+    await rejection(t.call());
+    const html = await (await page)?.text();
+    assert.ok(
+      html?.includes("could not get the tokens from the identity provider"),
+    );
+    assert.ok(!html?.includes("did not accept"));
   });
 
   test("port-unavailable: no port of the range is free", async () => {

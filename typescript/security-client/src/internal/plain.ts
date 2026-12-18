@@ -9,11 +9,12 @@ export const isPlain = (value: unknown): value is Plain =>
 const MAX_DISPLAY_TEXT = 200;
 
 /**
- * The text of the IdP or of a token for display: no control characters, and not too long. Compare
- * the original text first. Use this only for the text that goes into an error.
+ * The text of the IdP or of a token for display: no control characters, no format characters (such
+ * as the bidi override U+202E), and not too long. Compare the original text first. Use this only
+ * for the text that goes into an error.
  */
 export const plainText = (text: string): string =>
-  text.replace(/\p{Cc}/gu, "").slice(0, MAX_DISPLAY_TEXT);
+  text.replace(/[\p{Cc}\p{Cf}]/gu, "").slice(0, MAX_DISPLAY_TEXT);
 
 /** The Node.js error code of an error, for example `ENOENT`. */
 export const codeOf = (error: unknown): string | undefined =>
