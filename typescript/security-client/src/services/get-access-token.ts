@@ -74,6 +74,7 @@ function recoverFromRejection(
   used: TokenFile,
   ctx: TokenContext,
   internals: StoreInternals | undefined,
+  lock: HeldLock,
 ): AccessTokenResult {
   const rejected =
     isAuthError(error) &&
@@ -82,7 +83,7 @@ function recoverFromRejection(
   if (!rejected) {
     throw error;
   }
-  const again = readLogin(ctx, ownerOf(used.key).hash, internals);
+  const again = readLogin(ctx, ownerOf(used.key).hash, internals, lock);
   if (
     again.kind === "ok" &&
     again.file.tokens.refreshToken !== used.tokens.refreshToken &&
@@ -118,7 +119,7 @@ async function refreshUnderLock(
   const env = resolveInternals(internals);
   // Another process can have refreshed, or logged out, while this call waited for the lock.
   const current = requireLogin(
-    readLogin(ctx, ownerOf(key).hash, internals),
+    readLogin(ctx, ownerOf(key).hash, internals, lock),
     key,
   );
   if (isValid(current, (ctx.now ?? Date.now)())) {
@@ -140,11 +141,10 @@ async function refreshUnderLock(
       env.requestTimeoutMs,
     );
   } catch (error) {
-    return recoverFromRejection(error, current, ctx, internals);
+    return recoverFromRejection(error, current, ctx, internals, lock);
   }
   const next = withFreshTokens(current, fresh);
-  lock.assertHeld();
-  await writeLogin(ctx, next, internals);
+  await writeLogin(lock, next, internals);
   // The write is done. Only now does a cancel by the host count.
   throwIfAborted(ctx.signal);
   if (fresh.lateFailure) {

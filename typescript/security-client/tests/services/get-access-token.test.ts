@@ -29,6 +29,7 @@ import {
 } from "../helpers/fake-fetch.ts";
 import {
   freshTokenDir,
+  heldStub,
   loginFile,
   NOW,
   tokenFileNameOf,
@@ -635,7 +636,7 @@ describe("getAccessToken: lock", () => {
     const tokenDir = await setup();
     const { holder, onLockContended } = await holdLock(tokenDir, () =>
       writeLogin(
-        { tokenDir },
+        heldStub(tokenDir),
         loginFile(KEY, {
           tokens: {
             accessToken: "by-other",
@@ -660,7 +661,7 @@ describe("getAccessToken: lock", () => {
     const tokenDir = await setup();
     const { removeLogin } = await import("../../src/store/index.ts");
     const { holder, onLockContended } = await holdLock(tokenDir, () =>
-      removeLogin({ tokenDir }, ownerOf(KEY).hash),
+      removeLogin(heldStub(tokenDir), ownerOf(KEY).hash),
     );
     const { fake, run } = await call(
       tokenDir,
@@ -841,7 +842,7 @@ describe("getAccessToken: two holders of one lock", () => {
         refreshToken: "refresh-by-other",
       },
     }),
-  ) => writeLogin({ tokenDir }, file);
+  ) => writeLogin(heldStub(tokenDir), file);
 
   test("a rejection after another process stored a new refresh token gives the stored token", async () => {
     const tokenDir = await setup();

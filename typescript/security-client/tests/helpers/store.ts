@@ -1,7 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
+import type { HeldLock } from "../../src/store/lock.ts";
 import type { TokenFile } from "../../src/store/schema.ts";
 import { fileHashOf, tokenFileNameOf } from "./names.ts";
 
@@ -68,3 +75,12 @@ export function writeRaw(
 }
 
 export { fileHashOf, tokenFileNameOf };
+
+/**
+ * A lock that always counts as held, for a test that plays "another process that holds the lock".
+ * It uses the canonical directory, as the real lock does.
+ */
+export function heldStub(tokenDir: string): HeldLock {
+  mkdirSync(tokenDir, { recursive: true, mode: 0o700 });
+  return { dir: realpathSync(tokenDir), assertHeld: () => undefined };
+}
