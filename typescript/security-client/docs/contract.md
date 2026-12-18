@@ -150,11 +150,19 @@ The package does not call `defaultTokenDir`. The host calls it and gives the res
 
 ### The key
 
-The key is the only handle of the host. It is opaque to the package. Any string is a valid key, also the empty text. Without a key from the host, the key is the issuer, the client ID and all request parameters. The text form of this default key is stable. A change to it needs a new file `version` and a migration, because the change would orphan the stored logins.
+The key is the only handle of the host. It is opaque to the package. Any string is a valid key, also the empty text. Without a key from the host, the key is the issuer, the client ID and all request parameters. The text form of this default key is the JSON text (`JSON.stringify`) of the list `[issuer, clientId, parameters]`:
+
+- `issuer` and `clientId` are strings. The package does not change them.
+- `parameters` is a list of pairs `[name, values]`. The pairs are sorted by name. A name has only one pair.
+- `values` is a list of strings, sorted. A parameter with one value, not in a list, becomes a list with one value.
+
+Example: the issuer `https://idp.example.com`, the client ID `cli` and the parameters `scope=openid` and `audience=[b, a]` give the key `["https://idp.example.com","cli",[["audience",["a","b"]],["scope",["openid"]]]]`. The order of the parameters and the order of the values of one parameter do not change the key. The JSON text makes sure that no two different inputs give the same key.
+
+This text form is stable. A change to it needs a new file `version` and a migration, because the change would orphan the stored logins.
 
 ### The file name
 
-The name of the token file is the SHA-256 hash of the UTF-8 bytes of the key. A key can have an unpaired surrogate. Such a key is not well-formed UTF-16. For such a key, the package hashes the byte 0xFF, then the UTF-16LE bytes of the key. This form loses no data. UTF-8 never contains the byte 0xFF, so this form never equals the UTF-8 bytes of another key. Thus two keys never share a file.
+The name of the token file is the SHA-256 hash of the UTF-8 bytes of the key. A key can have an unpaired surrogate. Such a key is not well-formed UTF-16. For such a key, the package hashes the byte 0xFF, then the UTF-16LE bytes of the key. This form loses no data. UTF-8 never contains the byte 0xFF, so this form never equals the UTF-8 bytes of another key. Thus two keys never share a file. The name of the file is the hash in lowercase hex, then `.json`. The file name rule is stable too.
 
 ### The fields
 
@@ -217,12 +225,14 @@ The match rules:
 
 The component URL, the issuer and the `targetUrl` must use https, or http with a loopback host. Otherwise the call fails with `insecure-url`. The stored `allowHttp` allows http for other hosts.
 
+The authorization endpoint and the token endpoint of the OpenID configuration follow the same rule. If one of them uses http and has no loopback host, the call fails with `insecure-url` and the role `issuer`. The revocation endpoint follows the rule too, but it is optional. The package drops an insecure revocation endpoint, and a revocation endpoint that is not an http(s) URL. Then the logout does not revoke the token. It does not fail.
+
 ## Login
 
 `login({ url, key?, discoveryClientId? })` does these steps:
 
 1. It reads the discovery document of `url`.
-2. It skips a client entry that has no `id`, no `issuer` or no `client_id`. It also skips an entry whose issuer has a user name, a password, a query or a fragment.
+2. It skips a client entry that has no `id`, no `issuer` or no `client_id`. It also skips an entry whose issuer is not an http or https URL, or has a user name, a password, a query or a fragment.
 3. It selects a client by `discoveryClientId`. If the input has no `discoveryClientId` and the document has more than one client, it fails with `multiple-clients`. If no client has that ID, it fails with `client-not-found`.
 4. It does the host checks for `url` and the issuer.
 5. It reads the OpenID configuration and starts the browser login with PKCE.
@@ -279,7 +289,7 @@ For files that the package cannot read or use, see "File states".
 
 ## Errors
 
-Each failure of a public function is an `AuthError`, a subclass of `Error`. An async function rejects with it. The package wraps other errors, for example a network error of `fetch` or an abort, and keeps them in `cause`.
+Each failure of a public function is an `AuthError`, a subclass of `Error`. An async function rejects with it. The package wraps other errors, for example a network error of `fetch` or an abort. It does not keep the original error in `cause`, because a `fetch` of the host can put request data (for example the refresh token) in any text or property of its error. The `cause` is a new `Error` with a safe summary. Its message has only the error name and the system code, joined by a space. The name is `Error`, `TypeError`, `RangeError`, `SyntaxError`, `AbortError` or `TimeoutError`, and else `Error`. The code is one of a fixed list (for example `ECONNREFUSED`, `ENOTFOUND`, `ETIMEDOUT`, a TLS code or an undici code), and else it is left out. The package reads the code also from the nested `cause` of the error. A host cancel gives `aborted`, and its `cause` holds only the name of the reason in the same way.
 
 ```ts
 export const AUTH_ERROR_CODES = [
@@ -357,7 +367,7 @@ export type AuthErrorData = {
 | `storage-unsafe`      | A directory or a file of the token store has an unsafe owner, mode or type.                                                                                                                                                                                                                                                    | `{ path: string; reason: "symlink" \| "owner" \| "mode" \| "writable-by-others" }`                                                                                                                       |
 | `storage-failed`      | A read, a write or a removal in the token store failed for a reason other than an unsafe path or a lock timeout. A file that the process cannot read (for example `EACCES`) or that is too large gives this error (operation `read`), and the package keeps the file. A corrupt file is not this error. It means "logged out". | `{ path: string; operation: "read" \| "write" \| "remove"; systemCode?: string }` (`systemCode` is the Node error code, for example `ENOSPC`)                                                            |
 | `lock-timeout`        | The package could not get the lock of the file in time. `logoutAll` can have no key for the file.                                                                                                                                                                                                                              | `{ key?: string; timeoutMs: number }`                                                                                                                                                                    |
-| `insecure-url`        | The component URL, the issuer or the `targetUrl` uses http and the host is not a loopback host. `allowHttp` allows it.                                                                                                                                                                                                         | `{ url: string; role: "component" \| "issuer" \| "target" }`                                                                                                                                             |
+| `insecure-url`        | The component URL, the issuer, the `targetUrl`, the authorization endpoint or the token endpoint uses http and the host is not a loopback host. An endpoint has the role `issuer`. `allowHttp` allows it. An insecure revocation endpoint is dropped, with no error.                                                           | `{ url: string; role: "component" \| "issuer" \| "target" }`                                                                                                                                             |
 | `host-not-allowed`    | `ctx.allowedHosts` has no list for the issuer, the host is not on the list, or the `targetUrl` is missing or invalid (the host is then `(invalid URL)`).                                                                                                                                                                       | `{ host: string; issuer: string }`                                                                                                                                                                       |
 
 At the code exchange, `idp-request-failed` covers every failure, with the `status` and the OAuth `error` in the details. Thus the list has no extra code. A cancel by the host (`aborted`) and a cancel by the user at the IdP (`login-cancelled`) have different codes, because the host reacts in a different way.
