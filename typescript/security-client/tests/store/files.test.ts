@@ -25,6 +25,7 @@ import {
 } from "../../src/store/index.ts";
 import type { HeldLock } from "../../src/store/lock.ts";
 import {
+  readFileSafe,
   removeTempFiles,
   requirePrivate,
   requireTrustedAncestor,
@@ -460,6 +461,87 @@ describe("token file: unsafe paths", () => {
       },
     );
   });
+});
+
+describe("owner and write checks before the open", () => {
+  const other = (process.getuid?.() ?? 0) + 1;
+  const linux = { platform: "linux", uid: other };
+
+  test(
+    "a file of another user is refused before the open, with a mode of 0600",
+    posixOnly,
+    () => {
+      const dir = freshTokenDir();
+      const file = writeRaw(dir, KEY, JSON.stringify({ version: 9, key: KEY }));
+      // The stub makes the real owner look like another user.
+      assert.throws(
+        () => readFileSafe(file, linux),
+        (e) =>
+          isAuthError(e) &&
+          e.code === "storage-unsafe" &&
+          e.details.reason === "owner",
+      );
+      assert.ok(readFileSync(file, "utf8").includes('"version":9'));
+    },
+  );
+
+  test(
+    "a file that group or others can write to is refused before the open",
+    posixOnly,
+    () => {
+      const dir = freshTokenDir();
+      const file = writeRaw(dir, KEY, "x");
+      chmodSync(file, 0o662);
+      assert.throws(
+        () =>
+          readFileSafe(file, { platform: "linux", uid: process.getuid?.() }),
+        (e) =>
+          isAuthError(e) &&
+          e.code === "storage-unsafe" &&
+          e.details.reason === "writable-by-others",
+      );
+    },
+  );
+
+  test(
+    "a file of the current user that cannot be opened stays unreadable",
+    posixOnly,
+    (t) => {
+      if (process.getuid?.() === 0) {
+        t.skip("root can open any file");
+        return;
+      }
+      const dir = freshTokenDir();
+      const file = writeRaw(dir, KEY, "x");
+      chmodSync(file, 0o000);
+      assert.deepStrictEqual(
+        readFileSafe(file, { platform: "linux", uid: process.getuid?.() }),
+        { kind: "unreadable" },
+      );
+    },
+  );
+
+  test(
+    "saveLogin does not replace a file that is not safe and not readable",
+    posixOnly,
+    async (t) => {
+      if (process.getuid?.() === 0) {
+        t.skip("root can open any file");
+        return;
+      }
+      const tokenDir = freshTokenDir();
+      const content = JSON.stringify({ version: 9, key: KEY });
+      const file = writeRaw(tokenDir, KEY, content);
+      // Group and others can write, and the owner has no access: the open fails with EACCES.
+      chmodSync(file, 0o026);
+      await assert.rejects(
+        saveLogin({ tokenDir }, loginFile(KEY)),
+        (e) => isAuthError(e) && e.code === "storage-unsafe",
+      );
+      chmodSync(file, 0o600);
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    },
+  );
 });
 
 describe("owner check", () => {
