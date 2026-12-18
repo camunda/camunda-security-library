@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
-import { discoverClient } from "../src/discovery/index.ts";
+import { discoverClient, MAX_BODY_BYTES } from "../src/discovery/index.ts";
 import {
   type AnyAuthError,
   type AuthErrorCode,
@@ -86,6 +86,27 @@ async function failsWith(
 }
 
 const answer = (body: unknown) => () => jsonResponse(body);
+
+/** A stream that sends one chunk, then runs `later` on the next pull: during the read. */
+const streamWithLater = (
+  first: Uint8Array,
+  later: (
+    stream: ReadableStreamDefaultController<Uint8Array>,
+  ) => void | PromiseLike<void>,
+) => {
+  let pulls = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(stream) {
+      pulls += 1;
+      if (pulls === 1) {
+        stream.enqueue(first);
+        return;
+      }
+      return later(stream);
+    },
+  });
+};
+const bytes = (text: string) => new TextEncoder().encode(text);
 
 describe("discovery: request", () => {
   test("appends the well-known path", async () => {
@@ -323,6 +344,135 @@ describe("discovery: redirects, body and abort", () => {
     assert.strictEqual(error.code, "aborted");
   });
 
+  test("aborted when the stream ignores the signal and never ends", async () => {
+    const controller = new AbortController();
+    const body = streamWithLater(bytes("{"), () => {
+      controller.abort();
+      return new Promise(() => undefined);
+    });
+    const { promise } = await discover(
+      () => new Response(body),
+      {},
+      controller.signal,
+    );
+    assert.strictEqual((await rejection(promise)).code, "aborted");
+  });
+
+  test("aborted when the stream ends with invalid JSON after the abort", async () => {
+    const controller = new AbortController();
+    const body = streamWithLater(bytes("<html>"), (stream) => {
+      controller.abort();
+      stream.close();
+    });
+    const { promise } = await discover(
+      () => new Response(body),
+      {},
+      controller.signal,
+    );
+    assert.strictEqual((await rejection(promise)).code, "aborted");
+  });
+
+  test("aborted when an oversized stream ends after the abort", async () => {
+    const controller = new AbortController();
+    const body = streamWithLater(new Uint8Array(MAX_BODY_BYTES), (stream) => {
+      stream.enqueue(bytes("x"));
+      controller.abort();
+      stream.close();
+    });
+    const { promise } = await discover(
+      () => new Response(body),
+      {},
+      controller.signal,
+    );
+    assert.strictEqual((await rejection(promise)).code, "aborted");
+  });
+
+  test("removes its abort listener after a read", async () => {
+    const bodies: Array<[string, () => Response]> = [
+      ["success", () => jsonResponse(doc([client()]))],
+      ["invalid JSON", () => new Response("<html>")],
+      [
+        "stream error",
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull(stream) {
+                stream.error(new Error("broken"));
+              },
+            }),
+          ),
+      ],
+    ];
+    for (const [name, make] of bodies) {
+      const controller = new AbortController();
+      const live = new Set<unknown>();
+      const { signal } = controller;
+      const add = signal.addEventListener.bind(signal);
+      const remove = signal.removeEventListener.bind(signal);
+      let added = 0;
+      signal.addEventListener = ((type: string, listener: never, o: never) => {
+        added += 1;
+        live.add(listener);
+        add(type, listener, o);
+      }) as typeof signal.addEventListener;
+      signal.removeEventListener = ((type: string, listener: never) => {
+        live.delete(listener);
+        remove(type, listener);
+      }) as typeof signal.removeEventListener;
+      const { promise } = await discover(make, {}, signal);
+      await promise.catch(() => undefined);
+      assert.ok(added > 0, `${name}: a listener was added`);
+      assert.strictEqual(live.size, 0, `${name}: no listener is left`);
+    }
+  });
+
+  test("aborted when the fetch resolves a 404 or a 500 after the abort", async () => {
+    for (const status of [404, 500]) {
+      const controller = new AbortController();
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          cancelled = true;
+        },
+      });
+      const { promise } = await discover(
+        () => {
+          controller.abort();
+          return new Response(body, { status });
+        },
+        {},
+        controller.signal,
+      );
+      assert.strictEqual(
+        (await rejection(promise)).code,
+        "aborted",
+        `${status}`,
+      );
+      assert.ok(cancelled, `status ${status}: the body is cancelled`);
+    }
+  });
+
+  test("aborted when the abort happens while an error body is discarded", async () => {
+    for (const status of [404, 500]) {
+      const controller = new AbortController();
+      const body = new ReadableStream<Uint8Array>({
+        cancel() {
+          controller.abort();
+        },
+      });
+      const { promise } = await discover(
+        () => new Response(body, { status }),
+        {},
+        controller.signal,
+      );
+      assert.strictEqual(
+        (await rejection(promise)).code,
+        "aborted",
+        `${status}`,
+      );
+    }
+  });
+
   test("cancels the body of a 404 and of a non-2xx answer", async () => {
     for (const status of [404, 500]) {
       let cancelled = false;
@@ -374,7 +524,21 @@ describe("discovery: errors", () => {
       "discovery-failed",
     );
     assert.deepStrictEqual(error.details, { url: DISCOVERY_URL, status: 200 });
-    assert.ok(error.cause instanceof SyntaxError);
+  });
+
+  test("invalid JSON keeps the response text out of the error", async () => {
+    const error = await failsWith(
+      () => new Response("eyJsecret-token-text", { status: 200 }),
+      "discovery-failed",
+    );
+    const cause = error.cause as { message?: string } | undefined;
+    const seen = [
+      error.message,
+      JSON.stringify(error.details),
+      String(error.cause),
+      cause?.message ?? "",
+    ].join("\n");
+    assert.ok(!seen.includes("secret-token-text"), seen);
   });
 
   for (const [name, body] of [
