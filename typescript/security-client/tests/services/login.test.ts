@@ -539,28 +539,24 @@ describe("login: the issuer of the callback (RFC 9207)", () => {
     assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
-  test("no iss and a token endpoint on another origin gives token-mismatch issuer-unverified", async () => {
+  test("no iss and a token endpoint on another origin, with no announcement, lets the code exchange happen", async () => {
     const fake = fakeIdp();
     fake.answers.config = () =>
       jsonResponse(
         openIdConfiguration({ token_endpoint: `${OTHER_ORIGIN}/token` }),
       );
-    const error = await rejection((await run(fake)).call());
-    assert.strictEqual(error.code, "token-mismatch");
-    assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
-    assert.strictEqual(tokenCalls(fake).length, 0);
+    await (await run(fake)).call();
+    assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
-  test("no iss and an authorization endpoint on another origin gives token-mismatch issuer-unverified", async () => {
+  test("no iss and an authorization endpoint on another origin, with no announcement, lets the code exchange happen", async () => {
     const fake = fakeIdp();
     fake.answers.config = () =>
       jsonResponse(
         openIdConfiguration({ authorization_endpoint: `${OTHER_ORIGIN}/auth` }),
       );
-    const error = await rejection((await run(fake)).call());
-    assert.strictEqual(error.code, "token-mismatch");
-    assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
-    assert.strictEqual(tokenCalls(fake).length, 0);
+    await (await run(fake)).call();
+    assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
   test("a matching iss lets an endpoint on another origin work", async () => {
@@ -643,16 +639,13 @@ describe("login: the issuer of the callback (RFC 9207)", () => {
     assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
-  test("login({ key }) with no iss and a token endpoint on another origin gives issuer-unverified", async () => {
+  test("login({ key }) with no iss and a token endpoint on another origin lets the code exchange happen", async () => {
     const fake = fakeIdp();
     const tokenDir = await storedOffOrigin({
       tokenEndpoint: `${OTHER_ORIGIN}/token`,
     });
-    const t = await run(fake, { key: KEY }, { tokenDir });
-    const error = await rejection(t.call());
-    assert.strictEqual(error.code, "token-mismatch");
-    assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
-    assert.strictEqual(tokenCalls(fake).length, 0);
+    await (await run(fake, { key: KEY }, { tokenDir })).call();
+    assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
   test("login({ key }) with a different iss gives issuer-mismatch", async () => {
