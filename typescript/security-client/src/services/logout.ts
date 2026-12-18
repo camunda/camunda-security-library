@@ -6,6 +6,7 @@ import { emit } from "../internal/events.ts";
 import { revokeRefreshToken } from "../oidc/revoke.ts";
 import {
   fileHashOf,
+  type HeldLock,
   type LockOwner,
   listHashes,
   listTempHashes,
@@ -37,8 +38,11 @@ async function revoke(
   login: TokenFile,
   ctx: LogoutContext,
   internals: StoreInternals | undefined,
+  lock: HeldLock,
 ): Promise<AuthWarning[]> {
   emit(ctx, { type: "progress", phase: "revocation" });
+  // The event callback is host code and can take long. Send the token only while the lock is held.
+  lock.assertHeld();
   const { requestTimeoutMs } = resolveInternals(internals);
   const message = await revokeRefreshToken(login, ctx, requestTimeoutMs);
   if (message === undefined) {
@@ -103,7 +107,7 @@ async function logoutFile(
       if (current.kind !== "ok") {
         return undefined;
       }
-      const warnings = await revoke(current.file, ctx, internals);
+      const warnings = await revoke(current.file, ctx, internals, lock);
       await removeLogin(lock, hash, internals);
       return warnings;
     },

@@ -837,6 +837,27 @@ describe("logout and leftover temporary files", () => {
     assert.strictEqual(existsSync(tokenDir), false);
   });
 
+  test("a lock that is lost during the revocation event sends no request", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const { ctx, fake } = context(tokenDir, undefined, {
+      onEvent: (event: AuthEvent) => {
+        if (event.type === "progress") {
+          writeFileSync(
+            join(tokenDir, `${ownerOf("a").hash}.lock`),
+            "another-holder",
+          );
+        }
+      },
+    });
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "lock-timeout",
+    );
+    assert.strictEqual(fake.calls.length, 0);
+    assert.ok(existsSync(fileOf(tokenDir, "a")));
+  });
+
   test("a call that lost its lock does not remove the file", async () => {
     const tokenDir = freshTokenDir();
     await saveLogin({ tokenDir }, loginFile("a"));
