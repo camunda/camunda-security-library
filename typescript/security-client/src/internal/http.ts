@@ -1,5 +1,10 @@
-/** A small form POST with a size limit and a time limit, for the token and revocation endpoints. */
+/**
+ * Small requests with a size limit and a time limit: a form POST for the token and revocation
+ * endpoints, and a GET of a JSON document.
+ */
 import type { AuthContext } from "../context.ts";
+import { throwIfAborted } from "./abort.ts";
+import { safeCause } from "./plain.ts";
 
 /** The largest answer that the package reads from a token endpoint. */
 export const MAX_BODY_BYTES = 1024 * 1024;
@@ -236,4 +241,79 @@ export async function readLimitedText(
     signal?.throwIfAborted();
   }
   return body.text;
+}
+
+/** Why {@link getJson} could not give a document. `cause` is a safe summary, never the raw error. */
+export type JsonFailure =
+  | { kind: "request"; cause: Error }
+  | { kind: "status"; status: number }
+  | { kind: "unreadable"; status: number; cause: Error }
+  | { kind: "too-large"; status: number }
+  | { kind: "not-json"; status: number };
+
+async function readJsonText(
+  response: Response,
+  signal: AbortSignal,
+  host: AbortSignal | undefined,
+  fail: (failure: JsonFailure) => Error,
+): Promise<string> {
+  let text: string | undefined;
+  try {
+    text = await readLimitedText(response, signal);
+  } catch (cause) {
+    throwIfAborted(host);
+    throw fail({
+      kind: "unreadable",
+      status: response.status,
+      cause: safeCause(cause),
+    });
+  }
+  throwIfAborted(host);
+  if (text === undefined) {
+    throw fail({ kind: "too-large", status: response.status });
+  }
+  return text;
+}
+
+/**
+ * Get a JSON document, with the status of the answer. The request has no `Authorization` header and no redirect. The body has a
+ * size limit and the time limit. The function throws `aborted` when the host signal fires, in
+ * every step, before it reports another failure. Any other failure goes through `fail`, which
+ * returns the error that the caller wants. The response text never reaches `fail`, because the
+ * message of a JSON error can hold a part of it.
+ */
+export async function getJson(
+  url: string,
+  ctx: Pick<AuthContext, "fetch" | "signal">,
+  timeoutMs: number,
+  fail: (failure: JsonFailure) => Error,
+): Promise<{ body: unknown; status: number }> {
+  throwIfAborted(ctx.signal);
+  let answer: FormAnswer;
+  try {
+    answer = await fetchBounded(
+      url,
+      { headers: { accept: "application/json" } },
+      ctx,
+      timeoutMs,
+    );
+  } catch (cause) {
+    throwIfAborted(ctx.signal);
+    throw fail({ kind: "request", cause: safeCause(cause) });
+  }
+  const { response } = answer;
+  if (!response.ok || ctx.signal?.aborted) {
+    discard(response);
+    throwIfAborted(ctx.signal);
+    throw fail({ kind: "status", status: response.status });
+  }
+  const signal = ctx.signal
+    ? AbortSignal.any([ctx.signal, answer.signal])
+    : answer.signal;
+  const text = await readJsonText(response, signal, ctx.signal, fail);
+  try {
+    return { body: JSON.parse(text), status: response.status };
+  } catch {
+    throw fail({ kind: "not-json", status: response.status });
+  }
 }

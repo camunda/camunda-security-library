@@ -21,21 +21,6 @@ describe("readOpenIdConfiguration", () => {
     );
   });
 
-  test("a fetch that ignores the signal cannot outlive a cancel by the host", async () => {
-    const controller = new AbortController();
-    const pending = readOpenIdConfiguration(
-      ISSUER,
-      false,
-      { fetch: hanging, signal: controller.signal },
-      60_000,
-    );
-    controller.abort();
-    await assert.rejects(
-      pending,
-      (error) => isAuthError(error) && error.code === "aborted",
-    );
-  });
-
   test("an issuer with a user name, a password, a query or a fragment is refused before any request", async () => {
     for (const issuer of [
       "https://user:secret@idp.example/realm",

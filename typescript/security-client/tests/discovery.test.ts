@@ -262,7 +262,9 @@ describe("discovery: redirects, body and abort", () => {
       assert.strictEqual(init?.redirect, "error");
       throw cause;
     }, "discovery-failed");
-    assert.strictEqual(error.cause, cause);
+    // Only a safe summary stays. The raw error of a host `fetch` is not kept.
+    assert.notStrictEqual(error.cause, cause);
+    assert.strictEqual((error.cause as Error).message, "TypeError");
   });
 
   const oneMiB = 1024 * 1024;
@@ -595,13 +597,15 @@ describe("discovery: errors", () => {
     assert.deepStrictEqual(error.details, { url: DISCOVERY_URL });
   });
 
-  test("discovery-failed for a network error keeps the cause", async () => {
+  test("discovery-failed for a network error keeps a safe cause", async () => {
     const cause = new TypeError("fetch failed");
     const error = await failsWith(() => {
       throw cause;
     }, "discovery-failed");
     assert.deepStrictEqual(error.details, { url: DISCOVERY_URL });
-    assert.strictEqual(error.cause, cause);
+    // Only a safe summary stays. The raw error of a host `fetch` is not kept.
+    assert.notStrictEqual(error.cause, cause);
+    assert.strictEqual((error.cause as Error).message, "TypeError");
   });
 
   for (const status of [500, 503, 401, 403]) {
