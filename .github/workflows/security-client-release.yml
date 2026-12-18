@@ -1,0 +1,170 @@
+name: security-client-release
+
+# Publishes the TypeScript package @camunda8/security-client (typescript/security-client) to npm.
+# It is not part of the Maven release (release.yml) and does not change it. The README of the
+# package describes the process, the tags and the dist-tags (section "Release").
+#
+# - A push to main that changes the package directory runs the release. semantic-release reads the
+#   commits since the last tag security-client-v<version> that change the package directory. It
+#   publishes a new version only if one of them is a feat, fix, perf or revert (see
+#   typescript/security-client/release.config.mjs). A push without such a commit publishes nothing.
+# - A manual run takes the input `dry-run` (default true). A dry run does everything except the
+#   publish: it creates no tag, no GitHub release and no npm version.
+# - Each release goes to the dist-tag `alpha`. A person with npm admin rights moves `latest` by
+#   hand (see the README of the package).
+# - Jobs: `test` (read-only) runs the lint, the unit tests and the integration test. `release`
+#   needs `test`, runs in the GitHub environment `npm-release` and publishes. `dry-run` needs `test`
+#   too, uses no environment and no npm login, and only prints the next version and the notes.
+#
+# npm trusted publishing: the job logs in to npm with its GitHub OIDC token (permission
+# `id-token: write`) and npm writes the provenance statement. The workflow has no NPM_TOKEN. The
+# trusted publisher of the package on npmjs.com names this repository and this workflow file, so
+# do not rename the file, or the environment, without a change on npmjs.com.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - typescript/security-client/**
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Do everything except the publish (no tag, no GitHub release, no npm version).
+        type: boolean
+        default: true
+
+# One real release at a time, and never cancel a run that is publishing. A dry run has its own
+# group, so that it neither waits for a release nor cancels one.
+concurrency:
+  group: security-client-release-${{ (github.event_name == 'workflow_dispatch' && inputs.dry-run) && 'dry' || 'publish' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: typescript/security-client
+
+jobs:
+  test:
+    name: Test
+    # Not in a fork. A real release only from main. A dry run can start from any branch.
+    if: github.repository == 'camunda/camunda-security-library' && (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry-run))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: typescript/security-client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      # The unit tests build the package again. The integration test needs Docker (Keycloak).
+      - run: npm test
+      - run: npm run test:integration
+
+  dry-run:
+    name: Dry run
+    needs: [test]
+    if: github.event_name == 'workflow_dispatch' && inputs.dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # semantic-release checks with `git push --dry-run` that it may push. Nothing is pushed.
+      contents: write
+    env:
+      # The config then has no npm and GitHub plugins, so no npm login is needed.
+      SECURITY_CLIENT_DRY_RUN: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: typescript/security-client/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Print the next version and the release notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx semantic-release --dry-run --no-ci --branches "$GITHUB_REF_NAME"
+
+  release:
+    name: Release to npm
+    needs: [test]
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The environment has a deployment branch rule: main only. The trusted publisher on npmjs.com
+    # names this environment.
+    environment: npm-release
+    permissions:
+      contents: write # the tag and the GitHub release
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # semantic-release needs all tags and commits. It writes the tag with GITHUB_TOKEN.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+          cache-dependency-path: typescript/security-client/package-lock.json
+      - name: Check the npm version
+        run: |
+          # Trusted publishing needs npm 11.5.1 or newer. This is the npm that publishes.
+          node -e '
+            const [major, minor, patch] = process.argv[1].split(".").map(Number);
+            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
+            if (!ok) {
+              console.log("::error::npm " + process.argv[1] + " is too old for trusted publishing.");
+              process.exit(1);
+            }
+          ' "$(npm --version)"
+      # No lifecycle scripts run in the job that has the publish rights. The package has none
+      # that the build needs: the build is `tsc` and `tsup`.
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+
+      - name: Remember the release tags at HEAD
+        working-directory: .
+        run: echo "TAGS_BEFORE=$(git tag --points-at HEAD --list 'security-client-v*' | tr '\n' ' ')" >> "$GITHUB_ENV"
+
+      - name: Release (semantic-release)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NPM_CONFIG_PROVENANCE: "true"
+          # setup-node sets a placeholder token. It would stop the OIDC login, so clear it.
+          NODE_AUTH_TOKEN: ""
+        run: npx semantic-release
+
+      - name: Keep the Maven release as the latest release of the repository
+        if: ${{ !cancelled() }}
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # semantic-release marks its GitHub release as the latest release of the repository.
+          # The repository page must keep showing the Maven release.
+          for tag in $(git tag --points-at HEAD --list 'security-client-v*'); do
+            case " $TAGS_BEFORE " in *" $tag "*) continue ;; esac
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
+          done
+          maven=$(git tag --list | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -n "$maven" ]; then
+            gh release edit "$maven" --repo "$GITHUB_REPOSITORY" --latest
+          fi
