@@ -549,14 +549,66 @@ describe("login: the issuer of the callback (RFC 9207)", () => {
     assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
-  test("no iss and an authorization endpoint on another origin, with no announcement, lets the code exchange happen", async () => {
-    const fake = fakeIdp();
-    fake.answers.config = () =>
-      jsonResponse(
-        openIdConfiguration({ authorization_endpoint: `${OTHER_ORIGIN}/auth` }),
+  describe("no iss: the authorization endpoint must be on the origin of the issuer", () => {
+    const withAuthorizationEndpoint = (endpoint: string): Fake => {
+      const fake = fakeIdp();
+      fake.answers.config = () =>
+        jsonResponse(openIdConfiguration({ authorization_endpoint: endpoint }));
+      return fake;
+    };
+
+    test("an endpoint on another origin gives token-mismatch issuer-unverified, the browser gets the error page and no token request is sent", async () => {
+      const fake = withAuthorizationEndpoint(`${OTHER_ORIGIN}/auth`);
+      let page: Promise<Response> | undefined;
+      const t = await run(fake, undefined, {
+        browser: async (url) => {
+          page = callback(url, { code: "secret-code" });
+        },
+      });
+      const error = await rejection(t.call());
+      assert.strictEqual(error.code, "token-mismatch");
+      assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+      const response = await page;
+      assert.strictEqual(response?.status, 400);
+      assert.ok(!(await response?.text())?.includes("secret-code"));
+      assert.strictEqual(tokenCalls(fake).length, 0);
+      assert.ok(!error.message.includes("secret-code"));
+    });
+
+    test("an endpoint on the origin of the issuer with another path lets the code exchange happen", async () => {
+      const fake = withAuthorizationEndpoint(
+        `${new URL(ISSUER).origin}/other/login`,
       );
-    await (await run(fake)).call();
-    assert.strictEqual(tokenCalls(fake).length, 1);
+      await (await run(fake)).call();
+      assert.strictEqual(tokenCalls(fake).length, 1);
+    });
+
+    test("an endpoint on another port of the same host gives issuer-unverified", async () => {
+      const other = new URL(ISSUER);
+      other.port = String(Number(other.port || "443") + 1);
+      const fake = withAuthorizationEndpoint(`${other.origin}/auth`);
+      const error = await rejection((await run(fake)).call());
+      assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+      assert.strictEqual(tokenCalls(fake).length, 0);
+    });
+
+    test("a matching iss lets an endpoint on another origin work", async () => {
+      const fake = withAuthorizationEndpoint(`${OTHER_ORIGIN}/auth`);
+      await (await run(fake, undefined, { browser: withIss(ISSUER) })).call();
+      assert.strictEqual(tokenCalls(fake).length, 1);
+    });
+
+    test("login({ key }) with a stored endpoint on another origin gives issuer-unverified", async () => {
+      const fake = fakeIdp();
+      const tokenDir = await storedOffOrigin({
+        authorizationEndpoint: `${OTHER_ORIGIN}/auth`,
+      });
+      const error = await rejection(
+        (await run(fake, { key: KEY }, { tokenDir })).call(),
+      );
+      assert.deepStrictEqual(error.details, { reason: "issuer-unverified" });
+      assert.strictEqual(tokenCalls(fake).length, 0);
+    });
   });
 
   test("a matching iss lets an endpoint on another origin work", async () => {

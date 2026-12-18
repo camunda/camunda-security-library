@@ -246,8 +246,11 @@ async function openBrowser(
 /**
  * Mix-up defence (RFC 9207). Run it before any request to the token endpoint. A callback with an
  * `iss` must name the issuer of the target. A callback with no `iss` is refused when the IdP
- * advertises the `iss` parameter (RFC 9207, section 2.4). Else it is valid: the host list of the
- * issuer (`allowedHosts`) makes the issuer trusted, so the package does not compare origins.
+ * advertises the `iss` parameter (RFC 9207, section 2.4). It is also refused when the
+ * authorization endpoint is not on the origin of the issuer. Without this rule, an issuer that
+ * the user trusts could name the authorization endpoint of another IdP, and then get the code and
+ * the PKCE verifier (RFC 9700, section 4.4). The token endpoint is not compared: some IdPs put it
+ * on another host.
  *
  * @throws AuthError `token-mismatch`.
  */
@@ -270,6 +273,16 @@ function assertCallbackIssuer(target: Target, iss: string | undefined): void {
     throw new AuthError(
       "token-mismatch",
       "The callback has no issuer, but the IdP says that it sends one.",
+      { reason: "issuer-unverified" },
+    );
+  }
+  if (
+    new URL(target.authorizationEndpoint).origin !==
+    new URL(target.issuer).origin
+  ) {
+    throw new AuthError(
+      "token-mismatch",
+      "The callback has no issuer, and the authorization endpoint is not on the origin of the issuer.",
       { reason: "issuer-unverified" },
     );
   }

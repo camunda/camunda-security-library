@@ -154,9 +154,17 @@ are not real.
   callback has no `iss`, the error is `token-mismatch` with the reason `issuer-unverified` if the
   OpenID configuration of the IdP has `authorization_response_iss_parameter_supported: true`
   (RFC 9207, section 2.4). The package stores this fact in the token file, so `login({ key })`
-  uses it too. If the IdP does not say so, a callback with no `iss` is accepted: the host list of
-  the issuer (`allowedHosts`) makes the issuer trusted, and the package does not compare the
-  origins of the endpoints. In the error cases the package sends no request to the token endpoint.
+  uses it too. If the IdP does not say so, and the callback has no `iss`, the authorization
+  endpoint must be on the origin of the issuer (same scheme, host and port). Else the error is
+  `token-mismatch` with the reason `issuer-unverified`. Without this rule, an issuer that you trust
+  could name the authorization endpoint of another IdP as its own, and get the code and the PKCE
+  verifier. The package does not compare the token endpoint, because some IdPs put it on another
+  host. A callback with a correct `iss` needs no origin check. In the error cases the package
+  sends no request to the token endpoint.
+- Limitation: an IdP that does not send `iss` and has its login page on another host than its
+  issuer cannot log in. AWS Cognito is an example: the issuer is
+  `https://cognito-idp.<region>.amazonaws.com/<pool>`, and the login page is on
+  `https://<domain>.auth.<region>.amazoncognito.com`. There is no option to allow it.
 - A login for an existing key replaces the stored login only after the new token passes the check.
   A failed login leaves the stored login as it was.
 - The host signal is checked again after the save. If the host cancels while the login saves the
