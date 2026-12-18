@@ -1092,8 +1092,25 @@ describe("login: a login for an existing key", () => {
         },
       },
     });
-    assert.strictEqual((await rejection(t.call())).code, "aborted");
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "aborted");
+    assert.deepStrictEqual(error.details, { key: KEY, stored: true });
     assert.strictEqual((await page)?.status, 400);
+    assert.strictEqual(readLogin(t.ctx, ownerOf(KEY).hash).kind, "ok");
+  });
+
+  test("a cancel before the save gives aborted with no details", async () => {
+    const controller = new AbortController();
+    const t = await run(fakeIdp(), undefined, {
+      ctx: { signal: controller.signal },
+      browser: (url) => {
+        controller.abort();
+        return callback(url);
+      },
+    });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "aborted");
+    assert.deepStrictEqual(error.details, {});
   });
 
   test("a cancel after the exchange and before the check of the token keeps the stored token", async () => {

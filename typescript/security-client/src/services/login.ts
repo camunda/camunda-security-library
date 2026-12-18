@@ -465,7 +465,8 @@ export async function loginWith(
       throwIfAborted(ctx.signal);
       await saveLogin(ctx, toTokenFile(target, tokens, identity), internals);
       // The save does not see the signal. A cancel that came during it must not give a success.
-      throwIfAborted(ctx.signal);
+      // The login is stored by now, so the error names its key.
+      throwIfAborted(ctx.signal, { key: target.key, stored: true });
       return { key: target.key, identity, expiresAt: tokens.expiresAt };
     },
   );
