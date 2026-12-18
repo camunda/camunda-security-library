@@ -36,7 +36,8 @@
     "build": "tsc --noEmit && tsup",
     "lint": "biome check . && tsc -p tsconfig.tests.json",
     "lint:fix": "biome check . --write",
-    "test": "npm run build && node --test \"tests/**/*.test.ts\""
+    "test": "npm run build && node --test \"tests/**/*.test.ts\"",
+    "test:integration": "node --test \"tests/integration/**/*.it.ts\""
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
