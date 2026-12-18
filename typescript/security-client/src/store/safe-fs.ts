@@ -124,8 +124,9 @@ export function requirePrivate(
  * Check every ancestor of a path, from the path up to the root. Another user who can write to an
  * ancestor could replace the entry below it. An ancestor must belong to root or to the current
  * user. Other users must not write to it, unless it has the sticky bit (as `/tmp`).
- * A symbolic link is not checked itself, because its own mode means nothing. The directory that
- * holds the link is checked, because a user who can write to it can replace the link.
+ * For a symbolic link, only the owner counts, because the mode of a link means nothing. The
+ * directory that holds the link is checked too, because a user who can write to it can replace
+ * the link.
  */
 function walkAncestors(start: string, platform: Platform): void {
   let current = start;
@@ -134,9 +135,7 @@ function walkAncestors(start: string, platform: Platform): void {
     if (!stat) {
       throw failed(current, "read", { code: "ENOENT" });
     }
-    if (!stat.isSymbolicLink()) {
-      requireTrustedAncestor(current, stat, platform);
-    }
+    requireTrustedAncestor(current, stat, platform);
     const parent = dirname(current);
     if (parent === current) {
       return;
@@ -145,9 +144,9 @@ function walkAncestors(start: string, platform: Platform): void {
   }
 }
 
-function requireTrustedAncestor(
+export function requireTrustedAncestor(
   path: string,
-  stat: Stats,
+  stat: Pick<Stats, "uid" | "mode" | "isSymbolicLink">,
   platform: Platform,
 ): void {
   if (
@@ -157,7 +156,12 @@ function requireTrustedAncestor(
   ) {
     throw unsafe(path, "owner", undefined, ANCESTOR_HINT);
   }
-  if (stat.mode & GROUP_OTHER_WRITE && !(stat.mode & STICKY)) {
+  // The mode of a link means nothing. A user who owns a link can repoint it, so the owner counts.
+  if (
+    !stat.isSymbolicLink() &&
+    stat.mode & GROUP_OTHER_WRITE &&
+    !(stat.mode & STICKY)
+  ) {
     throw unsafe(path, "writable-by-others", undefined, ANCESTOR_HINT);
   }
 }
