@@ -66,7 +66,7 @@ After creation:
 
 1. Set the native issue type to `Task` — see [github-issue-operations.md](https://github.com/camunda/camunda-security-library/blob/main/docs/workflows/github-issue-operations.md) for the command.
 2. If this task has a parent feature, link it as a native sub-issue — also covered in [github-issue-operations.md](https://github.com/camunda/camunda-security-library/blob/main/docs/workflows/github-issue-operations.md). Do NOT rely solely on body text for the parent link; use the sub-issues API so the GitHub UI renders the hierarchy and progress.
-3. Add it to both the **CSL Delivery** (`241`) and **Identity** (`209`) org projects — see the "Adding the issue to GitHub Projects" section of [github-issue-operations.md](https://github.com/camunda/camunda-security-library/blob/main/docs/workflows/github-issue-operations.md).
+3. Add it to the **Identity** (`209`) org project — see the "Adding the issue to GitHub Projects" section of [github-issue-operations.md](https://github.com/camunda/camunda-security-library/blob/main/docs/workflows/github-issue-operations.md).
 
 Do not apply a `task` label — the native type replaces it.
 
