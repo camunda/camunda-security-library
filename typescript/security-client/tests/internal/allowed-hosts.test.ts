@@ -108,6 +108,12 @@ describe("assertHostAllowed: wildcard patterns", () => {
     assert.ok(!allowed("https://a..example.com", ["*.example.com"]));
     assert.ok(!allowed("https://..example.com", ["*.example.com"]));
   });
+
+  test("a host with an empty label inside the suffix matches no wildcard", () => {
+    assert.ok(!allowed("https://a.example..com", ["*.example..com"]));
+    assert.ok(!allowed("https://a.b.example..com", ["*.example..com"]));
+    assert.ok(!allowed("https://a.example..com", ["*.com"]));
+  });
 });
 
 describe("assertHostAllowed: malformed entries", () => {
