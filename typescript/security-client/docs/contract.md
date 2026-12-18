@@ -283,7 +283,7 @@ If no refresh is possible (no refresh token), the call fails with `login-require
 
 ### Check of the access token after a refresh
 
-A refresh runs the same check of the access token as the login. The token must be a JWT. Its `iss` must equal the issuer of the stored login. Its `aud` must hold at least one of the stored accepted audiences. An IdP that changes its configuration can give a token that the login refuses. The refresh must refuse it too. The check comes before the check of the expiry.
+A refresh runs the same check of the access token as the login. The token must be a JWT. Its `iss` must equal the issuer of the stored login. Its `aud` must hold at least one of the stored accepted audiences. If the list is empty, the package does not check `aud`. CSL leaves out `accepted_audiences` when the component makes no audience check. The login uses the same rule. An IdP that changes its configuration can give a token that the login refuses. The refresh must refuse it too. The check comes before the check of the expiry.
 
 If the check fails, `getAccessToken` fails with `token-mismatch`. The reason and the details are the same as for the login. `forceRefresh` uses the same check. The IdP may already have rotated the refresh token. So the package follows these rules:
 
