@@ -1,0 +1,136 @@
+/** Read the OpenID configuration of an issuer. See ADR-0060, error `idp-request-failed`. */
+import type { AuthContext } from "../context.ts";
+import { AuthError } from "../errors.ts";
+import { throwIfAborted } from "../internal/abort.ts";
+import { discard, readLimitedText } from "../internal/http.ts";
+import { isPlain, safeCause } from "../internal/plain.ts";
+import { assertSecureUrl, isHttpUrl } from "../internal/url.ts";
+
+export interface OpenIdConfiguration {
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  /** The IdP may have none, or the package drops one that it must not use. */
+  revocationEndpoint?: string;
+}
+
+type ConfigContext = Pick<AuthContext, "fetch" | "signal">;
+
+const failed = (
+  message: string,
+  status?: number,
+  cause?: unknown,
+): AuthError<"idp-request-failed"> =>
+  new AuthError(
+    "idp-request-failed",
+    message,
+    {
+      step: "openid-configuration",
+      ...(status === undefined ? {} : { status }),
+    },
+    // A host error can hold the request data, so only a safe summary stays.
+    cause === undefined ? undefined : { cause: safeCause(cause) },
+  );
+
+async function fetchDocument(
+  url: string,
+  ctx: ConfigContext,
+  timeoutMs: number,
+): Promise<unknown> {
+  throwIfAborted(ctx.signal);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
+  const doFetch = ctx.fetch ?? globalThis.fetch;
+  let response: Response;
+  try {
+    response = await doFetch(url, {
+      headers: { accept: "application/json" },
+      redirect: "error",
+      signal,
+    });
+  } catch (cause) {
+    throwIfAborted(ctx.signal);
+    throw failed(`The request for ${url} failed.`, undefined, cause);
+  }
+  if (!response.ok) {
+    discard(response);
+    throwIfAborted(ctx.signal);
+    throw failed(
+      `${url} answered with the status ${response.status}.`,
+      response.status,
+    );
+  }
+  let text: string | undefined;
+  try {
+    text = await readLimitedText(response, signal);
+  } catch (cause) {
+    throwIfAborted(ctx.signal);
+    throw failed(
+      `The answer of ${url} cannot be read.`,
+      response.status,
+      cause,
+    );
+  }
+  throwIfAborted(ctx.signal);
+  if (text === undefined) {
+    throw failed(`The answer of ${url} is too large.`, response.status);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    // No cause: the message of a JSON error holds a part of the response text.
+    throw failed(`The answer of ${url} is not valid JSON.`, response.status);
+  }
+}
+
+/**
+ * Read `<issuer>/.well-known/openid-configuration`. The `issuer` of the answer must equal the
+ * issuer that the client asked for (OpenID Connect Discovery 1.0, section 4.3). The endpoints
+ * follow the rule for http URLs: `insecure-url` with the role `issuer`. A revocation endpoint
+ * that is not usable, or that uses http where that is not allowed, is dropped, because the
+ * revocation sends the refresh token.
+ *
+ * @throws AuthError `idp-request-failed`, `insecure-url` or `aborted`.
+ */
+export async function readOpenIdConfiguration(
+  issuer: string,
+  allowHttp: boolean,
+  ctx: ConfigContext,
+  timeoutMs: number,
+): Promise<OpenIdConfiguration> {
+  const url = `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
+  const body = await fetchDocument(url, ctx, timeoutMs);
+  if (!isPlain(body) || body.issuer !== issuer) {
+    throw failed(
+      `The answer of ${url} is not the OpenID configuration of the issuer.`,
+      200,
+    );
+  }
+  const { authorization_endpoint: authorization, token_endpoint: token } = body;
+  if (!isHttpUrl(authorization) || !isHttpUrl(token)) {
+    throw failed(
+      `The answer of ${url} has no usable authorization or token endpoint.`,
+      200,
+    );
+  }
+  assertSecureUrl(authorization, "issuer", allowHttp);
+  assertSecureUrl(token, "issuer", allowHttp);
+  const revocation = isHttpUrl(body.revocation_endpoint)
+    ? body.revocation_endpoint
+    : undefined;
+  return {
+    authorizationEndpoint: authorization,
+    tokenEndpoint: token,
+    ...(revocation !== undefined && secure(revocation, allowHttp)
+      ? { revocationEndpoint: revocation }
+      : {}),
+  };
+}
+
+function secure(url: string, allowHttp: boolean): boolean {
+  try {
+    assertSecureUrl(url, "issuer", allowHttp);
+    return true;
+  } catch {
+    return false;
+  }
+}
