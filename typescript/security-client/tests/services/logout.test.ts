@@ -208,15 +208,11 @@ describe("logout", () => {
   }
 
   test(
-    "a file that is not safe is removed with a warning",
+    "a file that is not safe and not readable as data is removed with a warning",
     posixOnly,
     async () => {
       const tokenDir = freshTokenDir();
-      const file = writeRaw(
-        tokenDir,
-        "a",
-        JSON.stringify({ version: 9, key: "a" }),
-      );
+      const file = writeRaw(tokenDir, "a", "{oops");
       chmodSync(file, 0o666);
       const { ctx, fake, events } = context(tokenDir);
       const result = await logoutWith({ key: "a" }, ctx, FAST);
@@ -228,6 +224,43 @@ describe("logout", () => {
         { type: "warning", warning: result.warnings[0] },
       ]);
       assert.strictEqual(existsSync(file), false);
+      assert.strictEqual(fake.calls.length, 0);
+    },
+  );
+
+  test(
+    "a file that is not safe and has the current version is removed",
+    posixOnly,
+    async () => {
+      const tokenDir = freshTokenDir();
+      const file = writeRaw(tokenDir, "a", JSON.stringify(loginFile("a")));
+      chmodSync(file, 0o666);
+      const { ctx } = context(tokenDir);
+      assert.strictEqual(
+        (await logoutWith({ key: "a" }, ctx, FAST)).status,
+        "logged-out",
+      );
+      assert.strictEqual(existsSync(file), false);
+    },
+  );
+
+  test(
+    "a file that is not safe and has a newer version is not removed",
+    posixOnly,
+    async () => {
+      const tokenDir = freshTokenDir();
+      const content = JSON.stringify({ version: 9, key: "a" });
+      const file = writeRaw(tokenDir, "a", content);
+      chmodSync(file, 0o666);
+      const { ctx, fake } = context(tokenDir);
+      await assert.rejects(
+        logoutWith({ key: "a" }, ctx, FAST),
+        (e) =>
+          isAuthError(e) &&
+          e.code === "unsupported-version" &&
+          e.details.found === 9,
+      );
+      assert.strictEqual(readFileSync(file, "utf8"), content);
       assert.strictEqual(fake.calls.length, 0);
     },
   );

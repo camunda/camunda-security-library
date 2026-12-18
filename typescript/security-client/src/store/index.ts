@@ -18,6 +18,7 @@ import {
   failed,
   prepareDir,
   readFileSafe,
+  readFileUnchecked,
   removeFile,
   removeTempFiles,
   writeFileAtomic,
@@ -87,7 +88,9 @@ export function readLogin(
 /**
  * Like {@link readLogin}, but a file that is not safe to read gives `unsafe` and not an error. A
  * directory that is not safe still gives `storage-unsafe`. `logout` uses this, so that the user
- * can remove such a file.
+ * can remove such a file. The function reads the `version` of the file without a link and
+ * without the mode and owner checks. A file with a newer version gives `newer`, so the caller
+ * never removes it. A link, or a file that is no data, gives `unsafe`.
  */
 export function readLoginOrUnsafe(
   ctx: StoreContext,
@@ -99,13 +102,17 @@ export function readLoginOrUnsafe(
   } catch (error) {
     const file = join(ctx.tokenDir, tokenFileName(hash));
     if (
-      isAuthError(error) &&
-      error.code === "storage-unsafe" &&
-      error.details.path === file
+      !(
+        isAuthError(error) &&
+        error.code === "storage-unsafe" &&
+        error.details.path === file
+      )
     ) {
-      return { kind: "unsafe" };
+      throw error;
     }
-    throw error;
+    const text = readFileUnchecked(file);
+    const parsed = text === undefined ? undefined : parseTokenFile(text);
+    return parsed?.kind === "newer" ? parsed : { kind: "unsafe" };
   }
 }
 

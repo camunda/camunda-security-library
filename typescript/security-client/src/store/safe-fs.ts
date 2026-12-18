@@ -297,6 +297,37 @@ export function readFileSafe(file: string, platform: Platform): RawRead {
   }
 }
 
+/**
+ * Read the text of a regular file with no mode and owner checks, and without a link. It is for
+ * the one case where the caller must know the `version` of a file that is not safe to read. A link,
+ * a file that is not regular, a file that is too large and any failure give `undefined`. The file
+ * is never changed.
+ */
+export function readFileUnchecked(file: string): string | undefined {
+  let fd: number;
+  try {
+    if (lstatSync(file).isSymbolicLink()) {
+      return undefined;
+    }
+    fd = openSync(
+      file,
+      constants.O_RDONLY | flag("O_NOFOLLOW") | flag("O_NONBLOCK"),
+    );
+  } catch {
+    return undefined;
+  }
+  try {
+    const stat = fstatSync(fd);
+    return stat.isFile() && stat.size <= MAX_FILE_BYTES
+      ? readFileSync(fd, "utf8")
+      : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 const BUSY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
 const BUSY_TRIES = 10;
 
