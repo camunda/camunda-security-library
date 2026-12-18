@@ -1,0 +1,520 @@
+import assert from "node:assert";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import type { AuthEvent } from "../../src/context.ts";
+import { isAuthError } from "../../src/errors.ts";
+import { listLogins, logout, logoutAll } from "../../src/index.ts";
+import {
+  listLoginsWith,
+  logoutAllWith,
+  logoutWith,
+} from "../../src/services/logout.ts";
+import {
+  ownerOf,
+  type StoreInternals,
+  saveLogin,
+  withLoginLock,
+} from "../../src/store/index.ts";
+import { deferred } from "../helpers/deferred.ts";
+import {
+  fakeFetch,
+  jsonResponse,
+  type Responder,
+} from "../helpers/fake-fetch.ts";
+import {
+  freshTokenDir,
+  loginFile,
+  tempRoot,
+  tokenFileNameOf,
+  writeRaw,
+} from "../helpers/store.ts";
+
+const FAST: StoreInternals = { lockPollMs: 2, lockTimeoutMs: 5000 };
+const fileOf = (dir: string, key: string) => join(dir, tokenFileNameOf(key));
+
+function context(
+  tokenDir: string,
+  responder: Responder = () => new Response(null, { status: 200 }),
+  extra = {},
+) {
+  const fake = fakeFetch(responder);
+  const events: AuthEvent[] = [];
+  return {
+    ctx: {
+      tokenDir,
+      fetch: fake.fetch,
+      onEvent: (e: AuthEvent) => events.push(e),
+      ...extra,
+    },
+    fake,
+    events,
+  };
+}
+
+describe("logout", () => {
+  test("it revokes the refresh token and removes the file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const { ctx, fake, events } = context(tokenDir);
+    assert.deepStrictEqual(await logoutWith({ key: "a" }, ctx, FAST), {
+      key: "a",
+      status: "logged-out",
+      warnings: [],
+    });
+    assert.strictEqual(existsSync(fileOf(tokenDir, "a")), false);
+    assert.ok(existsSync(fileOf(tokenDir, "b")));
+    assert.deepStrictEqual(readdirSync(tokenDir).sort(), [
+      tokenFileNameOf("b"),
+    ]);
+    const [request] = fake.calls;
+    assert.strictEqual(request?.url, "https://idp.example.com/revoke");
+    assert.strictEqual(request?.init?.method, "POST");
+    assert.deepStrictEqual(
+      Object.fromEntries(new URLSearchParams(String(request?.init?.body))),
+      {
+        token: "refresh-old",
+        token_type_hint: "refresh_token",
+        client_id: "cli",
+      },
+    );
+    assert.deepStrictEqual(events, [{ type: "progress", phase: "revocation" }]);
+  });
+
+  test("an unknown key is not an error, and the call creates no directory", async () => {
+    const tokenDir = freshTokenDir();
+    const { ctx, fake } = context(tokenDir);
+    assert.deepStrictEqual(await logoutWith({ key: "x" }, ctx, FAST), {
+      key: "x",
+      status: "not-found",
+      warnings: [],
+    });
+    assert.strictEqual(existsSync(tokenDir), false);
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  const failures: [string, Responder][] = [
+    [
+      "a 500 answer",
+      () => new Response("SECRET-TEXT refresh-old", { status: 500 }),
+    ],
+    [
+      "a 400 answer",
+      () => jsonResponse({ error: "unsupported_token_type" }, 400),
+    ],
+    [
+      "a network error",
+      () => Promise.reject(new TypeError("fetch failed")) as never,
+    ],
+  ];
+  for (const [name, responder] of failures) {
+    test(`${name} at the revocation gives a warning, and the file is removed`, async () => {
+      const tokenDir = freshTokenDir();
+      await saveLogin({ tokenDir }, loginFile("a"));
+      const { ctx, events } = context(tokenDir, responder);
+      const result = await logoutWith({ key: "a" }, ctx, FAST);
+      assert.strictEqual(result.status, "logged-out");
+      assert.strictEqual(result.warnings.length, 1);
+      const [warning] = result.warnings;
+      assert.strictEqual(warning?.code, "revocation-failed");
+      assert.strictEqual(warning?.key, "a");
+      assert.ok(!JSON.stringify(warning).includes("SECRET-TEXT"));
+      assert.ok(!JSON.stringify(warning).includes("refresh-old"));
+      assert.deepStrictEqual(events, [
+        { type: "progress", phase: "revocation" },
+        { type: "warning", warning },
+      ]);
+      assert.strictEqual(existsSync(fileOf(tokenDir, "a")), false);
+    });
+  }
+
+  test("a login with no revocation endpoint gives a warning and sends no request", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin(
+      { tokenDir },
+      { ...loginFile("a"), revocationEndpoint: undefined },
+    );
+    const { ctx, fake } = context(tokenDir);
+    const result = await logoutWith({ key: "a" }, ctx, FAST);
+    assert.strictEqual(result.warnings[0]?.code, "revocation-failed");
+    assert.strictEqual(fake.calls.length, 0);
+    assert.strictEqual(existsSync(fileOf(tokenDir, "a")), false);
+  });
+
+  test("a login with no refresh token has nothing to revoke", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin(
+      { tokenDir },
+      loginFile("a", { tokens: { accessToken: "x", expiresAt: 1 } }),
+    );
+    const { ctx, fake } = context(tokenDir);
+    assert.deepStrictEqual(await logoutWith({ key: "a" }, ctx, FAST), {
+      key: "a",
+      status: "logged-out",
+      warnings: [],
+    });
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  const corrupt: [string, (key: string) => string][] = [
+    ["a file that is not JSON", () => "{oops"],
+    [
+      "a file with a wrong shape",
+      () => JSON.stringify({ version: 1, key: "a" }),
+    ],
+    ["a file of another key", () => JSON.stringify(loginFile("another-key"))],
+    ["a file that is too large", () => "x".repeat(1024 * 1024 + 1)],
+  ];
+  for (const [name, content] of corrupt) {
+    test(`${name} is removed with a revocation-failed warning`, async () => {
+      const tokenDir = freshTokenDir();
+      const file = writeRaw(tokenDir, "a", content("a"));
+      const { ctx, fake, events } = context(tokenDir);
+      const result = await logoutWith({ key: "a" }, ctx, FAST);
+      assert.strictEqual(result.status, "logged-out");
+      assert.strictEqual(result.warnings.length, 1);
+      const [warning] = result.warnings;
+      assert.deepStrictEqual(
+        [
+          warning?.code,
+          warning?.key,
+          warning?.message.includes("cannot be read"),
+        ],
+        ["revocation-failed", "a", true],
+      );
+      assert.deepStrictEqual(events, [{ type: "warning", warning }]);
+      assert.strictEqual(existsSync(file), false);
+      assert.strictEqual(fake.calls.length, 0);
+    });
+  }
+
+  test("a file with a newer version gives unsupported-version and stays", async () => {
+    const tokenDir = freshTokenDir();
+    const content = JSON.stringify({ version: 3, key: "a" });
+    const file = writeRaw(tokenDir, "a", content);
+    const { ctx, fake } = context(tokenDir);
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "unsupported-version",
+    );
+    assert.strictEqual(readFileSync(file, "utf8"), content);
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("a cancel by the host during the revocation keeps the file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const controller = new AbortController();
+    const { ctx } = context(
+      tokenDir,
+      ({ init }) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          );
+          controller.abort();
+        }),
+      { signal: controller.signal },
+    );
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
+    assert.ok(existsSync(fileOf(tokenDir, "a")));
+  });
+
+  test("a lock that is held gives lock-timeout and the file stays", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const release = deferred();
+    const started = deferred();
+    const holder = withLoginLock(
+      { tokenDir },
+      ownerOf("a"),
+      async () => {
+        started.resolve();
+        await release.promise;
+      },
+      FAST,
+    );
+    await started.promise;
+    const { ctx, fake } = context(tokenDir);
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, { ...FAST, lockTimeoutMs: 40 }),
+      (e) => isAuthError(e) && e.code === "lock-timeout",
+    );
+    assert.strictEqual(fake.calls.length, 0);
+    release.resolve();
+    await holder;
+    assert.ok(existsSync(fileOf(tokenDir, "a")));
+  });
+
+  test("the public functions take (input, ctx) and work", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const { ctx } = context(tokenDir);
+    assert.strictEqual(logout.length, 2);
+    assert.strictEqual((await listLogins({}, ctx)).logins.length, 1);
+    assert.strictEqual((await logout({ key: "a" }, ctx)).status, "logged-out");
+    assert.deepStrictEqual(await logoutAll({}, ctx), { entries: [] });
+  });
+});
+
+describe("logoutAll", () => {
+  test("it logs out each file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const { ctx, fake } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, FAST);
+    assert.deepStrictEqual(entries.map((e) => [e.key, e.status]).sort(), [
+      ["a", "logged-out"],
+      ["b", "logged-out"],
+    ]);
+    assert.strictEqual(fake.calls.length, 2);
+    assert.deepStrictEqual(readdirSync(tokenDir), []);
+  });
+
+  test("it gives the warnings of each entry", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const { ctx } = context(
+      tokenDir,
+      () => new Response(null, { status: 500 }),
+    );
+    const [entry] = (await logoutAllWith({}, ctx, FAST)).entries;
+    assert.ok(
+      entry?.status === "logged-out" &&
+        entry.warnings[0]?.code === "revocation-failed",
+    );
+  });
+
+  test("one failure does not stop the others", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const release = deferred();
+    const started = deferred();
+    const holder = withLoginLock(
+      { tokenDir },
+      ownerOf("a"),
+      async () => {
+        started.resolve();
+        await release.promise;
+      },
+      FAST,
+    );
+    await started.promise;
+    const { ctx } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, {
+      ...FAST,
+      lockTimeoutMs: 40,
+    });
+    release.resolve();
+    await holder;
+    const byKey = Object.fromEntries(entries.map((e) => [e.key, e]));
+    const failed = byKey.a;
+    assert.ok(failed?.status === "failed");
+    assert.strictEqual(failed.error.code, "lock-timeout");
+    assert.deepStrictEqual(failed.error.details, { key: "a", timeoutMs: 40 });
+    assert.deepStrictEqual(Object.keys(failed.error).sort(), [
+      "code",
+      "details",
+      "message",
+    ]);
+    assert.strictEqual(byKey.b?.status, "logged-out");
+    assert.ok(existsSync(fileOf(tokenDir, "a")));
+    assert.strictEqual(existsSync(fileOf(tokenDir, "b")), false);
+  });
+
+  test("a corrupt file is unreadable and stays, a newer file fails and stays", async () => {
+    const tokenDir = freshTokenDir();
+    const corrupt = writeRaw(tokenDir, "c", "{oops");
+    const newer = writeRaw(
+      tokenDir,
+      "n",
+      JSON.stringify({ version: 2, key: "n" }),
+    );
+    const { ctx, fake } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, FAST);
+    const byHash = Object.fromEntries(entries.map((e) => [e.fileHash, e]));
+    assert.deepStrictEqual(byHash[ownerOf("c").hash], {
+      fileHash: ownerOf("c").hash,
+      status: "unreadable",
+    });
+    const failed = byHash[ownerOf("n").hash];
+    assert.ok(
+      failed?.status === "failed" &&
+        failed.error.code === "unsupported-version",
+    );
+    assert.strictEqual(readFileSync(corrupt, "utf8"), "{oops");
+    assert.ok(readFileSync(newer, "utf8").includes('"version":2'));
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("a file that is not safe fails and stays", async (t) => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const target = join(tempRoot(), "target");
+    writeFileSync(target, "x");
+    try {
+      symlinkSync(target, fileOf(tokenDir, "s"), "file");
+    } catch {
+      t.skip("the system does not let this user create a file symlink");
+      return;
+    }
+    const { ctx } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, FAST);
+    const bad = entries.find((e) => e.fileHash === ownerOf("s").hash);
+    assert.ok(bad?.status === "failed" && bad.error.code === "storage-unsafe");
+    assert.strictEqual(
+      entries.find((e) => e.key === "a")?.status,
+      "logged-out",
+    );
+  });
+
+  test("an empty or a missing directory gives no entries", async () => {
+    const { ctx } = context(freshTokenDir());
+    assert.deepStrictEqual(await logoutAllWith({}, ctx, FAST), { entries: [] });
+  });
+
+  test("a cancel by the host stops the call", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const { ctx } = context(tokenDir, undefined, {
+      signal: AbortSignal.abort(),
+    });
+    await assert.rejects(
+      logoutAllWith({}, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
+    assert.ok(existsSync(fileOf(tokenDir, "a")));
+  });
+});
+
+describe("listLogins", () => {
+  test("it gives the stored data with no tokens and no endpoints", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin(
+      { tokenDir },
+      loginFile("a", { port: 8123, allowHttp: true }),
+    );
+    const result = await listLoginsWith({}, { tokenDir }, FAST);
+    assert.deepStrictEqual(result, {
+      logins: [
+        {
+          key: "a",
+          url: "https://oc.example.com",
+          issuer: "https://idp.example.com",
+          clientId: "cli",
+          requestParameters: { scope: "openid offline_access" },
+          allowHttp: true,
+          port: 8123,
+          identity: {
+            issuer: "https://idp.example.com",
+            subject: "sub-1",
+            username: "ann",
+          },
+        },
+      ],
+      unreadable: [],
+    });
+    const text = JSON.stringify(result);
+    for (const secret of [
+      "access-old",
+      "refresh-old",
+      "/token",
+      "/revoke",
+      "/authorize",
+    ]) {
+      assert.ok(!text.includes(secret), secret);
+    }
+  });
+
+  test("a file with no port gives no port key", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const [login] = (await listLoginsWith({}, { tokenDir }, FAST)).logins;
+    assert.ok(login && !("port" in login));
+  });
+
+  test("a corrupt file and a newer file are reported as unreadable", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    writeRaw(tokenDir, "c", "{oops");
+    writeRaw(tokenDir, "n", JSON.stringify({ version: 9 }));
+    const result = await listLoginsWith({}, { tokenDir }, FAST);
+    assert.deepStrictEqual(
+      result.logins.map((l) => l.key),
+      ["a"],
+    );
+    assert.deepStrictEqual(
+      result.unreadable.map((u) => u.fileHash).sort(),
+      [ownerOf("c").hash, ownerOf("n").hash].sort(),
+    );
+  });
+
+  test("a missing directory gives an empty list", async () => {
+    assert.deepStrictEqual(
+      await listLoginsWith({}, { tokenDir: freshTokenDir() }, FAST),
+      { logins: [], unreadable: [] },
+    );
+  });
+});
+
+describe("logout and leftover temporary files", () => {
+  const leftover = (tokenDir: string, key: string) => {
+    const path = join(tokenDir, `.${ownerOf(key).hash}.json.crash.tmp`);
+    writeFileSync(path, "refresh-token-text");
+    return path;
+  };
+
+  test("logout removes the temporary files of the key", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const mine = leftover(tokenDir, "a");
+    const other = leftover(tokenDir, "b");
+    const { ctx } = context(tokenDir);
+    await logoutWith({ key: "a" }, ctx, FAST);
+    assert.strictEqual(existsSync(mine), false);
+    assert.ok(existsSync(other));
+  });
+
+  test("logoutAll removes the temporary files of each key", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const files = [leftover(tokenDir, "a"), leftover(tokenDir, "b")];
+    const { ctx } = context(tokenDir);
+    await logoutAllWith({}, ctx, FAST);
+    assert.deepStrictEqual(
+      files.map((f) => existsSync(f)),
+      [false, false],
+    );
+  });
+
+  test("a call that lost its lock does not remove the file", async () => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("a"));
+    const { ctx } = context(tokenDir, () => {
+      writeFileSync(
+        join(tokenDir, `${ownerOf("a").hash}.lock`),
+        "another-holder",
+      );
+      return new Response(null, { status: 200 });
+    });
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "lock-timeout",
+    );
+    assert.ok(existsSync(fileOf(tokenDir, "a")));
+  });
+});
