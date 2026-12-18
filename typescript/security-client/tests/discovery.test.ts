@@ -969,6 +969,34 @@ describe("discovery: skip rule", () => {
     test(`keeps an entry with the normalized issuer ${issuer}`, async () => {
       const { promise } = await discover(answer(doc([client({ issuer })])));
       assert.strictEqual((await promise).client.issuer, issuer);
+      });
+    }
+
+  for (const issuer of [
+    "https://user:secret@idp.example.com",
+    "https://idp.example.com/?token=secret",
+    "https://idp.example.com/#secret",
+    "ftp://secret@idp.example.com",
+    "not a url secret",
+  ]) {
+    test(`an entry with the issuer ${issuer} is skipped and never shows in an error`, async () => {
+      const bad = client({ id: "bad", issuer });
+      const error = await failsWith(
+        answer(doc([bad, client(), client({ id: "b" })])),
+        "multiple-clients",
+      );
+      assert.doesNotMatch(
+        `${error.message} ${JSON.stringify(error.details)}`,
+        /secret/,
+      );
+      await failsWith(answer(doc([bad, client()])), "client-not-found", {
+        id: "bad",
+      });
+      assert.strictEqual(
+        (await (await discover(answer(doc([bad, client()])))).promise).client
+          .id,
+        "a",
+      );
     });
   }
 

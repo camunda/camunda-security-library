@@ -945,7 +945,8 @@ describe("login: the error codes", () => {
       ctx: { allowedHosts: { [issuer]: ["other.example.com"] } },
     });
     const error = await rejection(t.call());
-    assert.strictEqual(error.code, "discovery-failed");
+    // The discovery reader skips the entry, so no client is left.
+    assert.strictEqual(error.code, "no-clients");
     assert.doesNotMatch(
       `${error.message} ${JSON.stringify(error.details)}`,
       /secret/,

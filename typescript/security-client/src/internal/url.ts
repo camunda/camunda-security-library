@@ -76,3 +76,37 @@ export function assertPlainIssuer(issuer: string): void {
     );
   }
 }
+
+/**
+ * Characters that `new URL` strips or percent-encodes, but that stay in the original string: the
+ * ASCII control characters and space, DEL, the C1 controls, the zero width characters, the line and
+ * paragraph separators, the bidirectional marks, embeddings, overrides and isolates, and the byte
+ * order mark.
+ */
+const UNSAFE_URL_CHARACTERS =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are the point.
+  /[\u0000-\u0020\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
+
+/**
+ * True for an http or https URL with no user name, no password, no query, no fragment, and no
+ * space, control character or invisible direction character. An issuer has this form. The
+ * discovery reader skips an entry with any other issuer.
+ */
+export function isPlainHttpUrl(value: unknown): value is string {
+  // Such a character could reach a log or an error detail.
+  if (typeof value === "string" && UNSAFE_URL_CHARACTERS.test(value)) {
+    return false;
+  }
+  if (!isHttpUrl(value)) {
+    return false;
+  }
+  const url = new URL(value);
+  return (
+    url.username === "" &&
+    url.password === "" &&
+    url.search === "" &&
+    url.hash === "" &&
+    // A bare `?` or `#` leaves `search` or `hash` empty, but the issuer still has them.
+    !/[?#]/.test(value)
+  );
+}
