@@ -151,7 +151,11 @@ describe("discovery: request", () => {
     await promise;
     const headers = new Headers(calls[0]?.init?.headers);
     assert.strictEqual(headers.has("authorization"), false);
-    assert.strictEqual(calls[0]?.init?.signal, controller.signal);
+    // The request signal follows the signal of the host and the time limit.
+    const signal = calls[0]?.init?.signal;
+    assert.strictEqual(signal?.aborted, false);
+    controller.abort();
+    assert.strictEqual(signal?.aborted, true);
   });
 
   test("uses the global fetch when the context has none", async () => {

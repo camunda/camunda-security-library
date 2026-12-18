@@ -121,7 +121,7 @@ async function targetFromDiscovery(
   emit(ctx, { type: "progress", phase: "discovery" });
   const { componentUrl, client } = await discoverClient(
     { url: input.url, ...(input.id === undefined ? {} : { id: input.id }) },
-    ctx,
+    { ...ctx, timeoutMs: env.requestTimeoutMs },
   );
   assertPlainIssuer(client.issuer);
   assertSecureUrl(client.issuer, "issuer", allowHttp);
