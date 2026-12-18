@@ -156,7 +156,8 @@ async function readChunks(
   }
   // A cancel of the reader ends a pending read with `done`. The bytes so far can be incomplete.
   return {
-    text: Buffer.concat(chunks).toString("utf8"),
+    // TextDecoder strips a leading byte-order mark, like Response.json().
+    text: new TextDecoder("utf-8").decode(Buffer.concat(chunks)),
     cutOff: fired(),
   };
 }
