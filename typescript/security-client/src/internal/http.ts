@@ -69,12 +69,13 @@ function encodeForm(form: Record<string, string | string[]>): string {
 }
 
 /**
- * Send a form. A redirect is an error, because it could send the secrets in the form to another
- * host. The request gets no `Authorization` header (the client is public).
+ * Send one request with a time limit. A redirect is an error, because it could send the request
+ * to another host. The request gets no `Authorization` header (the client is public). A `fetch`
+ * that ignores its signal cannot hang the call.
  */
-export async function postForm(
+export async function fetchBounded(
   url: string,
-  form: Record<string, string | string[]>,
+  init: Pick<RequestInit, "method" | "headers" | "body">,
   ctx: Pick<AuthContext, "fetch" | "signal">,
   timeoutMs: number,
 ): Promise<FormAnswer> {
@@ -94,16 +95,7 @@ export async function postForm(
   let answered = false;
   try {
     const response = await raceWithSignal(
-      doFetch(url, {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: encodeForm(form),
-        redirect: "error",
-        signal: request,
-      }),
+      doFetch(url, { ...init, redirect: "error", signal: request }),
       request,
     );
     KEEP_ALIVE.set(response, () => clearTimeout(keepAlive));
@@ -115,6 +107,28 @@ export async function postForm(
     }
     ctx.signal?.removeEventListener("abort", onHost);
   }
+}
+
+/** Send a form. See {@link fetchBounded}. */
+export function postForm(
+  url: string,
+  form: Record<string, string | string[]>,
+  ctx: Pick<AuthContext, "fetch" | "signal">,
+  timeoutMs: number,
+): Promise<FormAnswer> {
+  return fetchBounded(
+    url,
+    {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: encodeForm(form),
+    },
+    ctx,
+    timeoutMs,
+  );
 }
 
 /**

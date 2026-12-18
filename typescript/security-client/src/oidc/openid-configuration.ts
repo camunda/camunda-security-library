@@ -2,7 +2,7 @@
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
-import { discard, readLimitedText } from "../internal/http.ts";
+import { discard, fetchBounded, readLimitedText } from "../internal/http.ts";
 import { isPlain, safeCause } from "../internal/plain.ts";
 import { assertSecureUrl, isHttpUrl } from "../internal/url.ts";
 
@@ -37,20 +37,20 @@ async function fetchDocument(
   timeoutMs: number,
 ): Promise<unknown> {
   throwIfAborted(ctx.signal);
-  const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
-  const doFetch = ctx.fetch ?? globalThis.fetch;
   let response: Response;
+  let timeout: AbortSignal;
   try {
-    response = await doFetch(url, {
-      headers: { accept: "application/json" },
-      redirect: "error",
-      signal,
-    });
+    ({ response, signal: timeout } = await fetchBounded(
+      url,
+      { headers: { accept: "application/json" } },
+      ctx,
+      timeoutMs,
+    ));
   } catch (cause) {
     throwIfAborted(ctx.signal);
     throw failed(`The request for ${url} failed.`, undefined, cause);
   }
+  const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
   if (!response.ok) {
     discard(response);
     throwIfAborted(ctx.signal);
