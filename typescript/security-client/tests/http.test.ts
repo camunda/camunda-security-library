@@ -1,5 +1,7 @@
 import assert from "node:assert";
+import { spawnSync } from "node:child_process";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   discard,
   MAX_BODY_BYTES,
@@ -74,10 +76,13 @@ describe("http: a body that is complete but never ends", () => {
 
   test("the time limit rejects, and the bytes read so far are not an answer", async () => {
     const response = new Response(openAfter('{"access_token":"x"}'));
-    const reason = await readLimitedText(
-      response,
-      AbortSignal.timeout(20),
-    ).then(
+    // A timer that holds the loop. The unref'd timer of `AbortSignal.timeout` would not.
+    const limit = new AbortController();
+    setTimeout(
+      () => limit.abort(new DOMException("time limit", "TimeoutError")),
+      20,
+    );
+    const reason = await readLimitedText(response, limit.signal).then(
       () => "resolved",
       (error: unknown) => error,
     );
@@ -132,5 +137,18 @@ describe("http: postForm", () => {
       postForm("https://x.example/token", {}, { fetch: late }, 10),
     );
     await cancelled.promise;
+  });
+});
+
+describe("http: the loop stays alive until the body is read", () => {
+  test("a body that stalls ends at the time limit, with nothing else on the loop", () => {
+    const child = fileURLToPath(
+      new URL("./helpers/stalled-body-child.ts", import.meta.url),
+    );
+    const run = spawnSync(process.execPath, [child], {
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.strictEqual(run.stdout.trim(), "rejected TimeoutError", run.stderr);
   });
 });

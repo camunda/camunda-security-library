@@ -15,6 +15,17 @@ export interface FormAnswer {
 }
 
 /**
+ * The timers that keep the event loop alive for the answers that the package has not read yet. The
+ * read of the body ({@link readLimitedText}) or {@link discard} clears the timer of its answer.
+ */
+const KEEP_ALIVE = new WeakMap<Response, () => void>();
+
+function releaseLoop(response: Response): void {
+  KEEP_ALIVE.get(response)?.();
+  KEEP_ALIVE.delete(response);
+}
+
+/**
  * Wait for the answer of `fetch`, or for `signal`. A `fetch` that ignores the signal cannot hang
  * the call. If the answer arrives late, the function drops it.
  */
@@ -67,10 +78,11 @@ export async function postForm(
   ctx.signal?.addEventListener("abort", onHost, { once: true });
   const request = AbortSignal.any([host.signal, timeout]);
   const doFetch = ctx.fetch ?? globalThis.fetch;
-  // `AbortSignal.timeout` does not keep the event loop alive. A `fetch` that ignores its signal
-  // would then leave the call pending when the loop runs empty. This timer keeps the loop alive
-  // until the call settles, and the finally block clears it.
+  // `AbortSignal.timeout` does not keep the event loop alive. A `fetch` that ignores its signal,
+  // or a body that stalls, would then leave the call pending when the loop runs empty. This timer
+  // keeps the loop alive until the call fails, or until the body is read or discarded.
   const keepAlive = setTimeout(() => undefined, timeoutMs);
+  let answered = false;
   try {
     const response = await raceWithSignal(
       doFetch(url, {
@@ -85,9 +97,13 @@ export async function postForm(
       }),
       request,
     );
+    KEEP_ALIVE.set(response, () => clearTimeout(keepAlive));
+    answered = true;
     return { response, signal: timeout };
   } finally {
-    clearTimeout(keepAlive);
+    if (!answered) {
+      clearTimeout(keepAlive);
+    }
     ctx.signal?.removeEventListener("abort", onHost);
   }
 }
@@ -98,6 +114,7 @@ export async function postForm(
  * settle.
  */
 export function discard(response: Response): void {
+  releaseLoop(response);
   // The answer is dropped. A failed cancel changes nothing for the caller.
   response.body?.cancel().catch(() => undefined);
 }
@@ -142,6 +159,7 @@ export async function readLimitedText(
   }
   const reader = response.body?.getReader();
   if (!reader) {
+    releaseLoop(response);
     return "";
   }
   const onAbort = () => {
@@ -155,5 +173,6 @@ export async function readLimitedText(
     return await readChunks(reader, signal);
   } finally {
     signal?.removeEventListener("abort", onAbort);
+    releaseLoop(response);
   }
 }
