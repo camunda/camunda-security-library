@@ -3,28 +3,35 @@
  * creates with the flag `wx` (create, and fail if it exists). That works the same on macOS, Linux
  * and Windows. Two keys have two lock files, so they never wait for each other.
  *
- * Stale lock rule: a lock file is stale when its modification time is older than `staleLockMs`
- * (20 s). A waiting call removes a stale lock and tries again. The rule is safe only when no
- * holder keeps a lock longer than `staleLockMs`. A holder sends one request to the IdP at most,
- * and that request has a time limit of 10 s. So a live holder is never older than the limit.
+ * Each lock holds a random owner ID.
  *
- * Known risk: two waiting calls can both find the same stale lock. The first removes it and takes
- * a new lock. The second then removes the new lock, if it removes it between the first's `stat`
- * check and the first's creation. The window is two system calls wide. Each call checks the
- * lock file again just before the removal to make the window small.
+ * Heartbeat: the holder sets the modification time of its lock file to the current time every
+ * `staleLockMs / 3`, until it releases the lock. A lock file is stale when its modification time
+ * is older than `staleLockMs` (20 s). So the lock of a live holder is never stale, however long
+ * the holder works, and the lock of a crashed holder is stale after `staleLockMs`.
  *
- * Each lock holds a random owner ID. A holder that releases the lock removes the file only if it
- * still holds its own ID, so a holder whose lock a waiter took as stale does not remove the lock
- * of the new holder.
+ * Removal: a check and a removal of a file are two steps, and another process can replace the file
+ * between them. So the code never removes the file by its path after a check. It first moves the
+ * file with `rename` to a unique name, which is atomic. Then it checks the file that it moved. If
+ * the file is the one that the code wanted to remove (a stale lock for a waiter, the own lock for
+ * the holder), the code deletes it. If not, the code moved the live lock of another process. It
+ * puts the file back with `link`, which is atomic and fails if a new lock exists, and then deletes
+ * the unique name. While the file is away, another process can take the lock. Then the owner of
+ * the moved lock has lost it. That owner finds out with `assertHeld` and stops with `lock-timeout`
+ * before it changes a file. A small gap stays between that check and the change.
  */
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
+  linkSync,
   lstatSync,
   openSync,
   readFileSync,
+  renameSync,
+  type Stats,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -78,45 +85,136 @@ function tryCreate(path: string, platform: string): string | undefined {
     writeFileSync(fd, owner);
   } catch (cause) {
     closeSync(fd);
-    removeIfOwner(path, undefined);
+    unlinkQuietly(path);
     throw failed(path, "write", cause);
   }
   closeSync(fd);
   return owner;
 }
 
-/** Remove the lock file. With an `owner`, only when the file holds this ID. */
-function removeIfOwner(path: string, owner: string | undefined): void {
+function unlinkQuietly(path: string): void {
   try {
-    if (owner !== undefined && readFileSync(path, "utf8") !== owner) {
-      return;
-    }
     unlinkSync(path);
   } catch {
-    // The lock is gone already, or a new holder took it. Nothing is left to remove.
+    // The file is gone already, or on Windows another process has it open. A lock file that stays
+    // becomes stale and a waiter removes it.
   }
 }
 
-/** Remove the lock file if it is stale. A symbolic link in place of the file is an error. */
-function removeIfStale(path: string, staleLockMs: number): void {
+/** The name that a lock file gets while the code checks it. No other process uses the name. */
+const sideNameOf = (path: string): string => `${path}.${randomUUID()}.rm`;
+
+/** Put a lock file that was moved by mistake back. It fails if a new lock exists, which is fine. */
+function putBack(side: string, path: string): void {
   try {
-    const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) {
+    linkSync(side, path);
+  } catch {
+    // A new lock exists, so the owner of the moved lock has lost it and sees that at `assertHeld`.
+    // The same holds on a file system without hard links.
+  }
+}
+
+const isOld = (stat: Stats, staleLockMs: number): boolean =>
+  Date.now() - stat.mtimeMs > staleLockMs;
+
+/** True when the moved file is the stale file that the check saw. */
+function isTheStaleFile(
+  side: string,
+  seen: Stats,
+  staleLockMs: number,
+): boolean {
+  try {
+    const moved = lstatSync(side);
+    return moved.ino === seen.ino && isOld(moved, staleLockMs);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Remove the lock file if it is stale. A symbolic link in place of the file is an error. See the
+ * header for the steps.
+ */
+function removeIfStale(path: string, env: ResolvedInternals): void {
+  try {
+    const seen = lstatSync(path);
+    if (seen.isSymbolicLink()) {
       throw unsafe(path, "symlink");
     }
-    if (Date.now() - stat.mtimeMs <= staleLockMs) {
+    if (!isOld(seen, env.staleLockMs)) {
       return;
     }
-    const again = lstatSync(path);
-    if (again.ino === stat.ino && again.mtimeMs === stat.mtimeMs) {
-      unlinkSync(path);
+    env.onLockStep?.("stale-before-move", path);
+    const side = sideNameOf(path);
+    renameSync(path, side);
+    env.onLockStep?.("stale-after-move", path);
+    if (!isTheStaleFile(side, seen, env.staleLockMs)) {
+      putBack(side, path);
     }
+    unlinkQuietly(side);
   } catch (cause) {
     if (cause instanceof AuthError) {
       throw cause;
     }
-    // The lock was removed in the meantime. The next try creates it.
+    // The lock was removed in the meantime, or on Windows another process has it open. The next
+    // try creates it, or tries to remove it again.
   }
+}
+
+/** Remove the lock file if it still holds this owner ID. See the header for the steps. */
+function releaseLock(
+  path: string,
+  owner: string,
+  env: ResolvedInternals,
+): void {
+  try {
+    if (readFileSync(path, "utf8") !== owner) {
+      return;
+    }
+    env.onLockStep?.("release-before-move", path);
+    const side = sideNameOf(path);
+    renameSync(path, side);
+    env.onLockStep?.("release-after-move", path);
+    if (readOwner(side) !== owner) {
+      putBack(side, path);
+    }
+    unlinkQuietly(side);
+  } catch {
+    // The lock is gone already, a new holder took it, or on Windows another process has it open.
+    // A lock file that stays becomes stale and a waiter removes it.
+  }
+}
+
+function readOwner(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Refresh the modification time of the lock, as long as the file still holds this owner ID. */
+function startHeartbeat(
+  path: string,
+  owner: string,
+  staleLockMs: number,
+): NodeJS.Timeout {
+  const timer = setInterval(
+    () => {
+      try {
+        if (readOwner(path) === owner) {
+          const now = new Date();
+          utimesSync(path, now, now);
+        }
+      } catch {
+        // The file is gone, or on Windows another process has it open. The next beat tries again.
+      }
+    },
+    Math.max(1, Math.floor(staleLockMs / 3)),
+  );
+  // The timer must not keep the process alive. The work of the holder does that.
+  timer.unref();
+  return timer;
 }
 
 async function acquire(
@@ -137,7 +235,7 @@ async function acquire(
       contended = true;
       env.onLockContended?.();
     }
-    removeIfStale(path, env.staleLockMs);
+    removeIfStale(path, env);
     if (Date.now() - start >= env.lockTimeoutMs) {
       throw new AuthError(
         "lock-timeout",
@@ -153,9 +251,10 @@ async function acquire(
 export interface HeldLock {
   /**
    * Make sure that this process still holds the lock. Call it just before a write or a removal.
-   * A holder that is slower than `staleLockMs` can lose the lock to a waiter. Then the function
-   * throws `lock-timeout`, and the caller must not change the file. A small gap stays between
-   * the check and the change.
+   * A holder can lose the lock when its process stops for longer than `staleLockMs`, or when a
+   * removal by another process moves the lock file at the wrong time. Then the function throws
+   * `lock-timeout`, and the caller must not change the file. A small gap stays between the check
+   * and the change.
    */
   assertHeld: () => void;
 }
@@ -175,7 +274,7 @@ function assertHeld(
   if (current !== owner) {
     throw new AuthError(
       "lock-timeout",
-      "This process lost the lock of the login, because it held the lock too long. The file stays as it is.",
+      "This process lost the lock of the login. A holder that stops for too long, or a removal by another process at the wrong time, can cause this. The file stays as it is.",
       { key: who.key, timeoutMs: env.staleLockMs },
     );
   }
@@ -197,9 +296,11 @@ export async function withLock<T>(
   prepareDir(dir, true, "write", env);
   const path = join(dir, lockFileName(who.hash));
   const owner = await acquire(path, who, env, signal);
+  const heartbeat = startHeartbeat(path, owner, env.staleLockMs);
   try {
     return await fn({ assertHeld: () => assertHeld(path, owner, who, env) });
   } finally {
-    removeIfOwner(path, owner);
+    clearInterval(heartbeat);
+    releaseLock(path, owner, env);
   }
 }

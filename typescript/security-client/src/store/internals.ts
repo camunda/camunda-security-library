@@ -2,6 +2,13 @@
  * Settings of the store that tests change. The public functions do not take them. A test, or the
  * code of another internal module, passes them as the last argument.
  */
+/** The points of a lock removal where a test can step in. See `lock.ts`. */
+export type LockStep =
+  | "stale-before-move"
+  | "stale-after-move"
+  | "release-before-move"
+  | "release-after-move";
+
 export interface StoreInternals {
   /** The platform name of Node.js. The default is the platform of the process. */
   platform?: string;
@@ -11,12 +18,14 @@ export interface StoreInternals {
   lockTimeoutMs?: number;
   /** The pause between two tries to take the lock. */
   lockPollMs?: number;
-  /** A lock file that is older than this is stale. See `lock.ts`. */
+  /** A lock file that is older than this is stale. The holder refreshes it. See `lock.ts`. */
   staleLockMs?: number;
   /** The time limit of one request to the IdP, with the read of its answer. */
   requestTimeoutMs?: number;
   /** Called once when a call finds the lock taken, before it waits. */
   onLockContended?: () => void;
+  /** Called at the points of {@link LockStep}, with the path of the lock file. */
+  onLockStep?: (step: LockStep, path: string) => void;
 }
 
 export interface ResolvedInternals {
@@ -27,6 +36,7 @@ export interface ResolvedInternals {
   staleLockMs: number;
   requestTimeoutMs: number;
   onLockContended: (() => void) | undefined;
+  onLockStep: ((step: LockStep, path: string) => void) | undefined;
 }
 
 /**
@@ -53,5 +63,6 @@ export function resolveInternals(given?: StoreInternals): ResolvedInternals {
     staleLockMs: given?.staleLockMs ?? STALE_LOCK_MS,
     requestTimeoutMs: given?.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
     onLockContended: given?.onLockContended,
+    onLockStep: given?.onLockStep,
   };
 }
