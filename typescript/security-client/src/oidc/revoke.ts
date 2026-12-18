@@ -18,6 +18,8 @@ export async function revokeRefreshToken(
   ctx: RevokeContext,
   timeoutMs: number,
 ): Promise<string | undefined> {
+  // A cancel by the host counts on every path, also when the call sends no request.
+  throwIfAborted(ctx.signal);
   const token = login.tokens.refreshToken;
   if (token === undefined) {
     return undefined;
@@ -25,7 +27,6 @@ export async function revokeRefreshToken(
   if (login.revocationEndpoint === undefined) {
     return "The IdP has no revocation endpoint. The refresh token stays valid at the IdP.";
   }
-  throwIfAborted(ctx.signal);
   try {
     const { response } = await postForm(
       login.revocationEndpoint,
