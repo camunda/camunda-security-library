@@ -67,8 +67,10 @@ change it: `logout` removes it, and a login replaces it. A file with a newer
 A write goes to a temporary file and a rename. Each key has a lock file, so two processes do not
 refresh the same login at the same time. A process that waits for the lock reads the file again
 after it gets the lock. It skips the refresh if another process did it. Different keys never wait
-for each other. A lock file that is older than 20 seconds is stale, and the next process removes
-it. A wait ends with `lock-timeout` after 30 seconds.
+for each other. The process that holds a lock refreshes the lock file every few seconds. A lock
+file that is older than 20 seconds is stale, and the next process removes it. A wait ends with
+`lock-timeout` after 30 seconds. `logout` and `logoutAll` also remove the temporary files that a
+crashed write left, and `logout({ key })` removes a token file that is not safe to read.
 
 ## Errors
 
