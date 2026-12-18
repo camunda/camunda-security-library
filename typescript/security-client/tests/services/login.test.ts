@@ -274,7 +274,7 @@ describe("login: the browser login", () => {
     await t.call();
     assert.deepStrictEqual(
       (await Promise.all(wrongState)).map((r) => r.status),
-      [404, 404],
+      [400, 404],
     );
   });
 
@@ -838,7 +838,54 @@ describe("login: the callback and the page that the browser shows", () => {
     await login;
     const response = await page;
     assert.strictEqual(response?.status, 200);
-    assert.ok((await response?.text())?.includes("Login complete"));
+    const body = (await response?.text()) ?? "";
+    assert.ok(body.includes("Login complete"));
+    // The component is the origin only, and the user is the user name of the identity.
+    assert.ok(body.includes(`<dd>${new URL(COMPONENT).origin}</dd>`));
+    assert.ok(body.includes("<dd>alice</dd>"));
+    assert.ok(!body.includes(`${new URL(COMPONENT).pathname}<`));
+  });
+
+  test("the success page shows the origin of the component, not its path", async () => {
+    const fake = fakeIdp();
+    let page: Promise<Response> | undefined;
+    const t = await run(
+      fake,
+      { url: `${COMPONENT}/deep/secret`, key: KEY },
+      {
+        browser: (url) => {
+          page = callback(url);
+          return Promise.resolve();
+        },
+      },
+    );
+    await t.call();
+    const body = (await (await page)?.text()) ?? "";
+    assert.ok(body.includes(`<dd>${COMPONENT}</dd>`));
+    assert.ok(!body.includes("deep") && !body.includes("secret"));
+  });
+
+  test("the success page has no user row when the identity has no user name", async () => {
+    const fake = fakeIdp();
+    fake.answers.token = () =>
+      jsonResponse({
+        access_token: goodAccessToken({ preferred_username: undefined }),
+        token_type: "Bearer",
+        expires_in: 300,
+      });
+    let page: Promise<Response> | undefined;
+    const t = await run(fake, undefined, {
+      browser: (url) => {
+        page = callback(url);
+        return Promise.resolve();
+      },
+    });
+    const result = await t.call();
+    assert.strictEqual(result.identity.subject, "user-1");
+    const body = (await (await page)?.text()) ?? "";
+    assert.ok(body.includes("Login complete"));
+    assert.ok(!body.includes("<dt>User</dt>"));
+    assert.ok(!body.includes("unknown") && !body.includes("user-1"));
   });
 
   test("a failed login gives the browser the error page, with no error text of the IdP", async () => {
@@ -881,7 +928,11 @@ describe("login: the callback and the page that the browser shows", () => {
     await rejection(t.call());
     const response = await page;
     assert.strictEqual(response?.status, 400);
-    assert.ok(((await response?.text()) ?? "").includes("Login failed"));
+    const body = (await response?.text()) ?? "";
+    assert.ok(body.includes("Login failed"));
+    assert.ok(
+      body.includes("<dt>Reason</dt><dd>The identity provider sent a token"),
+    );
   });
 
   test("a cancel by the host ends the held answer of the browser", async () => {

@@ -4,6 +4,7 @@ import { connect } from "node:net";
 import { describe, test } from "node:test";
 import { isAuthError } from "../../src/errors.ts";
 import { startListener } from "../../src/loopback/listener.ts";
+import { CONTENT_SECURITY_POLICY } from "../../src/loopback/pages.ts";
 
 const STATE = "state-1";
 
@@ -112,9 +113,205 @@ describe("loopback listener", { timeout: 10_000 }, () => {
         await rawRequest(listener.port, "/callback"),
         /^HTTP\/1\.1 410 /,
       );
-      await listener.respond(true);
+      await listener.respond({ ok: true });
     } finally {
       await listener.close();
     }
+  });
+
+  const HOSTILE = "<script>alert(1)</script><img src=x onerror=alert(1)>";
+
+  /** Start a listener, run `body`, and close the listener. */
+  async function withListener(
+    body: (
+      listener: NonNullable<Awaited<ReturnType<typeof startListener>>>,
+      url: (query: string) => string,
+    ) => Promise<void>,
+  ): Promise<void> {
+    const listener = await startListener([0], STATE);
+    assert.ok(listener);
+    try {
+      await body(
+        listener,
+        (query) => `http://127.0.0.1:${listener.port}/callback?${query}`,
+      );
+    } finally {
+      await listener.close();
+    }
+  }
+
+  const pending = (promise: Promise<unknown>): Promise<boolean> =>
+    Promise.race([promise.then(() => false), Promise.resolve(true)]);
+
+  const assertSafeHeaders = (response: Response): void => {
+    assert.strictEqual(
+      response.headers.get("content-security-policy"),
+      CONTENT_SECURITY_POLICY,
+    );
+    assert.strictEqual(
+      response.headers.get("x-content-type-options"),
+      "nosniff",
+    );
+    assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
+  };
+
+  test("HTML in error_description with the right state is shown escaped", async () => {
+    await withListener(async (listener, url) => {
+      const response = await fetch(
+        url(
+          `state=${STATE}&error=server_error&error_description=${encodeURIComponent(HOSTILE)}`,
+        ),
+      );
+      const body = await response.text();
+      assert.strictEqual(response.status, 400);
+      assert.ok(body.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+      assert.ok(body.includes("Reason"));
+      assert.doesNotMatch(body, /<script|<img/i);
+      assertSafeHeaders(response);
+      assert.strictEqual((await listener.result).kind, "error");
+    });
+  });
+
+  test("a wrong or missing state gets the generic page, with no text of the IdP, and the login goes on", async () => {
+    await withListener(async (listener, url) => {
+      for (const query of [
+        `state=wrong&error=server_error&error_description=${encodeURIComponent(HOSTILE)}`,
+        `error=server_error&error_description=secret-text`,
+        `state=wrong&code=abc`,
+      ]) {
+        const response = await fetch(url(query));
+        const body = await response.text();
+        assert.strictEqual(response.status, 400, query);
+        assert.ok(body.includes("Login failed"));
+        assert.doesNotMatch(body, /Message from the identity provider|Reason/);
+        assert.doesNotMatch(body, /alert|secret-text|server_error/);
+        assertSafeHeaders(response);
+      }
+      assert.ok(await pending(listener.result), "the listener did not settle");
+      const held = fetch(url(`state=${STATE}&code=abc`));
+      assert.deepStrictEqual(await listener.result, {
+        kind: "code",
+        code: "abc",
+      });
+      await listener.respond({ ok: true });
+      assert.strictEqual((await held).status, 200);
+    });
+  });
+
+  test("access_denied with the right state gets the cancel page", async () => {
+    await withListener(async (listener, url) => {
+      const response = await fetch(
+        url(`state=${STATE}&error=access_denied&error_description=no`),
+      );
+      const body = await response.text();
+      assert.strictEqual(response.status, 400);
+      assert.ok(body.includes("Login cancelled"));
+      assert.doesNotMatch(body, /Message from the identity provider/);
+      assertSafeHeaders(response);
+      assert.strictEqual((await listener.result).kind, "error");
+    });
+  });
+
+  test("another path gets 404 with the not-found page, and the login goes on", async () => {
+    await withListener(async (listener) => {
+      for (const path of ["/", "/favicon.ico", "/other?state=state-1&code=x"]) {
+        const response = await fetch(
+          `http://127.0.0.1:${listener.port}${path}`,
+        );
+        assert.strictEqual(response.status, 404, path);
+        assert.ok((await response.text()).includes("Not found"));
+        assertSafeHeaders(response);
+      }
+      assert.ok(await pending(listener.result));
+    });
+  });
+
+  test("a callback after the accepted one gets 410 with a neutral page, not a failure", async () => {
+    await withListener(async (listener, url) => {
+      const held = fetch(url(`state=${STATE}&code=abc`));
+      await listener.result;
+      const second = await fetch(url(`state=${STATE}&code=abc`));
+      const body = await second.text();
+      assert.strictEqual(second.status, 410);
+      assert.ok(body.includes("Login already handled"));
+      assert.doesNotMatch(body, /Login failed/);
+      assertSafeHeaders(second);
+      await listener.respond({ ok: true });
+      await held;
+    });
+  });
+
+  test("a callback with the right state and no code says that the code is missing", async () => {
+    await withListener(async (listener, url) => {
+      const response = await fetch(url(`state=${STATE}`));
+      const body = await response.text();
+      assert.strictEqual(response.status, 400);
+      assert.ok(body.includes("had no authorization code"));
+      assert.doesNotMatch(body, /refused/);
+      assert.deepStrictEqual(await listener.result, {
+        kind: "error",
+        error: "invalid_request",
+      });
+    });
+  });
+
+  test("format characters such as a bidi override are removed from the IdP text", async () => {
+    await withListener(async (listener, url) => {
+      const text = "ab\u202Ecd\u200Bef\u0007gh";
+      const response = await fetch(
+        url(
+          `state=${STATE}&error=server_error&error_description=${encodeURIComponent(text)}`,
+        ),
+      );
+      assert.ok((await response.text()).includes("abcdefgh"));
+      assert.deepStrictEqual(await listener.result, {
+        kind: "error",
+        error: "server_error",
+        errorDescription: "abcdefgh",
+      });
+    });
+  });
+
+  test("respond gives the success page with the details, escaped", async () => {
+    await withListener(async (listener, url) => {
+      const held = fetch(url(`state=${STATE}&code=abc`));
+      await listener.result;
+      await listener.respond({
+        ok: true,
+        component: "https://oc.example.com",
+        user: HOSTILE,
+      });
+      const response = await held;
+      const body = await response.text();
+      assert.strictEqual(response.status, 200);
+      assert.ok(body.includes("https://oc.example.com"));
+      assert.ok(body.includes("&lt;script&gt;"));
+      assert.doesNotMatch(body, /<script|<img/i);
+      assertSafeHeaders(response);
+    });
+  });
+
+  test("respond gives the failure page with the reason", async () => {
+    await withListener(async (listener, url) => {
+      const held = fetch(url(`state=${STATE}&code=abc`));
+      await listener.result;
+      await listener.respond({ ok: false, reason: "The token is not valid." });
+      const response = await held;
+      assert.strictEqual(response.status, 400);
+      assert.ok((await response.text()).includes("The token is not valid."));
+    });
+  });
+
+  test("close gives a held answer the failure page", async () => {
+    const listener = await startListener([0], STATE);
+    assert.ok(listener);
+    const held = fetch(
+      `http://127.0.0.1:${listener.port}/callback?state=${STATE}&code=abc`,
+    );
+    await listener.result;
+    await listener.close();
+    const response = await held;
+    assert.strictEqual(response.status, 400);
+    assert.ok((await response.text()).includes("Login failed"));
   });
 });

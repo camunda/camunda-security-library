@@ -6,7 +6,7 @@
 import type { RequestListener, Server } from "node:http";
 import type { AuthContext } from "../context.ts";
 import { discoverClient } from "../discovery/index.ts";
-import { AuthError } from "../errors.ts";
+import { AuthError, type AuthErrorCode } from "../errors.ts";
 import { aborted, throwIfAborted } from "../internal/abort.ts";
 import { assertHostAllowed } from "../internal/allowed-hosts.ts";
 import { emit } from "../internal/events.ts";
@@ -311,6 +311,31 @@ async function startOrFail(
   return listener;
 }
 
+/** One plain sentence for the failure page, by error code. It holds no detail of the error. */
+const FAILURE_REASONS: Partial<Record<AuthErrorCode, string>> = {
+  "idp-request-failed": "The identity provider did not accept the request.",
+  "token-mismatch":
+    "The identity provider sent a token that does not fit this component.",
+  aborted: "The application stopped the login.",
+  "unsupported-version":
+    "The stored login data is from a newer version of the application.",
+  "storage-unsafe": "The application could not store the login safely.",
+  "storage-failed": "The application could not store the login.",
+  "lock-timeout": "The application could not store the login in time.",
+};
+
+function failureReason(error: unknown): string | undefined {
+  if (!(error instanceof AuthError)) {
+    return undefined;
+  }
+  const code: AuthErrorCode = error.code;
+  return FAILURE_REASONS[code];
+}
+
+/** The name to show: the user name of the identity. The subject is an ID, so it is not shown. */
+const userOfResult = (result: LoginResult): string | undefined =>
+  result.identity.username;
+
 /**
  * Run the login at the loopback listener. `complete` gets the code and the redirect URI while the
  * listener is still open, because the browser waits for its answer until the login ends. The
@@ -323,6 +348,7 @@ async function withCallback<T>(
   internals: LoginInternals | undefined,
   pkce: ReturnType<typeof createPkce>,
   complete: (code: string, redirectUri: string) => Promise<T>,
+  userOf: (done: T) => string | undefined,
 ): Promise<T> {
   const state = randomToken();
   const listener = await startOrFail(target, state, internals);
@@ -356,13 +382,25 @@ async function withCallback<T>(
         },
       );
     }
-    assertCallbackIssuer(target, callback.iss);
-    const done = await complete(callback.code, listener.redirectUri);
-    await listener.respond(true);
+    let done: T;
+    try {
+      assertCallbackIssuer(target, callback.iss);
+      done = await complete(callback.code, listener.redirectUri);
+    } catch (error) {
+      await listener.respond({ ok: false, reason: failureReason(error) });
+      throw error;
+    }
+    const user = userOf(done);
+    await listener.respond({
+      ok: true,
+      component: new URL(target.url).origin,
+      ...(user === undefined ? {} : { user }),
+    });
     return done;
   } finally {
     active = false;
-    // A login that failed leaves the browser with the error page. The page holds no error text.
+    // A login that failed leaves the browser with the failure page. It has the reason of the code,
+    // if there is one, and never a raw error message.
     await listener.close();
   }
 }
@@ -463,5 +501,6 @@ export async function loginWith(
       throwIfAborted(ctx.signal, { key: target.key, stored: true });
       return { key: target.key, identity, expiresAt: tokens.expiresAt };
     },
+    userOfResult,
   );
 }

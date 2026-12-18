@@ -137,7 +137,13 @@ are not real.
 - The listener accepts one callback with the right `state`, and it stops after that. It also
   stops when `ctx.signal` fires, or after five minutes (`login-timeout`). The browser gets its
   answer when the login ends: the success page after the code exchange, the check of the token
-  and the save, or an error page. The pages hold no text from the IdP.
+  and the save, or the failure page. The success page shows the origin of the component and the
+  user name. The failure page shows a short reason. If the IdP returns `access_denied`, the page
+  says that the login was cancelled. For any other IdP error, the page also shows the
+  `error_description` of the IdP, but only when the `state` of the callback is right. A callback
+  with a wrong `state` gets a general failure page with no text from the request. A later request after the login accepted its callback gets a neutral page (410). The pages
+  have no script and load no external file. They are escaped, and they come with a
+  `Content-Security-Policy` header.
 - https is required for the component URL, the issuer and its endpoints. http is allowed for
   `localhost`, `127.0.0.1` and `[::1]`, and for other hosts if the input sets `allowHttp`. The
   stored data of the key keeps `allowHttp` and `port`. Else the error is `insecure-url`.

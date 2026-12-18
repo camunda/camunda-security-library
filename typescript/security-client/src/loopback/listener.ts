@@ -14,7 +14,15 @@ import {
 import { AuthError } from "../errors.ts";
 import { plainText, safeCause } from "../internal/plain.ts";
 import { oauthErrorOf } from "../oidc/oauth-error.ts";
-import { ERROR_PAGE, NOT_FOUND_PAGE, SUCCESS_PAGE } from "./pages.ts";
+import {
+  alreadyHandledPage,
+  CONTENT_SECURITY_POLICY,
+  cancelPage,
+  failurePage,
+  genericFailurePage,
+  notFoundPage,
+  successPage,
+} from "./pages.ts";
 
 export const LOOPBACK_ADDRESS = "127.0.0.1";
 export const CALLBACK_PATH = "/callback";
@@ -28,6 +36,14 @@ export type CallbackResult =
   | { kind: "code"; code: string; iss?: string }
   | { kind: "error"; error: string; errorDescription?: string };
 
+/**
+ * What the login tells the browser at its end. The values are for display. The listener escapes
+ * them. The component is an origin, and the user is a name. A reason is one plain sentence.
+ */
+export type LoginOutcome =
+  | { ok: true; component?: string; user?: string }
+  | { ok: false; reason?: string };
+
 export interface LoopbackListener {
   port: number;
   redirectUri: string;
@@ -40,14 +56,15 @@ export interface LoopbackListener {
    */
   failure: Promise<never>;
   /**
-   * Answers the browser that sent the accepted callback: the success page or the error page. The
-   * listener holds that answer until the login knows the outcome. It does nothing after the first
-   * call, and also when the callback was an error, which the listener answered at once.
+   * Answers the browser that sent the accepted callback: the success page or the failure page,
+   * with the details of the outcome. The listener holds that answer until the login knows the
+   * outcome. It does nothing after the first call, and also when the callback was an error, which
+   * the listener answered at once.
    */
-  respond(success: boolean): Promise<void>;
+  respond(outcome: LoginOutcome): Promise<void>;
   /**
-   * Stops the listener and drops open connections. A held answer gets the error page first. It is
-   * safe to call more than once.
+   * Stops the listener and drops open connections. A held answer gets the failure page first. It
+   * is safe to call more than once.
    */
   close(): Promise<void>;
 }
@@ -64,30 +81,39 @@ function respond(res: ServerResponse, status: number, html: string): void {
     "cache-control": "no-store",
     // The URL holds the code.
     "referrer-policy": "no-referrer",
+    "content-security-policy": CONTENT_SECURITY_POLICY,
+    "x-content-type-options": "nosniff",
+    // A fallback of `frame-ancestors` for old browsers.
+    "x-frame-options": "DENY",
     connection: "close",
   });
   res.end(html);
 }
 
-/** Read the callback. `undefined` means that the request is not a callback for this login. */
-function readCallback(
-  req: IncomingMessage,
-  state: string,
-): CallbackResult | undefined {
+/**
+ * What a request is. `not-found` is a request for any other address. `bad-state` is a request for
+ * the callback with a `state` that is wrong or missing: it is not from this login, so the listener
+ * shows nothing of its content. `no-code` is a callback with the right `state` and no code. The
+ * login sees it as the error `invalid_request`, and the page says what is missing.
+ */
+type Read = CallbackResult | "not-found" | "bad-state" | "no-code";
+
+/** Read the callback. */
+function readCallback(req: IncomingMessage, state: string): Read {
   let url: URL;
   try {
     url = new URL(req.url ?? "/", `http://${LOOPBACK_ADDRESS}`);
   } catch {
     // A request target such as `//` is not a URL. Any local process can send one, so it must not
     // throw out of the request handler.
-    return undefined;
+    return "not-found";
   }
   if (url.pathname !== CALLBACK_PATH || req.method !== "GET") {
-    return undefined;
+    return "not-found";
   }
   const given = url.searchParams.get("state");
   if (given === null || !sameText(given, state)) {
-    return undefined;
+    return "bad-state";
   }
   const error = url.searchParams.get("error");
   if (error !== null) {
@@ -103,11 +129,28 @@ function readCallback(
   }
   const code = url.searchParams.get("code");
   if (code === null || code === "") {
-    return { kind: "error", error: "invalid_request" };
+    return "no-code";
   }
   // RFC 9207: the issuer that sent the code. The login checks it before the code exchange.
   const iss = url.searchParams.get("iss");
   return iss === null ? { kind: "code", code } : { kind: "code", code, iss };
+}
+
+const NO_CODE_REASON =
+  "The answer from the identity provider had no authorization code.";
+
+/** The page for an error of the IdP. The `state` matched, so the text of the IdP is shown. */
+function errorPage(callback: {
+  error: string;
+  errorDescription?: string;
+}): string {
+  if (callback.error === "access_denied") {
+    return cancelPage();
+  }
+  return failurePage({
+    reason: "The identity provider refused the login.",
+    idpMessage: callback.errorDescription,
+  });
 }
 
 function listen(server: Server, port: number): Promise<boolean> {
@@ -144,21 +187,35 @@ export async function startListener(
   /** The answer to the accepted callback of a code. It waits for the outcome of the login. */
   let held: ServerResponse | undefined;
   const handler = (req: IncomingMessage, res: ServerResponse): void => {
-    const callback = accepted ? undefined : readCallback(req, state);
-    if (callback === undefined) {
-      // A wrong path, a wrong state or a second call. The login goes on.
-      respond(res, accepted ? 410 : 404, NOT_FOUND_PAGE);
+    const callback = readCallback(req, state);
+    if (callback === "not-found") {
+      respond(res, 404, notFoundPage());
+      return;
+    }
+    if (accepted) {
+      // A second call, for example a reload while the login still runs. It is not a failure.
+      respond(res, 410, alreadyHandledPage());
+      return;
+    }
+    if (callback === "bad-state") {
+      // The page has no text of the request. The login goes on.
+      respond(res, 400, genericFailurePage());
       return;
     }
     accepted = true;
+    if (callback === "no-code") {
+      respond(res, 400, failurePage({ reason: NO_CODE_REASON }));
+      settle({ kind: "error", error: "invalid_request" });
+      return;
+    }
     if (callback.kind === "code") {
       held = res;
     } else {
-      respond(res, 400, ERROR_PAGE);
+      respond(res, 400, errorPage(callback));
     }
     settle(callback);
   };
-  const answer = (success: boolean): Promise<void> => {
+  const answer = (outcome: LoginOutcome): Promise<void> => {
     const res = held;
     held = undefined;
     if (res === undefined) {
@@ -171,7 +228,11 @@ export async function startListener(
     }
     return new Promise((resolve) => {
       res.once("close", resolve);
-      respond(res, success ? 200 : 400, success ? SUCCESS_PAGE : ERROR_PAGE);
+      respond(
+        res,
+        outcome.ok ? 200 : 400,
+        outcome.ok ? successPage(outcome) : failurePage(outcome),
+      );
     });
   };
   for (const port of ports) {
@@ -207,7 +268,7 @@ export async function startListener(
         result,
         respond: answer,
         close: async () => {
-          await answer(false);
+          await answer({ ok: false });
           if (!server.listening) {
             return;
           }
