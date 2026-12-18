@@ -4,7 +4,11 @@ import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
 import { discard, fetchBounded, readLimitedText } from "../internal/http.ts";
 import { isPlain, safeCause } from "../internal/plain.ts";
-import { assertSecureUrl, isHttpUrl } from "../internal/url.ts";
+import {
+  assertPlainIssuer,
+  assertSecureUrl,
+  isHttpUrl,
+} from "../internal/url.ts";
 
 export interface OpenIdConfiguration {
   authorizationEndpoint: string;
@@ -89,7 +93,8 @@ async function fetchDocument(
  * that is not usable, or that uses http where that is not allowed, is dropped, because the
  * revocation sends the refresh token.
  *
- * @throws AuthError `idp-request-failed`, `insecure-url` or `aborted`.
+ * @throws AuthError `idp-request-failed`, `insecure-url`, `discovery-failed` (a bad issuer URL) or
+ * `aborted`.
  */
 export async function readOpenIdConfiguration(
   issuer: string,
@@ -97,6 +102,7 @@ export async function readOpenIdConfiguration(
   ctx: ConfigContext,
   timeoutMs: number,
 ): Promise<OpenIdConfiguration> {
+  assertPlainIssuer(issuer);
   const url = `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
   const body = await fetchDocument(url, ctx, timeoutMs);
   if (!isPlain(body) || body.issuer !== issuer) {

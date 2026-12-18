@@ -893,6 +893,22 @@ describe("login: the error codes", () => {
     }
   });
 
+  test("an advertised issuer with a password is refused before the host check, and no error shows it", async () => {
+    const issuer = "https://user:secret@idp.example.com/realms/csl";
+    const fake = fakeIdp();
+    fake.answers.discovery = () => jsonResponse(discoveryDocument({ issuer }));
+    const t = await run(fake, undefined, {
+      ctx: { allowedHosts: { [issuer]: ["other.example.com"] } },
+    });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "discovery-failed");
+    assert.doesNotMatch(
+      `${error.message} ${JSON.stringify(error.details)}`,
+      /secret/,
+    );
+    assert.ok(!fake.calls.some((c) => c.url.includes("openid-configuration")));
+  });
+
   test("an issuer with no entry in allowedHosts has no host check", async () => {
     const t = await run(fakeIdp(), undefined, {
       ctx: { allowedHosts: { "https://x.example": ["other.example.com"] } },

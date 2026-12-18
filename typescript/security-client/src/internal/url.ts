@@ -49,3 +49,30 @@ export function isHttpUrl(value: unknown): value is string {
     return false;
   }
 }
+
+/**
+ * Fail with `discovery-failed` for an issuer that has a user name, a password, a query or a
+ * fragment. The rules are those of the component URL of the discovery. An issuer URL has none of
+ * them, and each one can hold a secret that must not reach a message or a request. The error
+ * never echoes the input.
+ */
+export function assertPlainIssuer(issuer: string): void {
+  let url: URL;
+  try {
+    url = new URL(issuer);
+  } catch {
+    return;
+  }
+  if (
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new AuthError(
+      "discovery-failed",
+      "The issuer URL must not contain a user name, a password, a query or a fragment.",
+      { url: "(invalid URL)" },
+    );
+  }
+}

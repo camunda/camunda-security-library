@@ -33,4 +33,32 @@ describe("readOpenIdConfiguration", () => {
       (error) => isAuthError(error) && error.code === "aborted",
     );
   });
+
+  test("an issuer with a user name, a password, a query or a fragment is refused before any request", async () => {
+    for (const issuer of [
+      "https://user:secret@idp.example/realm",
+      "https://idp.example/realm?token=secret",
+      "https://idp.example/realm#secret",
+    ]) {
+      let requests = 0;
+      const counting = (() => {
+        requests += 1;
+        return Promise.reject(new Error("no request expected"));
+      }) as typeof fetch;
+      await assert.rejects(
+        readOpenIdConfiguration(issuer, false, { fetch: counting }, 1000),
+        (error) => {
+          assert.ok(isAuthError(error) && error.code === "discovery-failed");
+          assert.strictEqual(error.details.url, "(invalid URL)");
+          assert.doesNotMatch(
+            `${error.message} ${JSON.stringify(error.details)}`,
+            /secret/,
+          );
+          return true;
+        },
+        issuer,
+      );
+      assert.strictEqual(requests, 0, issuer);
+    }
+  });
 });
