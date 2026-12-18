@@ -64,10 +64,17 @@ interface Target {
   port?: number;
 }
 
+const DEFAULT_PORTS_OF_PROTOCOL: Readonly<Record<string, string>> = {
+  "https:": "443",
+  "http:": "80",
+};
+
 /**
  * The host of the URL must be on the list of the issuer. A context with no `allowedHosts`, or
- * with no entry for the issuer, sets no host check. The issuer match is exact. A list entry
- * matches the host with its port or without it, in any letter case.
+ * with no entry for the issuer, sets no host check. The issuer match is exact. An entry with no
+ * port matches the host on any port. An entry with a port matches the host on that port only. A
+ * URL with no port has the default port of its protocol, so `oc.example.com:443` matches
+ * `https://oc.example.com`. The letter case does not matter.
  */
 function assertHostAllowed(
   componentUrl: string,
@@ -77,12 +84,11 @@ function assertHostAllowed(
   if (allowedHosts === undefined || !Object.hasOwn(allowedHosts, issuer)) {
     return;
   }
-  const { host, hostname } = new URL(componentUrl);
+  const { host, hostname, port, protocol } = new URL(componentUrl);
+  const effective = port || DEFAULT_PORTS_OF_PROTOCOL[protocol] || "";
+  const accepted = [hostname, `${hostname}:${effective}`];
   const names = (allowedHosts[issuer] ?? []).map((h) => h.toLowerCase());
-  if (
-    !names.includes(host.toLowerCase()) &&
-    !names.includes(hostname.toLowerCase())
-  ) {
+  if (!accepted.some((a) => names.includes(a.toLowerCase()))) {
     throw new AuthError(
       "host-not-allowed",
       `The host ${host} is not on the list of allowed hosts for the issuer ${issuer}.`,
