@@ -91,7 +91,7 @@ jobs:
           # Files whose change can break on macOS or Windows: the token store, the lock and the
           # file paths, the package and build files, the tests, and this workflow file (so that a
           # change of the matrix tests itself).
-          PLATFORM_SENSITIVE='^(typescript/security-client/(src/store/|src/defaults\.ts$|package(-lock)?\.json$|tests/|tsup\.config\.ts$|tsconfig[^/]*\.json$)|\.github/workflows/security-client\.yml$)'
+          PLATFORM_SENSITIVE='^(typescript/security-client/(src/store/|src/services/|src/oidc/|src/internal/|src/defaults\.ts$|package(-lock)?\.json$|tests/|tsup\.config\.ts$|tsconfig[^/]*\.json$)|\.github/workflows/security-client\.yml$)'
           # Use here-strings, not "echo | grep -q": with pipefail, grep -q can end the pipe early and
           # echo then fails with SIGPIPE on a long file list, which reads as "no match".
           changed=true
