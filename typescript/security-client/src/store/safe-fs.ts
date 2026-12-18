@@ -281,7 +281,7 @@ export function prepareDir(
 
 export type RawRead =
   | { kind: "missing" }
-  /** The file cannot be used as data: not a regular file, no access or too large. */
+  /** The file cannot be used as data: it is not a regular file. */
   | { kind: "unreadable" }
   /** A regular file over {@link MAX_FILE_BYTES}. It can be a valid file of a newer version. */
   | { kind: "too-large" }
@@ -290,7 +290,8 @@ export type RawRead =
 const flag = (name: "O_NOFOLLOW" | "O_NONBLOCK"): number =>
   constants[name] ?? 0;
 
-const NOT_READABLE = new Set(["EACCES", "EPERM", "EISDIR", "ENXIO", "EINVAL"]);
+/** The open fails because the entry is not a regular file. It is no data. */
+const NOT_A_FILE = new Set(["EISDIR", "ENXIO", "EINVAL"]);
 
 function openForRead(file: string): number | RawRead {
   try {
@@ -307,9 +308,11 @@ function openForRead(file: string): number | RawRead {
     if (code === "ELOOP" || code === "EMLINK") {
       throw unsafe(file, "symlink");
     }
-    if (code !== undefined && NOT_READABLE.has(code)) {
+    if (code !== undefined && NOT_A_FILE.has(code)) {
       return { kind: "unreadable" };
     }
+    // No access (EACCES, EPERM) or another I/O error: the file may exist and be a newer version.
+    // Its version is unknown, so fail, and keep the file, as for a file that is too large.
     throw failed(file, "read", cause);
   }
 }
@@ -330,7 +333,9 @@ function readFd(file: string, fd: number, platform: Platform): RawRead {
 
 /**
  * Read a token file. A symbolic link, an owner or a mode that is not safe gives `storage-unsafe`.
- * A file that is no data gives `unreadable`. A regular file over the size limit gives `too-large`. The file is never changed, except that group and
+ * A file that is not a regular file gives `unreadable`. A file that cannot be opened or read (for
+ * example no access) gives `storage-failed`, because its version is unknown. A regular file over
+ * the size limit gives `too-large`. The file is never changed, except that group and
  * other bits are removed from its mode.
  */
 export function readFileSafe(file: string, platform: Platform): RawRead {
