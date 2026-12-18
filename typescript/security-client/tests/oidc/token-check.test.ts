@@ -56,6 +56,97 @@ describe("token check: the form of a JWT", () => {
   }
 });
 
+describe("token check: the claim rules", () => {
+  const tokenWith = (claims: unknown) => `${HEAD}.${part(claims)}.c2ln`;
+  const mismatch = (token: string, accepted: string[]) => {
+    try {
+      checkAccessToken(token, ISSUER, accepted);
+    } catch (error) {
+      if (isAuthError(error)) {
+        assert.strictEqual(error.code, "token-mismatch");
+        return error.details;
+      }
+    }
+    throw new Error("no AuthError");
+  };
+
+  test("a valid token returns its payload", () => {
+    const claims = { iss: ISSUER, aud: "api", sub: "u", extra: 1 };
+    assert.deepStrictEqual(
+      checkAccessToken(tokenWith(claims), ISSUER, ["api"]),
+      claims,
+    );
+  });
+
+  test("a wrong issuer gives issuer-mismatch with the expected and actual issuer", () => {
+    assert.deepStrictEqual(
+      mismatch(tokenWith({ iss: "https://other.example", aud: "api" }), [
+        "api",
+      ]),
+      {
+        reason: "issuer-mismatch",
+        expected: ISSUER,
+        actual: "https://other.example",
+      },
+    );
+  });
+
+  test("a missing issuer gives issuer-mismatch", () => {
+    assert.strictEqual(
+      mismatch(tokenWith({ aud: "api" }), ["api"]).reason,
+      "issuer-mismatch",
+    );
+  });
+
+  test("an audience with no accepted value gives audience-mismatch with the accepted and actual audiences", () => {
+    assert.deepStrictEqual(
+      mismatch(tokenWith({ iss: ISSUER, aud: ["account"] }), ["api"]),
+      { reason: "audience-mismatch", accepted: ["api"], actual: ["account"] },
+    );
+  });
+
+  test("a token with no aud gives audience-mismatch", () => {
+    assert.deepStrictEqual(mismatch(tokenWith({ iss: ISSUER }), ["api"]), {
+      reason: "audience-mismatch",
+      accepted: ["api"],
+      actual: [],
+    });
+  });
+
+  test("one accepted value among others is enough", () => {
+    assert.doesNotThrow(() =>
+      checkAccessToken(
+        tokenWith({ iss: ISSUER, aud: ["account", "api"] }),
+        ISSUER,
+        ["other", "api"],
+      ),
+    );
+  });
+
+  test("aud as a string passes when it is accepted", () => {
+    assert.doesNotThrow(() =>
+      checkAccessToken(tokenWith({ iss: ISSUER, aud: "api" }), ISSUER, ["api"]),
+    );
+  });
+
+  test("an empty list of accepted audiences sets no audience rule", () => {
+    for (const aud of ["anything", ["a", "b"], undefined]) {
+      assert.doesNotThrow(() =>
+        checkAccessToken(tokenWith({ iss: ISSUER, aud }), ISSUER, []),
+      );
+    }
+  });
+
+  test("a token with three parts but no JSON payload is not a JWT", () => {
+    const notJson = Buffer.from("not json").toString("base64url");
+    for (const token of ["a.b.c", `${HEAD}.${notJson}.c2ln`]) {
+      assert.deepStrictEqual(mismatch(token, ["api"]), {
+        reason: "not-a-jwt",
+      });
+    }
+  });
+});
+
 describe("token check: the claims in the error are for display", () => {
   const DIRTY = `evil\r\n\u001b[31mred${"a".repeat(500)}`;
   const details = (claims: unknown, accepted: string[]) => {

@@ -36,11 +36,12 @@ import {
   type TokenFile,
 } from "../store/index.ts";
 import { resolveInternals } from "../store/internals.ts";
-import type { LoginInput, LoginResult, RequestParameters } from "../types.ts";
-import { requireLogin } from "./get-access-token.ts";
+import { requireLogin } from "../store/require-login.ts";
+import { FILE_VERSION } from "../store/schema.ts";
+import type { LoginInput, LoginResult } from "../types.ts";
 
 /** How long the user has to finish the login at the IdP. */
-export const LOGIN_TIMEOUT_MS = 5 * 60_000;
+const LOGIN_TIMEOUT_MS = 5 * 60_000;
 
 /** Settings that tests change. The public function does not take them. */
 export interface LoginInternals extends StoreInternals {
@@ -49,23 +50,8 @@ export interface LoginInternals extends StoreInternals {
   ports?: readonly number[];
 }
 
-type LoginContext = AuthContext;
-
 /** Everything that the browser step needs. It comes from discovery or from the stored login. */
-interface Target {
-  key: string;
-  url: string;
-  issuer: string;
-  clientId: string;
-  requestParameters: RequestParameters;
-  acceptedAudiences: string[];
-  authorizationEndpoint: string;
-  tokenEndpoint: string;
-  revocationEndpoint?: string;
-  issParameterSupported: boolean;
-  allowHttp: boolean;
-  port?: number;
-}
+type Target = Omit<TokenFile, "version" | "identity" | "tokens">;
 
 /** A fixed port must be an integer from 1 to 65535. Else no port is free for the login. */
 function assertValidPort(port: number | undefined): void {
@@ -81,25 +67,25 @@ function assertValidPort(port: number | undefined): void {
   }
 }
 
-function assertSecureComponentUrl(url: string, allowHttp: boolean): void {
-  assertSecureUrl(url, "component", allowHttp);
-}
-
 async function targetFromDiscovery(
   input: Extract<LoginInput, { url: string }>,
-  ctx: LoginContext,
+  ctx: AuthContext,
   internals: LoginInternals | undefined,
 ): Promise<Target> {
   const allowHttp = input.allowHttp === true;
   const env = resolveInternals(internals);
   assertValidPort(input.port);
-  assertSecureComponentUrl(input.url, allowHttp);
+  assertSecureUrl(input.url, "component", allowHttp);
   emit(ctx, { type: "progress", phase: "discovery" });
   const { componentUrl, client } = await discoverClient(
-    { url: input.url, ...(input.id === undefined ? {} : { id: input.id }) },
+    {
+      url: input.url,
+      ...(input.discoveryClientId === undefined
+        ? {}
+        : { discoveryClientId: input.discoveryClientId }),
+    },
     { ...ctx, timeoutMs: env.requestTimeoutMs },
   );
-  assertPlainIssuer(client.issuer);
   assertSecureUrl(client.issuer, "issuer", allowHttp);
   assertHostAllowed(componentUrl, client.issuer, ctx.allowedHosts);
   emit(ctx, { type: "progress", phase: "openid-configuration" });
@@ -122,13 +108,13 @@ async function targetFromDiscovery(
     issuer: client.issuer,
     clientId: client.clientId,
     requestParameters,
-    acceptedAudiences: client.acceptedAudiences,
     authorizationEndpoint: config.authorizationEndpoint,
     tokenEndpoint: config.tokenEndpoint,
     ...(config.revocationEndpoint === undefined
       ? {}
       : { revocationEndpoint: config.revocationEndpoint }),
     issParameterSupported: config.issParameterSupported,
+    acceptedAudiences: client.acceptedAudiences,
     allowHttp,
     ...(input.port === undefined ? {} : { port: input.port }),
   };
@@ -136,7 +122,7 @@ async function targetFromDiscovery(
 
 function targetFromStore(
   key: string,
-  ctx: LoginContext,
+  ctx: AuthContext,
   internals: LoginInternals | undefined,
 ): Target {
   const file = requireLogin(
@@ -161,33 +147,19 @@ function targetFromStore(
     );
   }
   assertValidPort(file.port);
-  assertSecureComponentUrl(file.url, file.allowHttp);
+  assertSecureUrl(file.url, "component", file.allowHttp);
   assertPlainIssuer(file.issuer);
   assertSecureUrl(file.issuer, "issuer", file.allowHttp);
   assertSecureUrl(file.authorizationEndpoint, "issuer", file.allowHttp);
   assertSecureUrl(file.tokenEndpoint, "issuer", file.allowHttp);
   assertHostAllowed(file.url, file.issuer, ctx.allowedHosts);
-  return {
-    key,
-    url: file.url,
-    issuer: file.issuer,
-    clientId: file.clientId,
-    requestParameters: file.requestParameters,
-    acceptedAudiences: file.acceptedAudiences,
-    authorizationEndpoint: file.authorizationEndpoint,
-    tokenEndpoint: file.tokenEndpoint,
-    ...(file.revocationEndpoint === undefined
-      ? {}
-      : { revocationEndpoint: file.revocationEndpoint }),
-    issParameterSupported: file.issParameterSupported === true,
-    allowHttp: file.allowHttp,
-    ...(file.port === undefined ? {} : { port: file.port }),
-  };
+  const { version, identity, tokens, ...target } = file;
+  return target;
 }
 
 async function openBrowser(
   url: string,
-  ctx: LoginContext,
+  ctx: AuthContext,
   isActive: () => boolean,
 ): Promise<void> {
   emit(ctx, { type: "progress", phase: "browser" });
@@ -343,7 +315,7 @@ const userOfResult = (result: LoginResult): string | undefined =>
 async function withCallback<T>(
   target: Target,
   prompt: "login" | undefined,
-  ctx: LoginContext,
+  ctx: AuthContext,
   internals: LoginInternals | undefined,
   pkce: ReturnType<typeof createPkce>,
   complete: (code: string, redirectUri: string) => Promise<T>,
@@ -409,22 +381,11 @@ function toTokenFile(
   tokens: TokenFile["tokens"],
   identity: TokenFile["identity"],
 ): TokenFile {
+  const { issParameterSupported, ...rest } = target;
   return {
-    version: 1,
-    key: target.key,
-    url: target.url,
-    issuer: target.issuer,
-    clientId: target.clientId,
-    requestParameters: target.requestParameters,
-    authorizationEndpoint: target.authorizationEndpoint,
-    tokenEndpoint: target.tokenEndpoint,
-    ...(target.revocationEndpoint === undefined
-      ? {}
-      : { revocationEndpoint: target.revocationEndpoint }),
-    ...(target.issParameterSupported ? { issParameterSupported: true } : {}),
-    acceptedAudiences: target.acceptedAudiences,
-    allowHttp: target.allowHttp,
-    ...(target.port === undefined ? {} : { port: target.port }),
+    version: FILE_VERSION,
+    ...rest,
+    ...(issParameterSupported === true ? { issParameterSupported: true } : {}),
     identity,
     tokens,
   };

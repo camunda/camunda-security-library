@@ -13,15 +13,14 @@ import { checkAccessToken } from "../oidc/token-check.ts";
 import {
   type HeldLock,
   ownerOf,
-  type ReadResult,
   readLogin,
   type StoreInternals,
   type TokenFile,
-  unsupportedVersion,
   withLoginLock,
   writeLogin,
 } from "../store/index.ts";
 import { resolveInternals } from "../store/internals.ts";
+import { loginRequired, requireLogin } from "../store/require-login.ts";
 import type { StoredTokens } from "../store/schema.ts";
 import type { AccessTokenResult, GetAccessTokenInput } from "../types.ts";
 
@@ -73,29 +72,6 @@ function assertTargetAllowed(
   }
   assertSecureUrl(targetUrl, "target", file.allowHttp);
   assertHostAllowed(targetUrl, file.issuer, ctx.allowedHosts);
-}
-
-const loginRequired = (
-  key: string,
-  reason: "no-stored-data" | "no-refresh-token",
-): AuthError<"login-required"> =>
-  new AuthError(
-    "login-required",
-    reason === "no-stored-data"
-      ? "There is no stored login for this key. Log in first."
-      : "The stored login has no refresh token, so the access token cannot be refreshed. Log in again.",
-    { key, reason },
-  );
-
-/** The stored login, or the error for a file that is missing, unreadable or too new. */
-export function requireLogin(result: ReadResult, key: string): TokenFile {
-  if (result.kind === "ok") {
-    return result.file;
-  }
-  if (result.kind === "newer") {
-    throw unsupportedVersion(result.found);
-  }
-  throw loginRequired(key, "no-stored-data");
 }
 
 const result = (file: TokenFile): AccessTokenResult => ({

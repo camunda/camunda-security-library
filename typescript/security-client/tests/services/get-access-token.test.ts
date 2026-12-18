@@ -114,6 +114,18 @@ const storedTokens = (tokenDir: string) => {
 };
 
 describe("getAccessToken: stored data", () => {
+  test("an extra top-level key of the file is not returned and not written back", async () => {
+    const tokenDir = freshTokenDir();
+    const file = writeRaw(
+      tokenDir,
+      KEY,
+      JSON.stringify({ ...expired(), secretExtra: "leak" }),
+    );
+    const { run } = await call(tokenDir, () => ok());
+    assert.ok(!JSON.stringify(await run()).includes("leak"));
+    assert.ok(!readFileSync(file, "utf8").includes("secretExtra"));
+  });
+
   test("a valid token is returned and no request is sent", async () => {
     const tokenDir = await setup(loginFile(KEY));
     const { fake, run } = await call(tokenDir);
@@ -1680,14 +1692,6 @@ describe("getAccessToken: the check of the access token in the answer", () => {
       }),
     );
     assert.strictEqual((await failure(run())).code, "token-mismatch");
-  });
-
-  test("a file with no accepted audience sets no audience rule", async () => {
-    const tokenDir = await setup(expired({ acceptedAudiences: [] }));
-    const { run } = await call(tokenDir, () =>
-      ok({ access_token: jwt({ aud: ["anything"] }) }),
-    );
-    assert.ok((await run()).accessToken);
   });
 
   test("forceRefresh checks the token too", async () => {

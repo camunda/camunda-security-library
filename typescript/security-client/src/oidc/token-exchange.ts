@@ -4,18 +4,10 @@ import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
 import { discard, postForm, readLimitedText } from "../internal/http.ts";
 import { isPlain, safeCause } from "../internal/plain.ts";
-import { expiryOf } from "./expiry.ts";
 import { oauthErrorOf } from "./oauth-error.ts";
+import { type ParsedTokens, parseTokenResponse } from "./token-response.ts";
 
-export interface ExchangedTokens {
-  accessToken: string;
-  /** Epoch milliseconds. */
-  expiresAt: number;
-  /** Epoch milliseconds: the time that the expiry is counted from. */
-  obtainedAt: number;
-  refreshToken?: string;
-  idToken?: string;
-}
+export type ExchangedTokens = ParsedTokens;
 
 export interface CodeExchange {
   tokenEndpoint: string;
@@ -85,38 +77,14 @@ function readTokens(
   status: number,
   now: number,
 ): ExchangedTokens {
-  const invalid = () =>
-    failed(
+  const tokens = parseTokenResponse(body, now);
+  if (tokens === undefined) {
+    throw failed(
       "The token endpoint answered with data that is not a token response.",
       status,
     );
-  if (!isPlain(body)) {
-    throw invalid();
   }
-  const { access_token: access, token_type: type } = body;
-  const expiresAt =
-    typeof access === "string" && access !== ""
-      ? expiryOf(body.expires_in, access, now)
-      : undefined;
-  const refresh = body.refresh_token;
-  const id = body.id_token;
-  if (
-    typeof access !== "string" ||
-    expiresAt === undefined ||
-    (type !== undefined &&
-      (typeof type !== "string" || type.toLowerCase() !== "bearer")) ||
-    !(refresh === undefined || typeof refresh === "string") ||
-    !(id === undefined || typeof id === "string")
-  ) {
-    throw invalid();
-  }
-  return {
-    accessToken: access,
-    expiresAt,
-    obtainedAt: now,
-    ...(refresh ? { refreshToken: refresh } : {}),
-    ...(id ? { idToken: id } : {}),
-  };
+  return tokens;
 }
 
 /**

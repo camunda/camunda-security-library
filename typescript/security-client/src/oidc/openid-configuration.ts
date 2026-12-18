@@ -2,8 +2,8 @@
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
-import { discard, fetchBounded, readLimitedText } from "../internal/http.ts";
-import { isPlain, safeCause } from "../internal/plain.ts";
+import { getJson } from "../internal/http.ts";
+import { isPlain } from "../internal/plain.ts";
 import {
   assertPlainIssuer,
   assertSecureUrl,
@@ -36,60 +36,43 @@ const failed = (
       step: "openid-configuration",
       ...(status === undefined ? {} : { status }),
     },
-    // A host error can hold the request data, so only a safe summary stays.
-    cause === undefined ? undefined : { cause: safeCause(cause) },
+    // The helper gives a safe summary, never the raw error of a host `fetch` or of a stream.
+    cause === undefined ? undefined : { cause },
   );
 
-async function fetchDocument(
+const fetchDocument = (
   url: string,
   ctx: ConfigContext,
   timeoutMs: number,
-): Promise<unknown> {
-  throwIfAborted(ctx.signal);
-  let response: Response;
-  let timeout: AbortSignal;
-  try {
-    ({ response, signal: timeout } = await fetchBounded(
-      url,
-      { headers: { accept: "application/json" } },
-      ctx,
-      timeoutMs,
-    ));
-  } catch (cause) {
-    throwIfAborted(ctx.signal);
-    throw failed(`The request for ${url} failed.`, undefined, cause);
-  }
-  const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
-  if (!response.ok) {
-    discard(response);
-    throwIfAborted(ctx.signal);
-    throw failed(
-      `${url} answered with the status ${response.status}.`,
-      response.status,
-    );
-  }
-  let text: string | undefined;
-  try {
-    text = await readLimitedText(response, signal);
-  } catch (cause) {
-    throwIfAborted(ctx.signal);
-    throw failed(
-      `The answer of ${url} cannot be read.`,
-      response.status,
-      cause,
-    );
-  }
-  throwIfAborted(ctx.signal);
-  if (text === undefined) {
-    throw failed(`The answer of ${url} is too large.`, response.status);
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    // No cause: the message of a JSON error holds a part of the response text.
-    throw failed(`The answer of ${url} is not valid JSON.`, response.status);
-  }
-}
+): Promise<{ body: unknown; status: number }> =>
+  getJson(url, ctx, timeoutMs, (failure) => {
+    switch (failure.kind) {
+      case "request":
+        return failed(
+          `The request for ${url} failed.`,
+          undefined,
+          failure.cause,
+        );
+      case "status":
+        return failed(
+          `${url} answered with the status ${failure.status}.`,
+          failure.status,
+        );
+      case "unreadable":
+        return failed(
+          `The answer of ${url} cannot be read.`,
+          failure.status,
+          failure.cause,
+        );
+      case "too-large":
+        return failed(`The answer of ${url} is too large.`, failure.status);
+      case "not-json":
+        return failed(
+          `The answer of ${url} is not valid JSON.`,
+          failure.status,
+        );
+    }
+  });
 
 /**
  * Read `<issuer>/.well-known/openid-configuration`. The `issuer` of the answer must equal the
@@ -109,18 +92,20 @@ export async function readOpenIdConfiguration(
 ): Promise<OpenIdConfiguration> {
   assertPlainIssuer(issuer);
   const url = `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
-  const body = await fetchDocument(url, ctx, timeoutMs);
+  const { body, status } = await fetchDocument(url, ctx, timeoutMs);
+  // A cancel that came after the read wins over the check of the document.
+  throwIfAborted(ctx.signal);
   if (!isPlain(body) || body.issuer !== issuer) {
     throw failed(
       `The answer of ${url} is not the OpenID configuration of the issuer.`,
-      200,
+      status,
     );
   }
   const { authorization_endpoint: authorization, token_endpoint: token } = body;
   if (!isHttpUrl(authorization) || !isHttpUrl(token)) {
     throw failed(
       `The answer of ${url} has no usable authorization or token endpoint.`,
-      200,
+      status,
     );
   }
   assertSecureUrl(authorization, "issuer", allowHttp);

@@ -1,33 +1,31 @@
 /**
- * Read and check `/.well-known/camunda-auth` of a component. Internal: the package exports this
- * function when the login (#927) uses it.
+ * Read and check `/.well-known/camunda-auth` of a component. Internal: the login uses it.
  */
 import type { AuthContext } from "../context.ts";
 import { AuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
 import {
-  discard,
-  fetchBounded,
+  getJson,
+  type JsonFailure,
   MAX_BODY_BYTES,
-  readLimitedText,
+  REQUEST_TIMEOUT_MS,
 } from "../internal/http.ts";
-import { REQUEST_TIMEOUT_MS } from "../store/internals.ts";
 import {
   type DiscoveredClient,
   parseDocument,
   SUPPORTED_VERSION,
 } from "./document.ts";
 
-export type { DiscoveredClient, RequestParameters } from "./document.ts";
-
-/** The largest answer that the package reads. A real document is a few KiB. */
-export { MAX_BODY_BYTES };
+export type { DiscoveredClient } from "./document.ts";
 
 export interface DiscoveryInput {
   /** The URL of the component. */
   url: string;
-  /** The ID of the CSL registration. It selects one advertised client. */
-  id?: string;
+  /**
+   * The ID of the CSL registration: the `id` member of a client entry in the discovery document.
+   * It selects one advertised client.
+   */
+  discoveryClientId?: string;
 }
 
 export interface DiscoveryResult {
@@ -63,10 +61,8 @@ const rejectUrl = (message: string): AuthError<"discovery-failed"> =>
  * The function drops a fragment and a `/.well-known/camunda-auth` suffix.
  */
 function componentUrlOf(input: string): string {
-  let url: URL;
-  try {
-    url = new URL(input);
-  } catch {
+  const url = URL.parse(input);
+  if (url === null) {
     throw rejectUrl("The component URL is not a valid URL.");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -89,75 +85,57 @@ function componentUrlOf(input: string): string {
   return `${url.origin}${path}`;
 }
 
-/** Send the request. A failure gives `aborted` or `discovery-failed`. */
-async function request(
-  discoveryUrl: string,
-  ctx: DiscoveryContext,
-): Promise<{ response: Response; timeout: AbortSignal }> {
-  throwIfAborted(ctx.signal);
-  try {
-    // No Authorization header: the document is public. A redirect is an error, because it could
-    // send the request to another host. A `fetch` that ignores its signal cannot hang the call.
-    const { response, signal } = await fetchBounded(
-      discoveryUrl,
-      { headers: { accept: "application/json" } },
-      ctx,
-      ctx.timeoutMs ?? REQUEST_TIMEOUT_MS,
-    );
-    return { response, timeout: signal };
-  } catch (cause) {
-    throwIfAborted(ctx.signal);
-    throw new AuthError(
-      "discovery-failed",
-      `The request for ${discoveryUrl} failed.`,
-      { url: discoveryUrl },
-      { cause },
-    );
-  }
-}
+const failed = (
+  message: string,
+  details: { url: string; status?: number },
+  cause?: Error,
+): AuthError<"discovery-failed"> =>
+  new AuthError(
+    "discovery-failed",
+    message,
+    details,
+    cause === undefined ? undefined : { cause },
+  );
 
-async function readBody(
-  response: Response,
-  discoveryUrl: string,
-  signal: AbortSignal | undefined,
-  readSignal: AbortSignal | undefined,
-): Promise<unknown> {
-  const details = { url: discoveryUrl, status: response.status };
-  let text: string | undefined;
-  try {
-    text = await readLimitedText(response, readSignal);
-  } catch (cause) {
-    throwIfAborted(signal);
-    throw new AuthError(
-      "discovery-failed",
-      `The answer of ${discoveryUrl} cannot be read.`,
-      details,
-      { cause },
-    );
-  }
-  throwIfAborted(signal);
-  if (text === undefined) {
-    throw new AuthError(
-      "discovery-failed",
-      `The answer of ${discoveryUrl} is larger than ${MAX_BODY_BYTES} bytes.`,
-      details,
-    );
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    // No cause: the message of a JSON error holds a part of the response text.
-    throw new AuthError(
-      "discovery-failed",
-      `The answer of ${discoveryUrl} is not valid JSON.`,
-      details,
-    );
+/** The error of the discovery for a failure of the read. The cause is a safe summary. */
+function failureOf(discoveryUrl: string, f: JsonFailure): AuthError {
+  const url = { url: discoveryUrl };
+  switch (f.kind) {
+    case "request":
+      return failed(`The request for ${discoveryUrl} failed.`, url, f.cause);
+    case "status":
+      return f.status === 404
+        ? new AuthError(
+            "discovery-not-found",
+            `${discoveryUrl} does not exist. The component is old, the URL is wrong or the tenant is unknown.`,
+            url,
+          )
+        : failed(`${discoveryUrl} answered with the status ${f.status}.`, {
+            ...url,
+            status: f.status,
+          });
+    case "unreadable":
+      return failed(
+        `The answer of ${discoveryUrl} cannot be read.`,
+        { ...url, status: f.status },
+        f.cause,
+      );
+    case "too-large":
+      return failed(
+        `The answer of ${discoveryUrl} is larger than ${MAX_BODY_BYTES} bytes.`,
+        { ...url, status: f.status },
+      );
+    case "not-json":
+      return failed(`The answer of ${discoveryUrl} is not valid JSON.`, {
+        ...url,
+        status: f.status,
+      });
   }
 }
 
 function selectClient(
   clients: DiscoveredClient[],
-  id: string | undefined,
+  discoveryClientId: string | undefined,
   discoveryUrl: string,
 ): DiscoveredClient {
   const [first, ...rest] = clients;
@@ -166,16 +144,16 @@ function selectClient(
       url: discoveryUrl,
     });
   }
-  if (id === undefined && rest.length === 0) {
+  if (discoveryClientId === undefined && rest.length === 0) {
     return first;
   }
-  if (id === undefined) {
+  if (discoveryClientId === undefined) {
     throw new AuthError(
       "multiple-clients",
-      `${discoveryUrl} advertises more than one client. Select one by its id.`,
+      `${discoveryUrl} advertises more than one client. Select one by its discoveryClientId.`,
       {
         clients: clients.map((c) => ({
-          id: c.id,
+          discoveryClientId: c.discoveryClientId,
           ...(c.name === undefined ? {} : { name: c.name }),
           issuer: c.issuer,
           clientId: c.clientId,
@@ -183,40 +161,18 @@ function selectClient(
       },
     );
   }
-  const match = clients.find((c) => c.id === id);
+  const match = clients.find((c) => c.discoveryClientId === discoveryClientId);
   if (!match) {
     throw new AuthError(
       "client-not-found",
-      `${discoveryUrl} advertises no client with the id "${id}".`,
-      { id, available: clients.map((c) => c.id) },
+      `${discoveryUrl} advertises no client with the id "${discoveryClientId}".`,
+      {
+        discoveryClientId,
+        available: clients.map((c) => c.discoveryClientId),
+      },
     );
   }
   return match;
-}
-
-/** Check the status. An answer that is not usable gives an error, and its body is dropped. */
-async function rejectBadStatus(
-  response: Response,
-  discoveryUrl: string,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  if (response.status !== 404 && response.ok && !signal?.aborted) {
-    return;
-  }
-  discard(response);
-  throwIfAborted(signal);
-  if (response.status === 404) {
-    throw new AuthError(
-      "discovery-not-found",
-      `${discoveryUrl} does not exist. The component is old, the URL is wrong or the tenant is unknown.`,
-      { url: discoveryUrl },
-    );
-  }
-  throw new AuthError(
-    "discovery-failed",
-    `${discoveryUrl} answered with the status ${response.status}.`,
-    { url: discoveryUrl, status: response.status },
-  );
 }
 
 /**
@@ -232,13 +188,14 @@ export async function discoverClient(
   const componentUrl = componentUrlOf(input.url);
   const discoveryUrl = `${componentUrl}${WELL_KNOWN_PATH}`;
 
-  const { response, timeout } = await request(discoveryUrl, ctx);
-  await rejectBadStatus(response, discoveryUrl, ctx.signal);
-  // The read ends at the time limit or at a cancel by the host. Only a cancel gives `aborted`.
-  const readSignal = ctx.signal
-    ? AbortSignal.any([ctx.signal, timeout])
-    : timeout;
-  const body = await readBody(response, discoveryUrl, ctx.signal, readSignal);
+  // No Authorization header: the document is public. A redirect is an error.
+  const { body, status } = await getJson(
+    discoveryUrl,
+    ctx,
+    ctx.timeoutMs ?? REQUEST_TIMEOUT_MS,
+    (failure) => failureOf(discoveryUrl, failure),
+  );
+  // A cancel that came after the read wins over the check of the document.
   throwIfAborted(ctx.signal);
 
   const parsed = parseDocument(body);
@@ -257,12 +214,12 @@ export async function discoverClient(
     throw new AuthError(
       "discovery-failed",
       `The answer of ${discoveryUrl} is not a discovery document.`,
-      { url: discoveryUrl, status: response.status },
+      { url: discoveryUrl, status },
     );
   }
   return {
     componentUrl,
     discoveryUrl,
-    client: selectClient(parsed.clients, input.id, discoveryUrl),
+    client: selectClient(parsed.clients, input.discoveryClientId, discoveryUrl),
   };
 }

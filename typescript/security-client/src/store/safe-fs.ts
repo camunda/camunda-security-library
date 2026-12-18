@@ -415,12 +415,13 @@ const BUSY_TRIES = 10;
 
 /**
  * Run a file operation. On Windows, a rename or a removal fails for a short time while another
- * process has the file open. The function tries again a few times, with a short pause.
+ * process has the file open. The function tries again a few times, with a short pause. A cancel
+ * by `signal` stops the pause with `aborted`. A write passes no signal: a cancel must not stop it.
  */
 export async function retryBusy(
   platform: Platform,
   operation: () => void,
-  signal: AbortSignal | undefined,
+  signal?: AbortSignal,
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -499,7 +500,6 @@ export async function writeFileAtomic(
   name: string,
   data: string,
   platform: Platform,
-  signal?: AbortSignal,
 ): Promise<void> {
   const target = join(lock.dir, name);
   if (Buffer.byteLength(data) > MAX_FILE_BYTES) {
@@ -522,14 +522,10 @@ export async function writeFileAtomic(
     } finally {
       closeSync(fd);
     }
-    await retryBusy(
-      platform,
-      () => {
-        lock.assertHeld();
-        renameSync(temp, target);
-      },
-      signal,
-    );
+    await retryBusy(platform, () => {
+      lock.assertHeld();
+      renameSync(temp, target);
+    });
   } catch (cause) {
     removeQuietly(temp);
     if (cause instanceof AuthError) {

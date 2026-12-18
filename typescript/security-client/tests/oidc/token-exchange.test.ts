@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, test } from "node:test";
 import { isAuthError } from "../../src/errors.ts";
+import { MAX_BODY_BYTES } from "../../src/internal/http.ts";
 import { exchangeCode } from "../../src/oidc/token-exchange.ts";
 
 const EXCHANGE = {
@@ -124,4 +125,46 @@ describe("exchangeCode: the time of issue", () => {
     assert.strictEqual(tokens.obtainedAt, 1_000_000);
     assert.strictEqual(tokens.expiresAt, 1_000_000 + 60_000);
   });
+});
+
+describe("exchangeCode: a body that is not usable", () => {
+  for (const status of [200, 400]) {
+    test(`a body that cannot be read, with the status ${status}, gives idp-request-failed with a safe cause`, async () => {
+      const broken = (() =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start: (c) => c.error(new Error("secret-body-text")),
+            }),
+            { status },
+          ),
+        )) as typeof fetch;
+      await assert.rejects(
+        exchangeCode(EXCHANGE, { fetch: broken }, 1000),
+        (error) => {
+          assert.ok(isAuthError(error) && error.code === "idp-request-failed");
+          assert.strictEqual(error.details.status, status);
+          assert.match(error.message, /cannot be read/);
+          assert.doesNotMatch(String(error.cause), /secret/);
+          return true;
+        },
+      );
+    });
+
+    test(`a body that is too large, with the status ${status}, gives idp-request-failed`, async () => {
+      const large = (() =>
+        Promise.resolve(
+          new Response("x".repeat(MAX_BODY_BYTES + 1), { status }),
+        )) as typeof fetch;
+      await assert.rejects(
+        exchangeCode(EXCHANGE, { fetch: large }, 1000),
+        (error) => {
+          assert.ok(isAuthError(error) && error.code === "idp-request-failed");
+          assert.match(error.message, /too large/);
+          assert.strictEqual(error.details.status, status);
+          return true;
+        },
+      );
+    });
+  }
 });

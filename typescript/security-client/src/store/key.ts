@@ -2,11 +2,6 @@
 import { createHash } from "node:crypto";
 import type { RequestParameters } from "../types.ts";
 
-/** A string with no unpaired surrogate. It is `String.prototype.isWellFormed`, which the lib target lacks. */
-const UNPAIRED_SURROGATE =
-  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-const isWellFormed = (text: string): boolean => !UNPAIRED_SURROGATE.test(text);
-
 /**
  * The name of the token file of a key, without the extension: the SHA-256 of the key, in hex.
  *
@@ -17,7 +12,7 @@ const isWellFormed = (text: string): boolean => !UNPAIRED_SURROGATE.test(text);
  * that two different keys never share a file name.
  */
 export function fileHashOf(key: string): string {
-  const input = isWellFormed(key)
+  const input = key.isWellFormed()
     ? Buffer.from(key, "utf8")
     : Buffer.concat([Buffer.from([0xff]), Buffer.from(key, "utf16le")]);
   return createHash("sha256").update(input).digest("hex");
