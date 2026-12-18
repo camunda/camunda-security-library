@@ -79,6 +79,31 @@ export function readLogin(
   return fileHashOf(parsed.file.key) === hash ? parsed : { kind: "unreadable" };
 }
 
+/**
+ * Like {@link readLogin}, but a file that is not safe to read gives `unsafe` and not an error. A
+ * directory that is not safe still gives `storage-unsafe`. `logout` uses this, so that the user
+ * can remove such a file.
+ */
+export function readLoginOrUnsafe(
+  ctx: StoreContext,
+  hash: string,
+  internals?: StoreInternals,
+): ReadResult | { kind: "unsafe" } {
+  try {
+    return readLogin(ctx, hash, internals);
+  } catch (error) {
+    const file = join(ctx.tokenDir, tokenFileName(hash));
+    if (
+      isAuthError(error) &&
+      error.code === "storage-unsafe" &&
+      error.details.path === file
+    ) {
+      return { kind: "unsafe" };
+    }
+    throw error;
+  }
+}
+
 /** Write the file of a key. The caller holds the lock of the key. */
 export async function writeLogin(
   ctx: Pick<AuthContext, "tokenDir">,
@@ -130,9 +155,9 @@ export function withLoginLock<T>(
  * The login (#927) calls it after the new token passes the check.
  *
  * A file of the key that is corrupt is replaced. A file with a newer version is not changed: the
- * call fails with `unsupported-version`. A file with an unsafe mode or owner is replaced too,
- * because the write is a rename of a new file with the mode 0600, and a rename never follows a
- * link.
+ * call fails with `unsupported-version`. A file that cannot be read safely (a link, or an owner or
+ * mode that is not safe) is not changed either: the call fails with `storage-unsafe`, because its
+ * version is not known. `logout` removes such a file.
  */
 export function saveLogin(
   ctx: StoreContext,
@@ -156,15 +181,7 @@ function refuseNewerFile(
   hash: string,
   internals: StoreInternals | undefined,
 ): void {
-  let existing: ReadResult;
-  try {
-    existing = readLogin(ctx, hash, internals);
-  } catch (error) {
-    if (isAuthError(error) && error.code === "storage-unsafe") {
-      return;
-    }
-    throw error;
-  }
+  const existing = readLogin(ctx, hash, internals);
   if (existing.kind === "newer") {
     throw unsupportedVersion(existing.found);
   }

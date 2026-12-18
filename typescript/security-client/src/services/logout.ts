@@ -9,6 +9,7 @@ import {
   type LockOwner,
   listHashes,
   readLogin,
+  readLoginOrUnsafe,
   removeLogin,
   type StoreInternals,
   type TokenFile,
@@ -50,7 +51,7 @@ async function revoke(
   return [warning];
 }
 
-/** The file of the key is corrupt. The package cannot revoke a token that it cannot read. */
+/** The file of the key is corrupt or not safe. The package cannot revoke a token that it cannot read. */
 function unreadableWarning(key: string, ctx: LogoutContext): AuthWarning {
   const warning: AuthWarning = {
     code: "revocation-failed",
@@ -78,11 +79,16 @@ async function logoutFile(
     ctx,
     who,
     async (lock) => {
-      const current = readLogin(ctx, hash, internals);
+      const current = removeUnreadable
+        ? readLoginOrUnsafe(ctx, hash, internals)
+        : readLogin(ctx, hash, internals);
       if (current.kind === "newer") {
         throw unsupportedVersion(current.found);
       }
-      if (current.kind === "unreadable" && removeUnreadable) {
+      if (
+        (current.kind === "unreadable" || current.kind === "unsafe") &&
+        removeUnreadable
+      ) {
         const warning = unreadableWarning(key, ctx);
         lock.assertHeld();
         await removeLogin(ctx, hash, internals);
@@ -102,8 +108,10 @@ async function logoutFile(
 
 /**
  * Revoke the refresh token of a key and remove its file. An unknown key gives `not-found`. A file
- * of the key that is corrupt cannot be revoked. The call removes it and reports a
- * `revocation-failed` warning. (`logoutAll` keeps such a file and reports it as `unreadable`.)
+ * of the key that is corrupt or not safe (a link, or an owner or mode that is not safe) cannot be
+ * revoked. The call removes the file itself, never what a link points to, and reports a
+ * `revocation-failed` warning. (`logoutAll` keeps such a file and reports it as `unreadable` or
+ * `failed`.)
  *
  * @throws AuthError `unsupported-version`, `aborted`, `lock-timeout`, `storage-unsafe` or
  *   `storage-failed`.
@@ -116,7 +124,7 @@ export async function logoutWith(
   throwIfAborted(ctx.signal);
   const { key } = input;
   const hash = fileHashOf(key);
-  if (readLogin(ctx, hash, internals).kind === "missing") {
+  if (readLoginOrUnsafe(ctx, hash, internals).kind === "missing") {
     return { key, status: "not-found", warnings: [] };
   }
   const warnings = await logoutFile(hash, key, ctx, internals, true);

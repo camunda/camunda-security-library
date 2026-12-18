@@ -525,4 +525,23 @@ describe("save over an existing file", () => {
     );
     assert.strictEqual(readFileSync(file, "utf8"), content);
   });
+
+  test(
+    "a newer file that cannot be read safely is not replaced",
+    posixOnly,
+    async () => {
+      const tokenDir = freshTokenDir();
+      const content = JSON.stringify({ version: 4, key: KEY });
+      const file = writeRaw(tokenDir, KEY, content);
+      chmodSync(file, 0o666);
+      await assert.rejects(
+        saveLogin({ tokenDir }, loginFile(KEY)),
+        (e) =>
+          isAuthError(e) &&
+          e.code === "storage-unsafe" &&
+          e.details.reason === "writable-by-others",
+      );
+      assert.strictEqual(readFileSync(file, "utf8"), content);
+    },
+  );
 });

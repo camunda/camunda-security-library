@@ -1,6 +1,9 @@
 import assert from "node:assert";
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   symlinkSync,
@@ -31,6 +34,7 @@ import {
 import {
   freshTokenDir,
   loginFile,
+  posixOnly,
   tempRoot,
   tokenFileNameOf,
   writeRaw,
@@ -38,6 +42,14 @@ import {
 
 const FAST: StoreInternals = { lockPollMs: 2, lockTimeoutMs: 5000 };
 const fileOf = (dir: string, key: string) => join(dir, tokenFileNameOf(key));
+const entryExists = (path: string): boolean => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 function context(
   tokenDir: string,
@@ -194,6 +206,68 @@ describe("logout", () => {
       assert.strictEqual(fake.calls.length, 0);
     });
   }
+
+  test(
+    "a file that is not safe is removed with a warning",
+    posixOnly,
+    async () => {
+      const tokenDir = freshTokenDir();
+      const file = writeRaw(
+        tokenDir,
+        "a",
+        JSON.stringify({ version: 9, key: "a" }),
+      );
+      chmodSync(file, 0o666);
+      const { ctx, fake, events } = context(tokenDir);
+      const result = await logoutWith({ key: "a" }, ctx, FAST);
+      assert.strictEqual(result.status, "logged-out");
+      assert.strictEqual(result.warnings.length, 1);
+      assert.strictEqual(result.warnings[0]?.code, "revocation-failed");
+      assert.strictEqual(result.warnings[0]?.key, "a");
+      assert.deepStrictEqual(events, [
+        { type: "warning", warning: result.warnings[0] },
+      ]);
+      assert.strictEqual(existsSync(file), false);
+      assert.strictEqual(fake.calls.length, 0);
+    },
+  );
+
+  test("a symbolic link as the file is removed, and its target stays", async (t) => {
+    const tokenDir = freshTokenDir();
+    await saveLogin({ tokenDir }, loginFile("b"));
+    const target = join(tempRoot(), "target");
+    writeFileSync(target, "x");
+    try {
+      symlinkSync(target, fileOf(tokenDir, "a"), "file");
+    } catch {
+      t.skip("the system does not let this user create a file symlink");
+      return;
+    }
+    const { ctx } = context(tokenDir);
+    const result = await logoutWith({ key: "a" }, ctx, FAST);
+    assert.strictEqual(result.status, "logged-out");
+    assert.strictEqual(entryExists(fileOf(tokenDir, "a")), false);
+    assert.strictEqual(readFileSync(target, "utf8"), "x");
+    assert.ok(existsSync(fileOf(tokenDir, "b")));
+  });
+
+  test("a token directory that is a symbolic link is still refused", async (t) => {
+    const root = tempRoot();
+    const real = join(root, "real");
+    mkdirSync(real, { mode: 0o700 });
+    const tokenDir = join(root, "tokens");
+    try {
+      symlinkSync(real, tokenDir, "dir");
+    } catch {
+      t.skip("the system does not let this user create a directory symlink");
+      return;
+    }
+    const { ctx } = context(tokenDir);
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "storage-unsafe",
+    );
+  });
 
   test("a file with a newer version gives unsupported-version and stays", async () => {
     const tokenDir = freshTokenDir();
