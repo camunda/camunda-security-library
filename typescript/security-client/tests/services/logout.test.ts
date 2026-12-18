@@ -39,6 +39,7 @@ import {
   loginFile,
   NOW,
   posixOnly,
+  STORED_ALLOWED_HOSTS,
   tempRoot,
   tokenFileNameOf,
   writeRaw,
@@ -1287,8 +1288,15 @@ describe("a login with the empty text as its key", () => {
       [listed.logins.map((l) => l.key), listed.unreadable],
       [[""], []],
     );
-    const { ctx, fake } = context(tokenDir, undefined, { now: () => NOW });
-    const token = await getAccessTokenCore({ key: "" }, ctx, FAST);
+    const { ctx, fake } = context(tokenDir, undefined, {
+      now: () => NOW,
+      allowedHosts: STORED_ALLOWED_HOSTS,
+    });
+    const token = await getAccessTokenCore(
+      { key: "", targetUrl: "http://localhost" },
+      ctx,
+      FAST,
+    );
     assert.strictEqual(token.accessToken, "access-old");
     const result = await logoutWith({ key: "" }, ctx, FAST);
     assert.strictEqual(result.status, "logged-out");

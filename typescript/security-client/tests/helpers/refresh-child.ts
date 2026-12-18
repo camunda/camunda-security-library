@@ -15,8 +15,9 @@ const send = (line: string) => process.stdout.write(`${line}\n`);
 async function run(): Promise<void> {
   try {
     const result = await getAccessTokenCore(
-      { key },
-      { tokenDir },
+      { key, targetUrl: "http://localhost" },
+      // The same list as `STORED_ALLOWED_HOSTS`. This child process does not load the test helpers.
+      { tokenDir, allowedHosts: { "https://idp.example.com": ["localhost"] } },
       {
         lockPollMs: 5,
         lockTimeoutMs: 20_000,

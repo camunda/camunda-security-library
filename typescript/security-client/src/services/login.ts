@@ -7,6 +7,7 @@ import type { AuthContext } from "../context.ts";
 import { discoverClient } from "../discovery/index.ts";
 import { AuthError } from "../errors.ts";
 import { aborted, throwIfAborted } from "../internal/abort.ts";
+import { assertHostAllowed } from "../internal/allowed-hosts.ts";
 import { emit } from "../internal/events.ts";
 import { plainText } from "../internal/plain.ts";
 import {
@@ -64,40 +65,6 @@ interface Target {
   issParameterSupported: boolean;
   allowHttp: boolean;
   port?: number;
-}
-
-const DEFAULT_PORTS_OF_PROTOCOL: Readonly<Record<string, string>> = {
-  "https:": "443",
-  "http:": "80",
-};
-
-/**
- * The host of the URL must be on the list of the issuer. The check fails closed: a context with
- * no `allowedHosts`, or with no entry for the issuer, allows no host. The issuer match is exact. An entry with no
- * port matches the host on any port. An entry with a port matches the host on that port only. A
- * URL with no port has the default port of its protocol, so `oc.example.com:443` matches
- * `https://oc.example.com`. The letter case does not matter.
- */
-function assertHostAllowed(
-  componentUrl: string,
-  issuer: string,
-  allowedHosts: AuthContext["allowedHosts"],
-): void {
-  const { host, hostname, port, protocol } = new URL(componentUrl);
-  const effective = port || DEFAULT_PORTS_OF_PROTOCOL[protocol] || "";
-  const accepted = [hostname, `${hostname}:${effective}`];
-  const list =
-    allowedHosts !== undefined && Object.hasOwn(allowedHosts, issuer)
-      ? (allowedHosts[issuer] ?? [])
-      : [];
-  const names = list.map((h) => h.toLowerCase());
-  if (!accepted.some((a) => names.includes(a.toLowerCase()))) {
-    throw new AuthError(
-      "host-not-allowed",
-      `The host ${host} is not on the list of allowed hosts for the issuer ${issuer}.`,
-      { host, issuer },
-    );
-  }
 }
 
 /** A fixed port must be an integer from 1 to 65535. Else no port is free for the login. */

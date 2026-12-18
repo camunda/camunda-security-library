@@ -31,6 +31,15 @@ export const freshTokenDir = (root = tempRoot()): string =>
 
 export const NOW = 1_700_000_000_000;
 
+/**
+ * The default `allowedHosts` of the token tests: it allows the target `http://localhost` for the
+ * issuer of `loginFile`. The host check fails closed, so a context needs a list. Tests that check
+ * the list pass their own.
+ */
+export const STORED_ALLOWED_HOSTS: Record<string, string[]> = {
+  "https://idp.example.com": ["localhost"],
+};
+
 export function loginFile(
   key: string,
   overrides: Partial<TokenFile> = {},
