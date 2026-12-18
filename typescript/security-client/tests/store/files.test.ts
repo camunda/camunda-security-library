@@ -621,3 +621,33 @@ describe("ancestor rules", () => {
     check(entry(0, 0o041777));
   });
 });
+
+describe("token directory path", () => {
+  test("a relative path is refused with storage-failed, and nothing is created", async () => {
+    const relative = join("csc-relative-test", "tokens");
+    const refused = (e: unknown) =>
+      isAuthError(e) &&
+      e.code === "storage-failed" &&
+      (e.details as { systemCode?: string }).systemCode === "EINVAL";
+    expectAuthError(
+      () => readLogin({ tokenDir: relative }, hashOf(KEY)),
+      "storage-failed",
+      { path: relative, systemCode: "EINVAL" },
+    );
+    await assert.rejects(
+      saveLogin({ tokenDir: relative }, loginFile(KEY)),
+      refused,
+    );
+    assert.throws(() => listHashes({ tokenDir: relative }), refused);
+    assert.strictEqual(existsSync(relative), false);
+  });
+
+  test("a path with .. is used in its normal form for the checks and for the files", async () => {
+    const root = tempRoot();
+    mkdirSync(join(root, "x"), { mode: 0o700 });
+    const tokenDir = `${join(root, "x")}/../tokens`;
+    await saveLogin({ tokenDir }, loginFile(KEY));
+    assert.ok(existsSync(join(root, "tokens", tokenFileNameOf(KEY))));
+    assert.strictEqual(readLogin({ tokenDir }, hashOf(KEY)).kind, "ok");
+  });
+});

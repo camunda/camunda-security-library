@@ -25,7 +25,7 @@ The package is for Node.js. It does not run in a browser.
 
 ## Stored logins
 
-The package keeps one token file for each key in `ctx.tokenDir`. A stored login is the stored data
+The package keeps one token file for each key in `ctx.tokenDir`. The path must be absolute, because the package does not read the working directory. A stored login is the stored data
 of one key. A key is a text that the host chooses.
 
 ```ts
