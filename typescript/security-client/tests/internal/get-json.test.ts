@@ -142,6 +142,36 @@ describe("getJson", () => {
     assert.strictEqual(await pending, "aborted");
   });
 
+  test("a cancel between the body read and the parse gives aborted, not not-json", async () => {
+    const controller = new AbortController();
+    const host = controller.signal;
+    // The reads of `aborted` after the response arrives: 1 is the status check, 2 is
+    // `AbortSignal.any`, 3 is the check at the end of the body read. The cancel fires right
+    // after the 3rd, in the gap before `getJson` resumes.
+    let reads = 0;
+    let armed = false;
+    Object.defineProperty(host, "aborted", {
+      get() {
+        const value = Object.getOwnPropertyDescriptor(
+          AbortSignal.prototype,
+          "aborted",
+        )?.get?.call(host) as boolean;
+        if (armed) {
+          reads += 1;
+          if (reads === 3) {
+            queueMicrotask(() => controller.abort());
+          }
+        }
+        return value;
+      },
+    });
+    const fetchFn = (() => {
+      armed = true;
+      return Promise.resolve(new Response("{not json"));
+    }) as typeof fetch;
+    assert.strictEqual(await outcome(fetchFn, { signal: host }), "aborted");
+  });
+
   test("a cancel before the call gives aborted and sends no request", async () => {
     const controller = new AbortController();
     controller.abort();

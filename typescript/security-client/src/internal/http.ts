@@ -317,6 +317,8 @@ export async function getJson(
     ? AbortSignal.any([ctx.signal, answer.signal])
     : answer.signal;
   const text = await readJsonText(response, signal, ctx.signal, fail);
+  // A cancel can come after the body read checked the signal and before this step resumes.
+  throwIfAborted(ctx.signal);
   try {
     return { body: JSON.parse(text), status: response.status };
   } catch {
