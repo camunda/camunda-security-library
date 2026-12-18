@@ -25,7 +25,11 @@ export function logout(
   return logoutWith(input, ctx);
 }
 
-/** Do `logout` for each token file. A failure of one file does not stop the others. */
+/**
+ * Do `logout` for each token file. A failure of one file does not stop the others. If the host
+ * cancels during the call, the logins that the call already processed stay logged out and their
+ * files stay removed. The call then fails with `aborted`.
+ */
 export function logoutAll(
   input: Record<string, never>,
   ctx: AuthContext,

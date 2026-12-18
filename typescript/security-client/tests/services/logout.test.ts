@@ -234,6 +234,23 @@ describe("logout", () => {
     });
   }
 
+  test("a host abort in the unreadable warning gives aborted and the file stays", async () => {
+    const tokenDir = freshTokenDir();
+    const file = writeRaw(tokenDir, "a", "{oops");
+    const controller = new AbortController();
+    const { ctx } = context(tokenDir, undefined, {
+      signal: controller.signal,
+      onEvent: (e: AuthEvent) => {
+        if (e.type === "warning") controller.abort();
+      },
+    });
+    await assert.rejects(
+      logoutWith({ key: "a" }, ctx, FAST),
+      (e) => isAuthError(e) && e.code === "aborted",
+    );
+    assert.strictEqual(existsSync(file), true);
+  });
+
   test(
     "a file that is not safe and not readable as data is removed with a warning",
     posixOnly,
