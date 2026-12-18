@@ -224,6 +224,18 @@ function createDir(dir: string, operation: Operation): void {
 }
 
 /**
+ * Whether the path is absolute and does not depend on the working directory. On Windows, a path
+ * with a root but no drive or share (`\tokens`) uses the current drive, and `C:tokens` uses the
+ * current directory of the drive C. Neither is accepted.
+ */
+function isAbsoluteFor(path: string, platform: string): boolean {
+  if (platform !== "win32") {
+    return isAbsolute(path);
+  }
+  return win32.isAbsolute(path) && win32.parse(path).root.length > 1;
+}
+
+/**
  * Check the token directory, and create it with the mode 0700 if `create` is set. The path must
  * be absolute. The directory itself must not be a link. A link in the path is followed, and the
  * canonical path is checked.
@@ -248,7 +260,7 @@ export function prepareDir(
   operation: Operation,
   platform: Platform,
 ): string | undefined {
-  if (!isAbsolute(given)) {
+  if (!isAbsoluteFor(given, platform.platform)) {
     // A relative path depends on the working directory, and the package does not read it. There
     // is no error code for a bad argument, so this is `storage-failed` with the code EINVAL.
     throw failed(given, operation, { code: "EINVAL" });

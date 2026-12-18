@@ -27,6 +27,7 @@ import {
 import type { HeldLock } from "../../src/store/lock.ts";
 import {
   MAX_FILE_BYTES,
+  prepareDir,
   readFileSafe,
   removeTempFiles,
   requirePrivate,
@@ -490,17 +491,15 @@ describe("token file: unsafe paths", () => {
     const windows = { platform: "win32", uid: 12345 };
     const file = writeRaw(tokenDir, KEY, JSON.stringify(loginFile(KEY)), 0o666);
     chmodSync(tokenDir, 0o777);
-    assert.strictEqual(
-      readLogin({ tokenDir }, hashOf(KEY), windows).kind,
-      "ok",
-    );
-    assert.ok(file);
+    // The fake Windows platform needs a Windows path for the directory, so the file is read
+    // directly. The directory checks below run with the real platform.
+    assert.strictEqual(readFileSafe(file, windows).kind, "text");
     const target = join(root, "real");
     mkdirSync(target);
     const link = join(root, "link");
     symlinkSync(target, link, "junction");
     expectAuthError(
-      () => readLogin({ tokenDir: link }, hashOf(KEY), windows),
+      () => readLogin({ tokenDir: link }, hashOf(KEY)),
       "storage-unsafe",
       {
         reason: "symlink",
@@ -869,6 +868,29 @@ describe("token directory path", () => {
     );
     assert.throws(() => listHashes({ tokenDir: relative }), refused);
     assert.strictEqual(existsSync(relative), false);
+  });
+
+  test("on Windows, a path that depends on the current drive is refused before any file access", () => {
+    const windows = { platform: "win32", uid: undefined };
+    for (const given of ["\\tokens", "\\tokens\\a", "C:tokens", "tokens"]) {
+      expectAuthError(
+        () => prepareDir(given, true, "read", windows),
+        "storage-failed",
+        { path: given, systemCode: "EINVAL" },
+      );
+    }
+  });
+
+  test("on Windows, a drive path and a full UNC path are accepted", () => {
+    const windows = { platform: "win32", uid: undefined };
+    for (const given of [
+      "C:\\csc-none\\t",
+      "C:/csc-none/t",
+      "\\\\srv\\sh\\t",
+    ]) {
+      // create is false: nothing is made, and a missing directory gives undefined.
+      assert.doesNotThrow(() => prepareDir(given, false, "read", windows));
+    }
   });
 
   test(
