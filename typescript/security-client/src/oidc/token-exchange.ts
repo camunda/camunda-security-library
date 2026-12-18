@@ -65,6 +65,8 @@ async function readBody(
     );
   }
   if (text === undefined) {
+    // A declared size above the limit gives no read, so a cancel is not seen by the read.
+    throwIfAborted(ctx.signal);
     throw failed(
       "The answer of the token endpoint is too large.",
       response.status,
