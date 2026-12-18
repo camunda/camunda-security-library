@@ -67,6 +67,10 @@ export async function postForm(
   ctx.signal?.addEventListener("abort", onHost, { once: true });
   const request = AbortSignal.any([host.signal, timeout]);
   const doFetch = ctx.fetch ?? globalThis.fetch;
+  // `AbortSignal.timeout` does not keep the event loop alive. A `fetch` that ignores its signal
+  // would then leave the call pending when the loop runs empty. This timer keeps the loop alive
+  // until the call settles, and the finally block clears it.
+  const keepAlive = setTimeout(() => undefined, timeoutMs);
   try {
     const response = await raceWithSignal(
       doFetch(url, {
@@ -83,6 +87,7 @@ export async function postForm(
     );
     return { response, signal: timeout };
   } finally {
+    clearTimeout(keepAlive);
     ctx.signal?.removeEventListener("abort", onHost);
   }
 }
