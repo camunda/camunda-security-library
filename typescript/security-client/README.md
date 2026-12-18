@@ -3,10 +3,9 @@
 Status: internal. There is no compatibility promise. Pin an exact version.
 
 This package is a TypeScript client for logins to Camunda components that use the Camunda Security
-Library. A host program, such as a command-line tool, calls its functions. The package has no
-public functions yet. Later changes add discovery, login, the token store and more. The planned
-interface is in
-[ADR-0060](../../docs/adr/0060-typescript-security-client-interface.md).
+Library. A host program, such as a command-line tool, calls its functions. The package has the
+functions below for the stored logins. Later changes add discovery, login and more. The planned
+interface is in [ADR-0060](../../docs/adr/0060-typescript-security-client-interface.md).
 
 The package is for Node.js. It does not run in a browser.
 
@@ -23,6 +22,74 @@ The package is for Node.js. It does not run in a browser.
   for the folder `src`.
 - The package uses no code from other folders of the repository. It uses only `schemas/`. A test
   checks this for `src` and for the packed package.
+
+## Stored logins
+
+The package keeps one token file for each key in `ctx.tokenDir`. The path must be absolute, because the package does not read the working directory. A stored login is the stored data
+of one key. A key is a text that the host chooses.
+
+```ts
+import {
+  defaultTokenDir,
+  listLogins,
+  logout,
+  logoutAll,
+} from "@camunda8/security-client";
+
+const ctx = { tokenDir: defaultTokenDir(process.env, process.platform) };
+const { logins, unreadable } = await listLogins({}, ctx); // no tokens, no endpoints
+await logout({ key: "my-profile" }, ctx);
+await logoutAll({}, ctx);
+```
+
+- `defaultTokenDir(env, platform)` gives a directory for host apps that have none. On Windows it
+  is in `%LOCALAPPDATA%`. On macOS it is in `~/Library/Application Support`. On other systems it
+  is in `$XDG_DATA_HOME`, or in `~/.local/share`. The folder is `camunda/security-client`.
+  The package never calls it. The host gives the result as `ctx.tokenDir`.
+- `logout({ key })` revokes the refresh token at the IdP and removes the file. If the revocation
+  fails, the call still removes the file. It reports a `revocation-failed` warning in the result
+  and as an event. The call does not end the session at the IdP. An unknown key gives
+  `not-found`. If the file of the key is corrupt, the call removes it and reports a
+  `revocation-failed` warning, because it cannot read the refresh token.
+- `logoutAll({})` does this for each file. One failure does not stop the other files. A corrupt
+  file stays on disk and appears as `unreadable`. If the host cancels during the call, the logins
+  that the call already processed stay logged out and their files stay removed. The login in
+  progress keeps its file, also when the host cancels in the `revocation-failed` warning. The call
+  then fails with `aborted`.
+- `listLogins({})` gives each stored login of each readable file, and the files that it cannot
+  read.
+
+The package creates the directory with the mode 0700 and the files with the mode 0600. It refuses
+a directory or a file that belongs to another user, that other users can write to, or that is a
+symbolic link. The token directory itself must not be a link. A link in the path of the
+directory is followed, as in the Camunda TypeScript SDK. The package then checks the canonical
+path: each parent directory must belong to root or to the current user, and other users must not
+write to it unless it has the sticky bit. A call uses the canonical path for all its operations.
+The error is `storage-unsafe`. On Windows it does not check the mode and the owner, but it still
+refuses a symbolic link. A file that is
+corrupt or unreadable means "logged out". Only `logout` of that key and a new login of that key
+change it: `logout` removes it, and a login replaces it. A file with a newer
+`version` gives `unsupported-version`, and the package never changes it.
+A file that the process cannot open or read (for example, the mode 0000) has an unknown version. The
+package never changes it: `logout` and a login fail with `storage-failed` (operation `read`, with
+the system code), and `logoutAll` reports it as `failed`.
+
+A write goes to a temporary file and a rename. Each key has a lock file, so two processes do not
+refresh the same login at the same time. A process that waits for the lock reads the file again
+after it gets the lock. It skips the refresh if another process did it. Different keys never wait
+for each other. The process that holds a lock refreshes the lock file every few seconds. A lock
+file that is older than 20 seconds is stale, and the next process removes it. A wait ends with
+`lock-timeout` after 30 seconds. `logout` and `logoutAll` also remove the temporary files that a
+crashed write left, and `logout({ key })` removes a token file that is not safe to read.
+
+Threat model. Other local users are in scope: they must not read, plant, replace or redirect a
+token file. The same user and root are out of scope. The lock is for correctness and not for
+security: it stops the own processes of a user from using one rotating refresh token twice. A
+holder that stops for longer than 20 seconds (a stopped process, a debugger, a laptop that
+sleeps) can lose its lock. The package checks the lock right before each rename and unlink, which
+narrows the gap to a few system calls but does not close it. At worst one refresh token is used
+twice and the user logs in again. A file never becomes corrupt, never holds foreign data and
+nothing leaks. A network file system gets best effort only.
 
 ## Errors
 
@@ -41,6 +108,46 @@ try {
   }
 }
 ```
+
+The refresh request has only `grant_type`, `refresh_token` and `client_id`. It does not send the
+request parameters of the login, because the IdP keeps the grant of the login.
+
+A refresh has these results. The status of the answer decides first. A network error, a 5xx
+answer or a 429 answer gives `refresh-failed`. A 4xx answer with an OAuth `error` gives
+`login-required` with the reason `refresh-rejected`. A 4xx answer with no OAuth `error` gives
+`refresh-failed`. A 2xx answer with a body that is not a valid token response also gives
+`refresh-failed`. In these cases, the stored tokens stay unchanged.
+
+Two `refresh-failed` cases are different. In both, the IdP sent a complete and valid token
+response, and the package stores the new tokens before it reports the error. The IdP can rotate
+the refresh token, so the stored refresh token can be a new one. The first case is a response
+that did not end before the time limit, although all of its bytes arrived. The second case is a
+response whose access token has already expired. In the second case, the response has no
+`expires_in`, and the `exp` claim of the access token is in the past. A call after the error
+uses the stored tokens.
+
+If a token response has no `expires_in`, the package uses the `exp` claim of the access token,
+or 60 seconds if the token has none.
+
+A stored access token is valid while more than a margin is left. The margin is the smaller of
+30 seconds and half of the lifetime of the token. The lifetime is the expiry minus the time that
+the package sent the token request (`obtainedAt` in the token file). A token with a life of 20 seconds is
+refreshed when 10 seconds is left. A token file without `obtainedAt`, for example one of an older
+version of the package, uses the margin of 30 seconds.
+
+`getAccessToken` has the input `forceRefresh`. If it is `true`, the call refreshes even if the
+stored access token is valid. Use it when a server answered `401` to a token that the package
+counts as valid. The call takes the lock of the key and reads the file again. If another process
+stored a new access token while the call waited, the call returns that token and sends no request.
+Without a refresh token, the call gives `login-required` with the reason `no-refresh-token`.
+
+The host signal (`signal`) is checked before the refresh request is sent and after the new tokens
+are written. In between, it does not cancel the request: only the time limit of the request
+applies. A cancel during a refresh takes effect when the request ends, after at most the time
+limit. The package then stores the tokens of a 2xx answer and fails with `aborted`. This keeps the
+rotated refresh token. One risk stays: if the time limit fires in the same turn as a complete
+answer, the rotated refresh token can be lost. The effect is one extra login, as for a time limit
+just before the headers arrive.
 
 Use `isAuthError`, not `instanceof`. `isAuthError` also works when the ES module build and the
 CommonJS build of the package are both loaded. Before an error crosses a process boundary, such as
@@ -71,7 +178,8 @@ other jobs pass, or when they are skipped because nothing changed.
 A pull request runs the tests on Linux (Node 22.20.0, 22 and 24). It also runs them on macOS and
 Windows if it changes one of these files, or if it has the label `ci:full-matrix`:
 
-- the token store (`src/store/`) or `src/defaults.ts`
+- the token store and its code (`src/store/`, `src/services/`, `src/oidc/`, `src/internal/`) or
+  `src/defaults.ts`
 - `package.json`, `package-lock.json`, `tsup.config.ts` or a `tsconfig` file
 - a file in `tests/`
 - the workflow file
