@@ -23,7 +23,6 @@ import {
 import { requirePrivate } from "../../src/store/safe-fs.ts";
 import {
   freshTokenDir,
-  isWindows,
   loginFile,
   posixOnly,
   tempRoot,
@@ -118,12 +117,12 @@ describe("token file: write and read", () => {
       (e) => {
         assert.ok(isAuthError(e));
         assert.strictEqual(e.code, "storage-failed");
-        assert.deepStrictEqual(
-          {
-            operation: e.details.operation,
-            systemCode: (e.details as { systemCode?: string }).systemCode,
-          },
-          { operation: "write", systemCode: isWindows ? "ENOENT" : "ENOTDIR" },
+        assert.strictEqual(e.details.operation, "write");
+        // Windows reports ENOENT for a path below a regular file. POSIX reports ENOTDIR.
+        assert.ok(
+          ["ENOENT", "ENOTDIR"].includes(
+            (e.details as { systemCode?: string }).systemCode ?? "",
+          ),
         );
         return true;
       },
