@@ -1978,6 +1978,25 @@ describe("login: the error codes", () => {
     assert.deepStrictEqual(error.details, { step: "code-exchange" });
   });
 
+  test("the error page for a network error does not say that the IdP refused the request", async () => {
+    const fake = fakeIdp();
+    fake.answers.token = () => {
+      throw new TypeError("fetch failed");
+    };
+    let page: Promise<Response> | undefined;
+    const t = await run(fake, undefined, {
+      browser: async (url) => {
+        page = callback(url, { code: "c" });
+      },
+    });
+    await rejection(t.call());
+    const html = await (await page)?.text();
+    assert.ok(
+      html?.includes("could not get the tokens from the identity provider"),
+    );
+    assert.ok(!html?.includes("did not accept"));
+  });
+
   test("port-unavailable: no port of the range is free", async () => {
     const servers = [await occupy(), await occupy()];
     const [a, b] = servers.map(portOf);
