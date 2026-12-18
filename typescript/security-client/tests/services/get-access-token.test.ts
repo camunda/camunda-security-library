@@ -649,6 +649,63 @@ describe("getAccessToken: the answer of the IdP", () => {
     assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-old");
   });
 
+  describe("a cancel by the host while the answer is read", () => {
+    /** A body that fails right after the host cancels. The transport fails with the cancel. */
+    const failsAfterCancel =
+      (status: number, controller: AbortController) => () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(stream) {
+              setTimeout(() => {
+                controller.abort();
+                stream.error(new DOMException("aborted", "AbortError"));
+              }, 5);
+            },
+          }),
+          { status },
+        );
+
+    for (const status of [200, 400]) {
+      test(`a body of a ${status} answer that fails after the cancel gives aborted`, async () => {
+        const tokenDir = await setup();
+        const controller = new AbortController();
+        const { run } = await call(
+          tokenDir,
+          failsAfterCancel(status, controller),
+          { signal: controller.signal },
+          { ...FAST, requestTimeoutMs: 2000 },
+        );
+        assert.strictEqual((await failure(run())).code, "aborted");
+        assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-old");
+      });
+    }
+
+    test("a 5xx answer after the cancel gives aborted", async () => {
+      const tokenDir = await setup();
+      const controller = new AbortController();
+      const busy = () => {
+        queueMicrotask(() => controller.abort());
+        return new Response("x", { status: 503 });
+      };
+      const { run } = await call(tokenDir, busy, { signal: controller.signal });
+      assert.strictEqual((await failure(run())).code, "aborted");
+    });
+
+    test("a body that fails with no cancel is still refresh-failed", async () => {
+      const tokenDir = await setup();
+      const broken = () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(stream) {
+              stream.error(new Error("broken"));
+            },
+          }),
+        );
+      const { run } = await call(tokenDir, broken);
+      assert.strictEqual((await failure(run())).code, "refresh-failed");
+    });
+  });
+
   test("a cancel by the host during the request gives aborted", async () => {
     const tokenDir = await setup();
     const controller = new AbortController();

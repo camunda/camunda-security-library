@@ -196,6 +196,7 @@ export async function refreshTokens(
   if (status >= 500 || status === 429) {
     // The status decides first, whatever the body says.
     discard(answer.response);
+    throwIfAborted(ctx.signal);
     throw refreshFailed(
       key,
       `The token endpoint answered with the status ${status}.`,
@@ -206,15 +207,21 @@ export async function refreshTokens(
     // A cancel by the host does not cut off this read. The answer can hold a rotated refresh
     // token, and the caller must store it. The caller checks for the cancel after the write. The
     // same holds for a complete answer that the time limit cut off: the caller stores it first.
-    const { body, cutOff } = await readJson(
-      answer.response,
-      answer.signal,
-      key,
-    );
-    const tokens = readTokens(body, status, key, (ctx.now ?? Date.now)());
-    return cutOff
-      ? { ...tokens, lateFailure: cutOffError(key, status) }
-      : tokens;
+    try {
+      const { body, cutOff } = await readJson(
+        answer.response,
+        answer.signal,
+        key,
+      );
+      const tokens = readTokens(body, status, key, (ctx.now ?? Date.now)());
+      return cutOff
+        ? { ...tokens, lateFailure: cutOffError(key, status) }
+        : tokens;
+    } catch (error) {
+      // No tokens can be stored, so a cancel by the host decides.
+      throwIfAborted(ctx.signal);
+      throw error;
+    }
   }
   const signal = ctx.signal
     ? AbortSignal.any([answer.signal, ctx.signal])
