@@ -200,29 +200,31 @@ export async function logoutAllWith(
       entries.push(failedEntry(hash, error));
     }
   }
-  entries.push(...(await removeOrphanTemps(hashes, ctx, internals)));
+  entries.push(...(await removeLeftoverTemps(entries, ctx, internals)));
   return { entries };
 }
 
 /**
- * Remove the temporary files of the keys that have no token file. They are not logins, so only a
- * failure makes an entry. The key is unknown, so the lock error names the hash.
+ * Remove the temporary files that stay after the pass over the token files. They belong to keys
+ * that have no token file, or whose token file is corrupt or newer. The function never touches a
+ * token file. A temporary file is not a login, so only a failure makes an entry, and only when the
+ * hash has no entry yet. The key is unknown, so the lock error names the hash.
  */
-async function removeOrphanTemps(
-  withFile: string[],
+async function removeLeftoverTemps(
+  entries: LogoutEntry[],
   ctx: LogoutContext,
   internals: StoreInternals | undefined,
 ): Promise<LogoutEntry[]> {
   const failures: LogoutEntry[] = [];
   for (const hash of listTempHashes(ctx, internals)) {
-    if (withFile.includes(hash)) {
-      continue;
-    }
     throwIfAborted(ctx.signal);
     try {
       await removeOrphanTempFiles(ctx, { hash, key: hash }, internals);
     } catch (error) {
-      failures.push(failedEntry(hash, error));
+      const failure = failedEntry(hash, error);
+      if (!entries.some((entry) => entry.fileHash === hash)) {
+        failures.push(failure);
+      }
     }
   }
   return failures;

@@ -674,6 +674,26 @@ describe("logout and leftover temporary files", () => {
     assert.deepStrictEqual(readdirSync(tokenDir), []);
   });
 
+  test("logoutAll removes the temporary files of a key whose file is corrupt or newer, and keeps the file", async () => {
+    const tokenDir = freshTokenDir();
+    const corrupt = writeRaw(tokenDir, "c", "{oops");
+    const newer = writeRaw(
+      tokenDir,
+      "n",
+      JSON.stringify({ version: 2, key: "n" }),
+    );
+    const temps = [leftover(tokenDir, "c"), leftover(tokenDir, "n")];
+    const { ctx } = context(tokenDir);
+    const { entries } = await logoutAllWith({}, ctx, FAST);
+    assert.strictEqual(entries.length, 2);
+    assert.deepStrictEqual(
+      temps.map((f) => existsSync(f)),
+      [false, false],
+    );
+    assert.strictEqual(readFileSync(corrupt, "utf8"), "{oops");
+    assert.ok(readFileSync(newer, "utf8").includes('"version":2'));
+  });
+
   test("the removal of an orphan temporary file waits for the lock of the key", async () => {
     const tokenDir = freshTokenDir();
     mkdirSync(tokenDir, { mode: 0o700 });
