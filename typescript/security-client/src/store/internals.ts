@@ -3,11 +3,7 @@
  * code of another internal module, passes them as the last argument.
  */
 /** The points of a lock removal where a test can step in. See `lock.ts`. */
-export type LockStep =
-  | "stale-before-move"
-  | "stale-after-move"
-  | "release-before-move"
-  | "release-after-move";
+export type LockStep = "stale-seen" | "break-held" | "release-seen";
 
 export interface StoreInternals {
   /** The platform name of Node.js. The default is the platform of the process. */

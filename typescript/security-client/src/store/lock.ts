@@ -10,25 +10,30 @@
  * is older than `staleLockMs` (20 s). So the lock of a live holder is never stale, however long
  * the holder works, and the lock of a crashed holder is stale after `staleLockMs`.
  *
- * Removal: a check and a removal of a file are two steps, and another process can replace the file
- * between them. So the code never removes the file by its path after a check. It first moves the
- * file with `rename` to a unique name, which is atomic. Then it checks the file that it moved. If
- * the file is the one that the code wanted to remove (a stale lock for a waiter, the own lock for
- * the holder), the code deletes it. If not, the code moved the live lock of another process. It
- * puts the file back with `link`, which is atomic and fails if a new lock exists, and then deletes
- * the unique name. While the file is away, another process can take the lock. Then the owner of
- * the moved lock has lost it. That owner finds out with `assertHeld` and stops with `lock-timeout`
- * before it changes a file. A small gap stays between that check and the change.
+ * Removal rule: only the holder of the break file `<hash>.lock.break` removes a lock file. A
+ * process takes the break file with the flag `wx`, like a lock, for a short time. This is the
+ * proof that the removal is safe. A lock file can change in two ways only: a process creates it
+ * when it does not exist, and a break holder removes it. So while a process holds the break file,
+ * the lock file that it checked stays the same file until the process removes it, and a check
+ * followed by a removal cannot hit a new lock. Two waiters cannot both remove a stale lock and
+ * then remove the new lock of the first. A holder that releases its lock takes the break file too,
+ * and removes the lock only if it still holds the owner ID of this holder.
+ *
+ * A break file is held for a few system calls. A break file that is older than `staleLockMs` is
+ * from a process that stopped, and the next process removes it after it checks it again. The
+ * check and the removal are two steps. Two processes can still both remove such a file, and then
+ * both hold a break file. That needs a stop of a break holder and a second coincidence at the same
+ * time. The effect is the same as a holder that stops for longer than `staleLockMs`: the owner of
+ * a lock that was removed finds out with `assertHeld` and stops with `lock-timeout` before it
+ * changes a file. A small gap stays between that check and the change.
  */
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
-  linkSync,
   lstatSync,
   openSync,
   readFileSync,
-  renameSync,
   type Stats,
   unlinkSync,
   utimesSync,
@@ -39,7 +44,7 @@ import { AuthError } from "../errors.ts";
 import { sleep, throwIfAborted } from "../internal/abort.ts";
 import { codeOf } from "../internal/plain.ts";
 import type { ResolvedInternals } from "./internals.ts";
-import { failed, prepareDir, unsafe } from "./safe-fs.ts";
+import { failed, prepareDir, retryBusy, unsafe } from "./safe-fs.ts";
 
 export interface LockOwner {
   /** The SHA-256 of the key. It names the lock file. */
@@ -101,41 +106,81 @@ function unlinkQuietly(path: string): void {
   }
 }
 
-/** The name that a lock file gets while the code checks it. No other process uses the name. */
-const sideNameOf = (path: string): string => `${path}.${randomUUID()}.rm`;
-
-/** Put a lock file that was moved by mistake back. It fails if a new lock exists, which is fine. */
-function putBack(side: string, path: string): void {
-  try {
-    linkSync(side, path);
-  } catch {
-    // A new lock exists, so the owner of the moved lock has lost it and sees that at `assertHeld`.
-    // The same holds on a file system without hard links.
-  }
-}
-
 const isOld = (stat: Stats, staleLockMs: number): boolean =>
   Date.now() - stat.mtimeMs > staleLockMs;
 
-/** True when the moved file is the stale file that the check saw. */
-function isTheStaleFile(
-  side: string,
-  seen: Stats,
-  staleLockMs: number,
-): boolean {
+const breakPathOf = (lockPath: string): string => `${lockPath}.break`;
+
+function readOwner(path: string): string | undefined {
   try {
-    const moved = lstatSync(side);
-    return moved.ino === seen.ino && isOld(moved, staleLockMs);
+    return readFileSync(path, "utf8");
   } catch {
-    return false;
+    return undefined;
   }
 }
 
+/** Remove a break file that a stopped process left. The next try takes the break file. */
+function removeStaleBreak(breakPath: string, staleLockMs: number): void {
+  try {
+    const seen = lstatSync(breakPath);
+    if (!isOld(seen, staleLockMs)) {
+      return;
+    }
+    const again = lstatSync(breakPath);
+    if (again.ino === seen.ino && again.mtimeMs === seen.mtimeMs) {
+      unlinkSync(breakPath);
+    }
+  } catch {
+    // The file is gone, or on Windows another process has it open. The next try checks again.
+  }
+}
+
+/** @returns the owner ID of the break file, or `undefined` when another process holds it. */
+function tryTakeBreak(
+  path: string,
+  env: ResolvedInternals,
+): string | undefined {
+  const breakPath = breakPathOf(path);
+  const owner = tryCreate(breakPath, env.platform);
+  if (owner === undefined) {
+    removeStaleBreak(breakPath, env.staleLockMs);
+  }
+  return owner;
+}
+
+function dropBreak(path: string, owner: string): void {
+  const breakPath = breakPathOf(path);
+  if (readOwner(breakPath) === owner) {
+    unlinkQuietly(breakPath);
+  }
+}
+
+/** Remove the lock file. A file that is already gone is not an error. */
+function removeLockFile(path: string, env: ResolvedInternals): Promise<void> {
+  return retryBusy(
+    env,
+    () => {
+      try {
+        unlinkSync(path);
+      } catch (cause) {
+        if (codeOf(cause) !== "ENOENT") {
+          throw cause;
+        }
+      }
+    },
+    undefined,
+  );
+}
+
 /**
- * Remove the lock file if it is stale. A symbolic link in place of the file is an error. See the
- * header for the steps.
+ * Remove the lock file if it is stale. A symbolic link in place of the file is an error. The
+ * function takes the break file first and checks the lock file again, so it removes a lock that
+ * is stale at that time and never a new lock. See the header.
  */
-function removeIfStale(path: string, env: ResolvedInternals): void {
+export async function removeIfStale(
+  path: string,
+  env: ResolvedInternals,
+): Promise<void> {
   try {
     const seen = lstatSync(path);
     if (seen.isSymbolicLink()) {
@@ -144,14 +189,23 @@ function removeIfStale(path: string, env: ResolvedInternals): void {
     if (!isOld(seen, env.staleLockMs)) {
       return;
     }
-    env.onLockStep?.("stale-before-move", path);
-    const side = sideNameOf(path);
-    renameSync(path, side);
-    env.onLockStep?.("stale-after-move", path);
-    if (!isTheStaleFile(side, seen, env.staleLockMs)) {
-      putBack(side, path);
+    env.onLockStep?.("stale-seen", path);
+    const breaker = tryTakeBreak(path, env);
+    if (breaker === undefined) {
+      return;
     }
-    unlinkQuietly(side);
+    try {
+      env.onLockStep?.("break-held", path);
+      const now = lstatSync(path);
+      if (now.isSymbolicLink()) {
+        throw unsafe(path, "symlink");
+      }
+      if (isOld(now, env.staleLockMs)) {
+        await removeLockFile(path, env);
+      }
+    } finally {
+      dropBreak(path, breaker);
+    }
   } catch (cause) {
     if (cause instanceof AuthError) {
       throw cause;
@@ -161,35 +215,48 @@ function removeIfStale(path: string, env: ResolvedInternals): void {
   }
 }
 
-/** Remove the lock file if it still holds this owner ID. See the header for the steps. */
-function releaseLock(
+const RELEASE_TRIES = 20;
+
+/** Take the break file for a release. It is held for a short time only, so a few tries are enough. */
+async function takeBreakForRelease(
+  path: string,
+  env: ResolvedInternals,
+): Promise<string | undefined> {
+  for (let attempt = 0; attempt < RELEASE_TRIES; attempt++) {
+    const owner = tryTakeBreak(path, env);
+    if (owner !== undefined) {
+      return owner;
+    }
+    await sleep(env.lockPollMs, undefined);
+  }
+  return undefined;
+}
+
+/** Remove the lock file if it still holds this owner ID. See the header. */
+async function releaseLock(
   path: string,
   owner: string,
   env: ResolvedInternals,
-): void {
+): Promise<void> {
   try {
-    if (readFileSync(path, "utf8") !== owner) {
+    if (readOwner(path) !== owner) {
       return;
     }
-    env.onLockStep?.("release-before-move", path);
-    const side = sideNameOf(path);
-    renameSync(path, side);
-    env.onLockStep?.("release-after-move", path);
-    if (readOwner(side) !== owner) {
-      putBack(side, path);
+    env.onLockStep?.("release-seen", path);
+    const breaker = await takeBreakForRelease(path, env);
+    if (breaker === undefined) {
+      return;
     }
-    unlinkQuietly(side);
+    try {
+      if (readOwner(path) === owner) {
+        await removeLockFile(path, env);
+      }
+    } finally {
+      dropBreak(path, breaker);
+    }
   } catch {
     // The lock is gone already, a new holder took it, or on Windows another process has it open.
     // A lock file that stays becomes stale and a waiter removes it.
-  }
-}
-
-function readOwner(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
   }
 }
 
@@ -235,7 +302,7 @@ async function acquire(
       contended = true;
       env.onLockContended?.();
     }
-    removeIfStale(path, env);
+    await removeIfStale(path, env);
     if (Date.now() - start >= env.lockTimeoutMs) {
       throw new AuthError(
         "lock-timeout",
@@ -301,6 +368,6 @@ export async function withLock<T>(
     return await fn({ assertHeld: () => assertHeld(path, owner, who, env) });
   } finally {
     clearInterval(heartbeat);
-    releaseLock(path, owner, env);
+    await releaseLock(path, owner, env);
   }
 }

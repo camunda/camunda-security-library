@@ -300,7 +300,7 @@ const BUSY_TRIES = 10;
  * Run a file operation. On Windows, a rename or a removal fails for a short time while another
  * process has the file open. The function tries again a few times, with a short pause.
  */
-async function retryBusy(
+export async function retryBusy(
   platform: Platform,
   operation: () => void,
   signal: AbortSignal | undefined,
