@@ -137,7 +137,7 @@ export async function writeLogin(
 ): Promise<void> {
   const env = resolveInternals(internals);
   const hash = fileHashOf(file.key);
-  removeTempFiles(lock, hash);
+  await removeTempFiles(lock, hash, env);
   // No signal: a cancel by the host must not stop a write that holds a rotated refresh token.
   await writeFileAtomic(
     lock,
@@ -154,7 +154,7 @@ export async function removeLogin(
   internals?: StoreInternals,
 ): Promise<void> {
   const env = resolveInternals(internals);
-  removeTempFiles(lock, hash);
+  await removeTempFiles(lock, hash, env);
   await removeFile(lock, tokenFileName(hash), env);
 }
 
@@ -269,7 +269,7 @@ export async function removeOrphanTempFiles(
     ctx,
     who,
     async (lock) => {
-      removeTempFiles(lock, who.hash);
+      await removeTempFiles(lock, who.hash, resolveInternals(internals));
     },
     internals,
   );

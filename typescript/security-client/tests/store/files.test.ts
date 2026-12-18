@@ -855,6 +855,8 @@ describe("token directory path", () => {
   });
 });
 
+const PLATFORM = { platform: "linux", uid: process.getuid?.() };
+
 describe("lock checks before a change", () => {
   /** A lock that is held for its first `okCalls` checks, and lost after that. */
   function losingLock(
@@ -910,11 +912,41 @@ describe("lock checks before a change", () => {
     mkdirSync(tokenDir, { mode: 0o700 });
     const temp = join(tokenDir, `.${hashOf(KEY)}.json.crash.tmp`);
     writeFileSync(temp, "x");
-    assert.throws(
-      () => removeTempFiles(losingLock(tokenDir, 0), hashOf(KEY)),
+    await assert.rejects(
+      removeTempFiles(losingLock(tokenDir, 0), hashOf(KEY), PLATFORM),
       lost,
     );
     assert.ok(existsSync(temp));
+  });
+
+  test("a lock that is lost between the listing and the unlink keeps the temporary file", async () => {
+    const tokenDir = freshTokenDir();
+    mkdirSync(tokenDir, { mode: 0o700 });
+    const temps = ["one", "two"].map((id) => {
+      const path = join(tokenDir, `.${hashOf(KEY)}.json.${id}.tmp`);
+      writeFileSync(path, "x");
+      return path;
+    });
+    // The first check is at the start, before the listing. The second is before the first unlink.
+    const lock = losingLock(tokenDir, 1);
+    await assert.rejects(removeTempFiles(lock, hashOf(KEY), PLATFORM), lost);
+    assert.strictEqual(lock.calls, 2);
+    assert.deepStrictEqual(
+      temps.map((path) => existsSync(path)),
+      [true, true],
+    );
+  });
+
+  test("the lock is checked before each unlink", async () => {
+    const tokenDir = freshTokenDir();
+    mkdirSync(tokenDir, { mode: 0o700 });
+    for (const id of ["one", "two", "three"]) {
+      writeFileSync(join(tokenDir, `.${hashOf(KEY)}.json.${id}.tmp`), "x");
+    }
+    const lock = losingLock(tokenDir, 100);
+    await removeTempFiles(lock, hashOf(KEY), PLATFORM);
+    assert.strictEqual(lock.calls, 4);
+    assert.deepStrictEqual(readdirSync(tokenDir), []);
   });
 
   /**

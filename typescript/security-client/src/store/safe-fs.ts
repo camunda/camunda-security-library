@@ -419,9 +419,16 @@ export async function retryBusy(
 /**
  * Remove the temporary files of the writes of a key that did not finish, for example after a
  * crash. A temporary file can hold tokens. The caller holds the lock of the key, so no write of
- * this key is running. The function drops each failure: a file that stays is retried later.
+ * this key is running. The function checks the lock right before each unlink, because a holder
+ * that stopped can have lost the lock, and the temporary file can then belong to the new holder.
+ * A lost lock stops the function with `lock-timeout`. The function drops any other failure: a
+ * file that stays is retried later.
  */
-export function removeTempFiles(lock: HeldLock, hash: string): void {
+export async function removeTempFiles(
+  lock: HeldLock,
+  hash: string,
+  platform: Platform,
+): Promise<void> {
   lock.assertHeld();
   const prefix = `.${hash}.json.`;
   let names: string[];
@@ -432,8 +439,30 @@ export function removeTempFiles(lock: HeldLock, hash: string): void {
   }
   for (const name of names) {
     if (name.startsWith(prefix) && name.endsWith(".tmp")) {
-      removeQuietly(join(lock.dir, name));
+      await removeTempFile(lock, join(lock.dir, name), platform);
     }
+  }
+}
+
+async function removeTempFile(
+  lock: HeldLock,
+  path: string,
+  platform: Platform,
+): Promise<void> {
+  try {
+    await retryBusy(
+      platform,
+      () => {
+        lock.assertHeld();
+        unlinkSync(path);
+      },
+      undefined,
+    );
+  } catch (cause) {
+    if (cause instanceof AuthError) {
+      throw cause;
+    }
+    // The file is gone, or another process has it open. A later call retries.
   }
 }
 
