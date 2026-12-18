@@ -6,6 +6,12 @@ import type { AuthContext } from "../context.ts";
 import { throwIfAborted } from "./abort.ts";
 import { safeCause } from "./plain.ts";
 
+/**
+ * The time limit of one request to the IdP. A holder of a lock sends at most one request, so it
+ * holds the lock a little longer than this limit. `staleLockMs` is longer by a safe margin.
+ */
+export const REQUEST_TIMEOUT_MS = 10_000;
+
 /** The largest answer that the package reads from a token endpoint. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -78,7 +84,7 @@ function encodeForm(form: Record<string, string | string[]>): string {
  * to another host. The request gets no `Authorization` header (the client is public). A `fetch`
  * that ignores its signal cannot hang the call.
  */
-export async function fetchBounded(
+async function fetchBounded(
   url: string,
   init: Pick<RequestInit, "method" | "headers" | "body">,
   ctx: Pick<AuthContext, "fetch" | "signal">,

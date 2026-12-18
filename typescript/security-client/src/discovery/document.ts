@@ -6,12 +6,12 @@
 
 import { isPlain } from "../internal/plain.ts";
 import { isPlainHttpUrl } from "../internal/url.ts";
+import type { RequestParameters } from "../types.ts";
 
 /** The version of the document that this package knows. */
 export const SUPPORTED_VERSION = 1;
 
 /** A request parameter with a constant value: a string, or an array of strings. */
-export type RequestParameters = Record<string, string | string[]>;
 
 /** One advertised client, in the normalized shape. */
 export interface DiscoveredClient {

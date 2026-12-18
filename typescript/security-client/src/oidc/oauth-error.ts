@@ -7,7 +7,7 @@
  * (`unsupported_token_type`), RFC 8628 (device grant), RFC 8707 (`invalid_target`) and the common
  * codes of OpenID Connect Core (section 3.1.2.6).
  */
-export const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
+const OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
   "invalid_request",
   "invalid_client",
   "invalid_grant",
