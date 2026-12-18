@@ -53,8 +53,8 @@ type TokenContext = Pick<
 
 /**
  * The target of the request that uses the token. It must be an http or https URL. An http URL
- * must have a loopback host, unless the login stored `allowHttp`. If `ctx.allowedHosts` has a list
- * for the issuer of the stored login, the host must be on it. The checks run on each stored login
+ * must have a loopback host, unless the login stored `allowHttp`. The host must be on the list of
+ * `ctx.allowedHosts` for the issuer of the stored login. With no list, no host is allowed. The checks run on each stored login
  * that the call uses, before the call returns its token or sends a refresh request. `allowHttp`
  * does not change the host check.
  */

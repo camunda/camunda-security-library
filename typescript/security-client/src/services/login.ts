@@ -67,22 +67,6 @@ interface Target {
   port?: number;
 }
 
-/**
- * The list of `allowedHosts` for the issuer only, with an empty list when there is none. The
- * login fails closed: with no list for the issuer, no host is allowed.
- */
-function listOfIssuer(
-  allowedHosts: AuthContext["allowedHosts"],
-  issuer: string,
-): Record<string, string[]> {
-  return {
-    [issuer]:
-      allowedHosts !== undefined && Object.hasOwn(allowedHosts, issuer)
-        ? (allowedHosts[issuer] ?? [])
-        : [],
-  };
-}
-
 /** A fixed port must be an integer from 1 to 65535. Else no port is free for the login. */
 function assertValidPort(port: number | undefined): void {
   if (
@@ -117,11 +101,7 @@ async function targetFromDiscovery(
   );
   assertPlainIssuer(client.issuer);
   assertSecureUrl(client.issuer, "issuer", allowHttp);
-  assertHostAllowed(
-    componentUrl,
-    client.issuer,
-    listOfIssuer(ctx.allowedHosts, client.issuer),
-  );
+  assertHostAllowed(componentUrl, client.issuer, ctx.allowedHosts);
   emit(ctx, { type: "progress", phase: "openid-configuration" });
   const config = await readOpenIdConfiguration(
     client.issuer,
@@ -186,11 +166,7 @@ function targetFromStore(
   assertSecureUrl(file.issuer, "issuer", file.allowHttp);
   assertSecureUrl(file.authorizationEndpoint, "issuer", file.allowHttp);
   assertSecureUrl(file.tokenEndpoint, "issuer", file.allowHttp);
-  assertHostAllowed(
-    file.url,
-    file.issuer,
-    listOfIssuer(ctx.allowedHosts, file.issuer),
-  );
+  assertHostAllowed(file.url, file.issuer, ctx.allowedHosts);
   return {
     key,
     url: file.url,

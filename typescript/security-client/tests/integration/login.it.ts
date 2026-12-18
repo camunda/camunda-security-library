@@ -57,8 +57,9 @@ describe("login with Keycloak", { timeout: 300_000 }, () => {
     const ctx: AuthContext = {
       tokenDir: expected.tokenDir ?? freshTokenDir(),
       signal: controller.signal,
-      // The login fails closed without a host list. The mock component runs on the loopback host.
-      allowedHosts: { [keycloak.issuer]: ["127.0.0.1"] },
+      // The login fails closed without a host list. The mock component and the target of the
+      // tests run on the loopback host.
+      allowedHosts: { [keycloak.issuer]: ["127.0.0.1", "localhost"] },
       openUrl: (url) => {
         opened.push(new URL(url));
         // The status is checked below, outside of any handler that could swallow a failure.

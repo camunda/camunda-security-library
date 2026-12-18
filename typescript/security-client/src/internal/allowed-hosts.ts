@@ -104,8 +104,9 @@ function hostMatches(entry: Entry, hostname: string): boolean {
 }
 
 /**
- * The host of the URL must be on the list of the issuer. A context with no `allowedHosts`, or
- * with no entry for the issuer, sets no host check. The issuer match is exact. An entry is a
+ * The host of the URL must be on the list of the issuer. The check fails closed: a context
+ * with no `allowedHosts`, or with no entry for the issuer, allows no host. The issuer match is
+ * exact. An entry is a
  * host or a wildcard host (see `hostMatches`), with an optional port. An entry that does not
  * parse as a host matches nothing, and a list that is not an array allows no host. An entry with no port
  * matches the host on any port. An entry with a port matches the host on that port only, also
@@ -119,12 +120,12 @@ export function assertHostAllowed(
   issuer: string,
   allowedHosts: AuthContext["allowedHosts"],
 ): void {
-  if (allowedHosts === undefined || !Object.hasOwn(allowedHosts, issuer)) {
-    return;
-  }
   const { host, hostname, port, protocol } = new URL(url);
   const effective = port || DEFAULT_PORTS_OF_PROTOCOL[protocol] || "";
-  const list: unknown = allowedHosts[issuer];
+  const list: unknown =
+    allowedHosts !== undefined && Object.hasOwn(allowedHosts, issuer)
+      ? allowedHosts[issuer]
+      : undefined;
   const target = withoutTrailingDot(hostname);
   const matches = (Array.isArray(list) ? list : []).some((item) => {
     const entry = parseEntry(item);

@@ -77,6 +77,8 @@ async function call(
     fetch: fake.fetch,
     now: () => NOW,
     onEvent: (e: AuthEvent) => events.push(e),
+    // The default list allows the target of `run` for the issuer of `loginFile`.
+    allowedHosts: { "https://idp.example.com": ["localhost"] },
     ...extra,
   };
   const run = () =>
@@ -1238,7 +1240,13 @@ describe("getAccessToken: two holders of one lock", () => {
 describe("getAccessToken: forceRefresh", () => {
   const force = (tokenDir: string, extra: object = {}) => {
     const fake = fakeFetch(() => ok());
-    const ctx = { tokenDir, fetch: fake.fetch, now: () => NOW, ...extra };
+    const ctx = {
+      tokenDir,
+      fetch: fake.fetch,
+      now: () => NOW,
+      allowedHosts: { "https://idp.example.com": ["localhost"] },
+      ...extra,
+    };
     return {
       fake,
       run: (internals: StoreInternals = FAST) =>
@@ -1262,7 +1270,12 @@ describe("getAccessToken: forceRefresh", () => {
   test("without the flag, or with false, a valid token is used", async () => {
     const tokenDir = await setup(loginFile(KEY));
     const fake = fakeFetch(() => ok());
-    const ctx = { tokenDir, fetch: fake.fetch, now: () => NOW };
+    const ctx = {
+      tokenDir,
+      fetch: fake.fetch,
+      now: () => NOW,
+      allowedHosts: { "https://idp.example.com": ["localhost"] },
+    };
     for (const input of [
       { key: KEY, targetUrl: "http://localhost" },
       { key: KEY, targetUrl: "http://localhost", forceRefresh: false },
@@ -1526,7 +1539,12 @@ describe("getAccessToken: validity margin", () => {
     const tokenDir = await setup();
     let now = NOW;
     const fake = fakeFetch(() => ok({ expires_in: 20 }));
-    const ctx = { tokenDir, fetch: fake.fetch, now: () => now };
+    const ctx = {
+      tokenDir,
+      fetch: fake.fetch,
+      now: () => now,
+      allowedHosts: { "https://idp.example.com": ["localhost"] },
+    };
     await getAccessTokenCore(
       { key: KEY, targetUrl: "http://localhost" },
       ctx,
