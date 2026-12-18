@@ -36,6 +36,11 @@ export type ReadResult =
   | { kind: "missing" }
   /** The file is corrupt or no data. It means "logged out". The store never removes it. */
   | { kind: "unreadable" }
+  /**
+   * The file is valid data, but it holds the login of another key. Only a planted or renamed file
+   * gives this. It means "no stored login" for the key. The store never changes it.
+   */
+  | { kind: "foreign" }
   /** The file has a newer `version`. The store never changes it. */
   | { kind: "newer"; found: number }
   | { kind: "ok"; file: TokenFile };
@@ -60,6 +65,9 @@ export const unsupportedVersion = (
  * rename. A directory that does not exist gives `missing`. A caller that holds the lock passes it,
  * and the read then uses the directory of the lock.
  *
+ * The file holds its key. If the key inside differs from `key` (or, with no `key`, if the key
+ * inside does not give `hash`), the result is `foreign`.
+ *
  * @throws AuthError `storage-unsafe` or `storage-failed`. A file over the size limit gives
  * `storage-failed` with the system code `EFBIG`, and the file stays. A file that cannot be opened
  * or read (for example `EACCES`) gives `storage-failed` with its system code, and the file stays.
@@ -69,6 +77,7 @@ export function readLogin(
   hash: string,
   internals?: StoreInternals,
   lock?: HeldLock,
+  key?: string,
 ): ReadResult {
   const env = resolveInternals(internals);
   // Inside a lock, the directory is the one that the lock resolved. Else resolve it here.
@@ -93,8 +102,12 @@ export function readLogin(
   if (parsed.kind === "newer") {
     return parsed;
   }
-  // The name of the file must match the key inside. Else another file was renamed to this name.
-  return fileHashOf(parsed.file.key) === hash ? parsed : { kind: "unreadable" };
+  // The key inside must match. Else another file was renamed or planted under this name.
+  const matches =
+    key === undefined
+      ? fileHashOf(parsed.file.key) === hash
+      : parsed.file.key === key;
+  return matches ? parsed : { kind: "foreign" };
 }
 
 /**
@@ -110,9 +123,10 @@ export function readLoginOrUnsafe(
   hash: string,
   internals?: StoreInternals,
   lock?: HeldLock,
+  key?: string,
 ): ReadResult | { kind: "unsafe" } {
   try {
-    return readLogin(ctx, hash, internals, lock);
+    return readLogin(ctx, hash, internals, lock, key);
   } catch (error) {
     if (
       !(
@@ -189,7 +203,8 @@ export function withLoginLock<T>(
  * A file of the key that is corrupt is replaced. A file with a newer version is not changed: the
  * call fails with `unsupported-version`. A file that cannot be read safely (a link, or an owner or
  * mode that is not safe) is not changed either: the call fails with `storage-unsafe`, because its
- * version is not known. A file that the process cannot open or read (for example, the mode 0000) is
+ * version is not known. A file that holds the login of another key is not changed: the call
+ * fails with `storage-failed` and the system code `EEXIST`. A file that the process cannot open or read (for example, the mode 0000) is
  * not changed either: the call fails with `storage-failed` and the system code. `logout` removes a
  * link or a file that is not safe, but keeps a file that it cannot read.
  */
@@ -202,22 +217,29 @@ export function saveLogin(
     ctx,
     ownerOf(file.key),
     (lock) => {
-      refuseNewerFile(ctx, ownerOf(file.key).hash, internals, lock);
+      refuseFileOfOthers(ctx, file.key, internals, lock);
       return writeLogin(lock, file, internals);
     },
     internals,
   );
 }
 
-function refuseNewerFile(
+function refuseFileOfOthers(
   ctx: StoreContext,
-  hash: string,
+  key: string,
   internals: StoreInternals | undefined,
   lock: HeldLock,
 ): void {
-  const existing = readLogin(ctx, hash, internals, lock);
+  const hash = ownerOf(key).hash;
+  const existing = readLogin(ctx, hash, internals, lock, key);
   if (existing.kind === "newer") {
     throw unsupportedVersion(existing.found);
+  }
+  if (existing.kind === "foreign") {
+    // The file holds the login of another key. Its owner is unknown, so the call keeps it.
+    throw failed(join(lock.dir, tokenFileName(hash)), "write", {
+      code: "EEXIST",
+    });
   }
 }
 

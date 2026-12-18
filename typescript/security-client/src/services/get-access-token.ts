@@ -83,7 +83,13 @@ function recoverFromRejection(
   if (!rejected) {
     throw error;
   }
-  const again = readLogin(ctx, ownerOf(used.key).hash, internals, lock);
+  const again = readLogin(
+    ctx,
+    ownerOf(used.key).hash,
+    internals,
+    lock,
+    used.key,
+  );
   if (
     again.kind === "ok" &&
     again.file.tokens.refreshToken !== used.tokens.refreshToken &&
@@ -119,7 +125,7 @@ async function refreshUnderLock(
   const env = resolveInternals(internals);
   // Another process can have refreshed, or logged out, while this call waited for the lock.
   const current = requireLogin(
-    readLogin(ctx, ownerOf(key).hash, internals, lock),
+    readLogin(ctx, ownerOf(key).hash, internals, lock, key),
     key,
   );
   if (isValid(current, (ctx.now ?? Date.now)())) {
@@ -171,7 +177,7 @@ export async function getAccessTokenCore(
   throwIfAborted(ctx.signal);
   const { key } = input;
   const stored = requireLogin(
-    readLogin(ctx, ownerOf(key).hash, internals),
+    readLogin(ctx, ownerOf(key).hash, internals, undefined, key),
     key,
   );
   if (isValid(stored, (ctx.now ?? Date.now)())) {

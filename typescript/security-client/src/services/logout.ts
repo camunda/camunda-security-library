@@ -86,8 +86,8 @@ async function logoutFile(
     who,
     async (lock) => {
       const current = removeUnreadable
-        ? readLoginOrUnsafe(ctx, hash, internals, lock)
-        : readLogin(ctx, hash, internals, lock);
+        ? readLoginOrUnsafe(ctx, hash, internals, lock, key)
+        : readLogin(ctx, hash, internals, lock, key);
       if (current.kind === "newer") {
         throw unsupportedVersion(current.found);
       }
@@ -101,7 +101,10 @@ async function logoutFile(
         await removeLogin(lock, hash, internals);
         return [warning];
       }
-      if (current.kind === "unreadable") {
+      if (
+        current.kind === "unreadable" ||
+        (current.kind === "foreign" && !removeUnreadable)
+      ) {
         // Only `logoutAll` gets here. The file changed while the call waited for the lock.
         return "unreadable";
       }
@@ -136,7 +139,9 @@ export async function logoutWith(
   throwIfAborted(ctx.signal);
   const { key } = input;
   const hash = fileHashOf(key);
-  if (readLoginOrUnsafe(ctx, hash, internals).kind === "missing") {
+  if (
+    readLoginOrUnsafe(ctx, hash, internals, undefined, key).kind === "missing"
+  ) {
     // A temporary file of a crashed write can hold tokens. It is not a login, so the result stays.
     await removeOrphanTempFiles(ctx, { hash, key }, internals);
     return { key, status: "not-found", warnings: [] };
@@ -156,7 +161,7 @@ async function logoutEntry(
   if (first.kind === "newer") {
     throw unsupportedVersion(first.found);
   }
-  if (first.kind === "unreadable") {
+  if (first.kind === "unreadable" || first.kind === "foreign") {
     return { fileHash: hash, status: "unreadable" };
   }
   if (first.kind === "missing") {
