@@ -21,8 +21,11 @@ export type { DiscoveredClient } from "./document.ts";
 export interface DiscoveryInput {
   /** The URL of the component. */
   url: string;
-  /** The ID of the CSL registration. It selects one advertised client. */
-  id?: string;
+  /**
+   * The ID of the CSL registration: the `id` member of a client entry in the discovery document.
+   * It selects one advertised client.
+   */
+  discoveryClientId?: string;
 }
 
 export interface DiscoveryResult {
@@ -132,7 +135,7 @@ function failureOf(discoveryUrl: string, f: JsonFailure): AuthError {
 
 function selectClient(
   clients: DiscoveredClient[],
-  id: string | undefined,
+  discoveryClientId: string | undefined,
   discoveryUrl: string,
 ): DiscoveredClient {
   const [first, ...rest] = clients;
@@ -141,16 +144,16 @@ function selectClient(
       url: discoveryUrl,
     });
   }
-  if (id === undefined && rest.length === 0) {
+  if (discoveryClientId === undefined && rest.length === 0) {
     return first;
   }
-  if (id === undefined) {
+  if (discoveryClientId === undefined) {
     throw new AuthError(
       "multiple-clients",
-      `${discoveryUrl} advertises more than one client. Select one by its id.`,
+      `${discoveryUrl} advertises more than one client. Select one by its discoveryClientId.`,
       {
         clients: clients.map((c) => ({
-          id: c.id,
+          discoveryClientId: c.discoveryClientId,
           ...(c.name === undefined ? {} : { name: c.name }),
           issuer: c.issuer,
           clientId: c.clientId,
@@ -158,12 +161,15 @@ function selectClient(
       },
     );
   }
-  const match = clients.find((c) => c.id === id);
+  const match = clients.find((c) => c.discoveryClientId === discoveryClientId);
   if (!match) {
     throw new AuthError(
       "client-not-found",
-      `${discoveryUrl} advertises no client with the id "${id}".`,
-      { id, available: clients.map((c) => c.id) },
+      `${discoveryUrl} advertises no client with the id "${discoveryClientId}".`,
+      {
+        discoveryClientId,
+        available: clients.map((c) => c.discoveryClientId),
+      },
     );
   }
   return match;
@@ -214,6 +220,6 @@ export async function discoverClient(
   return {
     componentUrl,
     discoveryUrl,
-    client: selectClient(parsed.clients, input.id, discoveryUrl),
+    client: selectClient(parsed.clients, input.discoveryClientId, discoveryUrl),
   };
 }

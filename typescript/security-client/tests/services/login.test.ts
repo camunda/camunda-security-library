@@ -1634,7 +1634,7 @@ describe("login: the error codes", () => {
       [
         "client-not-found",
         () => undefined,
-        { url: COMPONENT, key: KEY, id: "missing" },
+        { url: COMPONENT, key: KEY, discoveryClientId: "missing" },
       ],
       [
         "unsupported-version",

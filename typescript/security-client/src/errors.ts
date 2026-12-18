@@ -35,13 +35,13 @@ export interface AuthErrorDetails {
   "no-clients": { url: string };
   "multiple-clients": {
     clients: {
-      id: string;
+      discoveryClientId: string;
       name?: string;
       issuer: string;
       clientId: string;
     }[];
   };
-  "client-not-found": { id: string; available: string[] };
+  "client-not-found": { discoveryClientId: string; available: string[] };
   "unsupported-version": {
     source: "discovery" | "token-file";
     found: number;
