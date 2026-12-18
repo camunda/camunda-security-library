@@ -10,7 +10,9 @@ import {
   toAuthErrorData,
 } from "../../src/errors.ts";
 import { DEFAULT_PORTS } from "../../src/loopback/listener.ts";
+import { getAccessTokenCore } from "../../src/services/get-access-token.ts";
 import { type LoginInternals, loginWith } from "../../src/services/login.ts";
+import { listLoginsWith, logoutWith } from "../../src/services/logout.ts";
 import {
   ownerOf,
   readLogin,
@@ -712,6 +714,26 @@ describe("login: a login for an existing key", () => {
       await rejection(t.call());
       assert.deepStrictEqual(storedAccess(t), OLD);
     }
+  });
+
+  test("the empty text is a valid key: login, list, get the token and logout all find it", async () => {
+    const t = await run(fakeIdp(), { url: COMPONENT, key: "" });
+    assert.strictEqual((await t.call()).key, "");
+    const listed = await listLoginsWith({}, t.ctx, FAST);
+    assert.deepStrictEqual(
+      listed.logins.map((l) => l.key),
+      [""],
+    );
+    const token = await getAccessTokenCore({ key: "" }, t.ctx, FAST);
+    assert.ok(token.accessToken.length > 0);
+    assert.strictEqual(
+      (await logoutWith({ key: "" }, t.ctx, FAST)).status,
+      "logged-out",
+    );
+    assert.strictEqual(
+      (await listLoginsWith({}, t.ctx, FAST)).logins.length,
+      0,
+    );
   });
 
   test("a cancel while the save finishes gives aborted, and the browser gets the error page", async () => {
