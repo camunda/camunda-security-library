@@ -1096,6 +1096,8 @@ describe("getAccessToken: a fetch that ignores the signal", () => {
         return never();
       },
       { signal: controller.signal },
+      // A refresh is not cancelled after the send, so the call waits for the time limit.
+      { ...FAST, requestTimeoutMs: 20 },
     );
     assert.strictEqual((await failure(run())).code, "aborted");
   });
