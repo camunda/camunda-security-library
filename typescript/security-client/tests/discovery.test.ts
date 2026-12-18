@@ -813,6 +813,31 @@ describe("discovery: skip rule", () => {
     ["an empty id", { id: "", issuer: "https://i", client_id: "c" }],
     ["an empty issuer", { id: "x", issuer: "", client_id: "c" }],
     ["an empty client_id", { id: "x", issuer: "https://i", client_id: "" }],
+    ["an issuer that is not a URL", { id: "x", issuer: "idp", client_id: "c" }],
+    [
+      "an issuer with another scheme",
+      { id: "x", issuer: "ftp://idp.example.com", client_id: "c" },
+    ],
+    [
+      "an issuer with a user name",
+      { id: "x", issuer: "https://user@idp.example.com", client_id: "c" },
+    ],
+    [
+      "an issuer with a password",
+      { id: "x", issuer: "https://:secret@idp.example.com", client_id: "c" },
+    ],
+    [
+      "an issuer with a query",
+      { id: "x", issuer: "https://idp.example.com/?a=b", client_id: "c" },
+    ],
+    [
+      "an issuer with a fragment",
+      { id: "x", issuer: "https://idp.example.com/#f", client_id: "c" },
+    ],
+    [
+      "an issuer with an empty fragment",
+      { id: "x", issuer: "https://idp.example.com/#", client_id: "c" },
+    ],
     ["a null entry", null],
     ["a string entry", "x"],
     ["an array entry", []],
@@ -842,6 +867,34 @@ describe("discovery: skip rule", () => {
       { id: "x" },
     );
     assert.deepStrictEqual(error.details, { id: "x", available: ["a"] });
+  });
+
+  test("an unsafe issuer never appears in multiple-clients details", async () => {
+    const error = await failsWith(
+      answer(
+        doc([
+          client({ id: "a" }),
+          client({ id: "b", issuer: "https://user:secret@idp.example.com" }),
+          client({ id: "c" }),
+        ]),
+      ),
+      "multiple-clients",
+    );
+    assert.doesNotMatch(JSON.stringify(error.details), /secret/);
+    assert.deepStrictEqual(
+      (error.details as { clients: { id: string }[] }).clients.map((c) => c.id),
+      ["a", "c"],
+    );
+  });
+
+  test("keeps the issuer string of a safe entry unchanged", async () => {
+    const { promise } = await discover(
+      answer(doc([client({ issuer: "https://idp.example.com/realm/" })])),
+    );
+    assert.strictEqual(
+      (await promise).client.issuer,
+      "https://idp.example.com/realm/",
+    );
   });
 
   test("keeps the first entry when two entries share an id", async () => {

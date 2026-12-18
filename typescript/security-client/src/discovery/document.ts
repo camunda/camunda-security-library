@@ -76,6 +76,27 @@ function readAuthorizationRequest(value: unknown): RequestParameters {
   return Object.fromEntries(entries);
 }
 
+/**
+ * An issuer is safe when it is an http(s) URL with no user name, no password, no query and no
+ * fragment. The check only decides if the entry is usable. The issuer string itself stays as it is.
+ */
+function isSafeIssuer(issuer: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(issuer);
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.username === "" &&
+    url.password === "" &&
+    url.search === "" &&
+    url.hash === "" &&
+    !/[?#]/.test(issuer)
+  );
+}
+
 /** Read one entry. Returns `undefined` for an entry that the client skips. */
 function readClient(entry: unknown): DiscoveredClient | undefined {
   if (!isPlainObject(entry)) {
@@ -85,6 +106,7 @@ function readClient(entry: unknown): DiscoveredClient | undefined {
   if (
     !isNonEmptyString(id) ||
     !isNonEmptyString(issuer) ||
+    !isSafeIssuer(issuer) ||
     !isNonEmptyString(clientId)
   ) {
     return undefined;
