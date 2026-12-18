@@ -461,6 +461,20 @@ describe("listLogins", () => {
     );
   });
 
+  test("a failure rejects the promise and does not throw at once", async () => {
+    const root = tempRoot();
+    const notADirectory = join(root, "file");
+    writeFileSync(notADirectory, "x");
+    let pending: Promise<unknown> = Promise.resolve();
+    assert.doesNotThrow(() => {
+      pending = listLoginsWith({}, { tokenDir: notADirectory }, FAST);
+    });
+    await assert.rejects(
+      pending,
+      (e: unknown) => isAuthError(e) && e.code === "storage-failed",
+    );
+  });
+
   test("a missing directory gives an empty list", async () => {
     assert.deepStrictEqual(
       await listLoginsWith({}, { tokenDir: freshTokenDir() }, FAST),

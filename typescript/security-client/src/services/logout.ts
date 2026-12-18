@@ -207,7 +207,7 @@ const toStoredLogin = (file: TokenFile): StoredLogin => ({
  *
  * @throws AuthError `storage-unsafe` or `storage-failed` for the directory.
  */
-export function listLoginsWith(
+export async function listLoginsWith(
   _input: Record<string, never>,
   ctx: Pick<AuthContext, "tokenDir">,
   internals?: StoreInternals,
@@ -221,7 +221,7 @@ export function listLoginsWith(
       result.unreadable.push({ fileHash: hash });
     }
   }
-  return Promise.resolve(result);
+  return result;
 }
 
 function readOrUnreadable(
