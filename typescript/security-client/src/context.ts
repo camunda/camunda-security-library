@@ -16,10 +16,9 @@ export interface AuthContext {
   openUrl?: (url: string) => void | Promise<void>;
   /**
    * Allowed hosts for each issuer. The issuer match is an exact string comparison. `login` checks
-   * the host of the component URL and fails closed: with no `allowedHosts`, or with no entry for
-   * the issuer, it fails with `host-not-allowed`. `getAccessToken` checks the host of `targetUrl`.
-   * For `getAccessToken`, an issuer with no entry has no host check. An entry is one of these, in
-   * any letter case:
+   * the host of the component URL and `getAccessToken` checks the host of `targetUrl`. The check
+   * fails closed: with no `allowedHosts`, or with no entry for the issuer, no host is allowed
+   * (`host-not-allowed`). An entry is one of these, in any letter case:
    *
    * - an exact host: `oc.example.com`
    * - `*.` and a domain, for one or more leading labels: `*.example.com` matches `a.example.com`

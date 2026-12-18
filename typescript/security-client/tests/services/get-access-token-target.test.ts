@@ -20,6 +20,15 @@ const KEY = "profile-1";
 const ISSUER = "https://idp.example.com";
 const OTHER_ISSUER = "https://other-idp.example.com";
 const TARGET = "https://oc.example.com/v2";
+/** The default list of `setup`: it allows the hosts that the tests use as a target. */
+const ALLOWED_TEST_HOSTS = [
+  "oc.example.com",
+  "*.example.com",
+  "*.example.net",
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+];
 const expiredTokens = {
   accessToken: "access-old",
   expiresAt: NOW - 1000,
@@ -37,7 +46,12 @@ async function setup(overrides = {}) {
   const tokenDir = freshTokenDir();
   await saveLogin({ tokenDir }, loginFile(KEY, overrides));
   const fake = fakeFetch(refreshed);
-  const ctx: AuthContext = { tokenDir, fetch: fake.fetch, now: () => NOW };
+  const ctx: AuthContext = {
+    tokenDir,
+    fetch: fake.fetch,
+    now: () => NOW,
+    allowedHosts: { [ISSUER]: ALLOWED_TEST_HOSTS },
+  };
   return { tokenDir, fake, ctx };
 }
 
@@ -108,15 +122,30 @@ describe("getAccessToken: the host of targetUrl", () => {
     assert.strictEqual(fake.calls.length, 1);
   });
 
-  test("an issuer with no list has no host check", async () => {
-    const { ctx } = await setup();
-    for (const allowedHosts of [undefined, { [OTHER_ISSUER]: ["x.com"] }]) {
-      const token = await getAccessToken(
-        { key: KEY, targetUrl: "https://anything.example.net" },
-        { ...ctx, ...(allowedHosts ? { allowedHosts } : {}) },
-      );
-      assert.strictEqual(token.accessToken, "access-old");
-    }
+  test("a context with no allowedHosts allows no host and sends no request", async () => {
+    const { ctx, fake } = await setup({ tokens: expiredTokens });
+    const { allowedHosts: _list, ...open } = ctx;
+    const error = await failure(
+      getAccessToken({ key: KEY, targetUrl: TARGET }, open),
+    );
+    assert.strictEqual(error.code, "host-not-allowed");
+    assert.deepStrictEqual(error.details, {
+      host: "oc.example.com",
+      issuer: ISSUER,
+    });
+    assert.strictEqual(fake.calls.length, 0);
+  });
+
+  test("allowedHosts with no entry for the issuer allows no host and sends no request", async () => {
+    const { ctx, fake } = await setup({ tokens: expiredTokens });
+    const error = await failure(
+      getAccessToken(
+        { key: KEY, targetUrl: TARGET },
+        { ...ctx, allowedHosts: { [OTHER_ISSUER]: ["oc.example.com"] } },
+      ),
+    );
+    assert.strictEqual(error.code, "host-not-allowed");
+    assert.strictEqual(fake.calls.length, 0);
   });
 
   test("an issuer with an empty list allows no host", async () => {
@@ -287,7 +316,10 @@ describe("getAccessToken: the file changes while the call waits", () => {
     const { ctx, tokenDir, fake } = await setup({ tokens: expiredTokens });
     const guarded = {
       ...ctx,
-      allowedHosts: { [OTHER_ISSUER]: ["nope.example.com"] },
+      allowedHosts: {
+        [ISSUER]: ["oc.example.com"],
+        [OTHER_ISSUER]: ["nope.example.com"],
+      },
     };
     let call: Promise<unknown> | undefined;
     await withLoginLock({ tokenDir }, ownerOf(KEY), async (lock) => {
@@ -317,7 +349,10 @@ describe("getAccessToken: the file changes while the call waits", () => {
           tokenDir,
           fetch: fake.fetch,
           now: () => NOW,
-          allowedHosts: { [OTHER_ISSUER]: ["nope.example.com"] },
+          allowedHosts: {
+            [ISSUER]: ["oc.example.com"],
+            [OTHER_ISSUER]: ["nope.example.com"],
+          },
         },
       ),
     );

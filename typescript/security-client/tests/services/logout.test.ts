@@ -1307,7 +1307,10 @@ describe("a login with the empty text as its key", () => {
       [listed.logins.map((l) => l.key), listed.unreadable],
       [[""], []],
     );
-    const { ctx, fake } = context(tokenDir, undefined, { now: () => NOW });
+    const { ctx, fake } = context(tokenDir, undefined, {
+      now: () => NOW,
+      allowedHosts: { "https://idp.example.com": ["localhost"] },
+    });
     const token = await getAccessTokenCore(
       { key: "", targetUrl: "http://localhost" },
       ctx,

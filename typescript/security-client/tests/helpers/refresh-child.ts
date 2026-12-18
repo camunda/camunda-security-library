@@ -16,7 +16,8 @@ async function run(): Promise<void> {
   try {
     const result = await getAccessTokenCore(
       { key, targetUrl: "http://localhost" },
-      { tokenDir },
+      // The issuer of `loginFile` and the target above.
+      { tokenDir, allowedHosts: { "https://idp.example.com": ["localhost"] } },
       {
         lockPollMs: 5,
         lockTimeoutMs: 20_000,

@@ -207,13 +207,13 @@ const { accessToken, expiresAt } = await getAccessToken(
   refresh request, so a refused call does not use the refresh token. The checks run again on the
   stored login that the call uses after it gets the lock.
   1. `targetUrl` must be an http or https URL. A missing value or an invalid URL gives
-     `host-not-allowed` with the host `(invalid URL)`, also when the issuer has no list. This is
+     `host-not-allowed` with the host `(invalid URL)`, also when `allowedHosts` has no list for the issuer. This is
      not a request to add a host to the list.
   2. An http URL needs a loopback host (`localhost`, `127.0.0.1` or `[::1]`), unless the login
      stored `allowHttp`. Else the error is `insecure-url` with the role `target`.
-  3. If `ctx.allowedHosts` has a list for the issuer of the stored login, the host of `targetUrl`
-     must be on it. Else the error is `host-not-allowed`, with the host and the issuer in
-     `details`. An issuer with no list has no host check.
+  3. The host of `targetUrl` must be on the list of `ctx.allowedHosts` for the issuer of the
+     stored login. Else the error is `host-not-allowed`, with the host and the issuer in
+     `details`. With no `allowedHosts`, or with no list for the issuer, no host is allowed.
 - `allowHttp` does not change the host check. A host that is not on the list gets no token, also
   when the login stored `allowHttp`.
 - An error never holds a user name, a password, a query or a fragment of `targetUrl`.
@@ -225,7 +225,8 @@ const { accessToken, expiresAt } = await getAccessToken(
 ### Allowed hosts
 
 `ctx.allowedHosts` maps an issuer to a list of entries. The issuer match is exact. The host gives
-the list in each call. The token file does not hold it, and the package has no built-in list.
+the list in each call. The token file does not hold it, and the package has no built-in list. The check fails closed: a call with no list for the issuer
+fails with `host-not-allowed`, before any request to the IdP.
 `login` checks the host of the component URL. `getAccessToken` checks the host of `targetUrl`.
 
 An entry is a host name, an IP address or a bracketed IPv6 address, with an optional `:port`. A
