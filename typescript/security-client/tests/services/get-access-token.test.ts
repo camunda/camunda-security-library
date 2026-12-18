@@ -1416,7 +1416,22 @@ describe("getAccessToken: validity margin", () => {
     assert.strictEqual(await refreshes(odd(30_001)), false);
   });
 
-  test("a refresh stores the time of the answer as the time of issue", async () => {
+  test("a slow answer does not make the token live longer: the time is read before the request", async () => {
+    const tokenDir = await setup();
+    let now = NOW;
+    const fake = fakeFetch(() => {
+      // The endpoint needs 30 s to answer.
+      now = NOW + 30_000;
+      return ok({ expires_in: 60 });
+    });
+    const ctx = { tokenDir, fetch: fake.fetch, now: () => now };
+    await getAccessTokenCore({ key: KEY }, ctx, FAST);
+    const tokens = storedTokens(tokenDir);
+    assert.strictEqual(tokens?.obtainedAt, NOW);
+    assert.strictEqual(tokens?.expiresAt, NOW + 60_000);
+  });
+
+  test("a refresh stores the time of the request as the time of issue", async () => {
     const tokenDir = await setup();
     const { run } = await call(tokenDir, () => ok({ expires_in: 20 }));
     await run();
