@@ -140,7 +140,8 @@ async function readChunks(
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  // TextDecoder strips a leading byte-order mark, like Response.json().
+  return new TextDecoder("utf-8").decode(Buffer.concat(chunks));
 }
 
 /**
