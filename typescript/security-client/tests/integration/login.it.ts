@@ -123,7 +123,7 @@ describe("login with Keycloak", { timeout: 300_000 }, () => {
     assert.ok(before.kind === "ok");
     // A clock ten minutes ahead makes the stored token expired. The token itself stays valid.
     const refreshed = await getAccessTokenCore(
-      { key: "kc-refresh" },
+      { key: "kc-refresh", targetUrl: "http://localhost" },
       { ...ctx, now: () => Date.now() + 10 * 60_000 },
     );
     assert.notStrictEqual(

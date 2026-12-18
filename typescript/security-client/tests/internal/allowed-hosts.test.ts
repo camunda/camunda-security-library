@@ -1,0 +1,111 @@
+import assert from "node:assert";
+import { describe, test } from "node:test";
+import { isAuthError } from "../../src/errors.ts";
+import { assertHostAllowed } from "../../src/internal/allowed-hosts.ts";
+
+const ISSUER = "https://idp.example.com/realms/csl";
+
+const allowed = (url: string, entries: string[]): boolean => {
+  try {
+    assertHostAllowed(url, ISSUER, { [ISSUER]: entries });
+    return true;
+  } catch (error) {
+    assert.ok(isAuthError(error) && error.code === "host-not-allowed");
+    return false;
+  }
+};
+
+describe("assertHostAllowed: wildcard patterns", () => {
+  test("a wildcard matches one or more leading labels", () => {
+    assert.ok(allowed("https://a.example.com", ["*.example.com"]));
+    assert.ok(allowed("https://a.b.example.com/x", ["*.example.com"]));
+  });
+
+  test("a wildcard matches on a label boundary only", () => {
+    assert.ok(!allowed("https://example.com", ["*.example.com"]));
+    assert.ok(!allowed("https://badexample.com", ["*.example.com"]));
+    assert.ok(!allowed("https://a.example.com.evil.net", ["*.example.com"]));
+    assert.ok(!allowed("https://a.badexample.com", ["*.example.com"]));
+  });
+
+  test("the letter case does not matter", () => {
+    assert.ok(allowed("https://A.Example.COM", ["*.eXample.com"]));
+  });
+
+  test("a wildcard with a port uses the effective port", () => {
+    assert.ok(allowed("https://a.example.com", ["*.example.com:443"]));
+    assert.ok(allowed("https://a.example.com:443", ["*.example.com:443"]));
+    assert.ok(allowed("https://a.example.com:8443", ["*.example.com:8443"]));
+    assert.ok(!allowed("https://a.example.com:8443", ["*.example.com:443"]));
+    assert.ok(!allowed("https://a.example.com", ["*.example.com:8443"]));
+    assert.ok(allowed("https://a.example.com:8443", ["*.example.com"]));
+  });
+
+  test("a bare star, a star inside a label or a star at the end matches nothing", () => {
+    for (const entry of [
+      "*",
+      "*.",
+      "foo.*",
+      "*example.com",
+      "a.*.example.com",
+    ]) {
+      assert.ok(!allowed("https://a.example.com", [entry]), entry);
+      assert.ok(!allowed("https://example.com", [entry]), entry);
+    }
+  });
+
+  test("a wildcard does not match an IP address", () => {
+    assert.ok(!allowed("https://127.0.0.1", ["*.0.0.1"]));
+    assert.ok(!allowed("https://[::1]", ["*.1]"]));
+  });
+
+  test("a star in the host of the URL is not a label", () => {
+    assert.ok(!allowed("https://*.example.com", ["*.example.com"]));
+  });
+
+  test("an exact entry still matches only that host", () => {
+    assert.ok(allowed("https://example.com", ["example.com"]));
+    assert.ok(!allowed("https://a.example.com", ["example.com"]));
+    assert.ok(allowed("https://[::1]:8443", ["[::1]:8443"]));
+  });
+
+  test("a list of entries passes if one entry matches", () => {
+    assert.ok(allowed("https://x.org", ["a.com", "*.b.com", "x.org"]));
+  });
+
+  test("an entry is normalized like the host of the URL", () => {
+    assert.ok(allowed("https://bücher.example", ["BÜCHER.example"]));
+    assert.ok(allowed("https://xn--bcher-kva.example", ["bücher.example"]));
+    assert.ok(allowed("https://a.bücher.example", ["*.bücher.example"]));
+    assert.ok(allowed("https://example.com", ["example.com."]));
+    assert.ok(allowed("https://[::1]:8443", ["[0:0:0:0:0:0:0:1]:8443"]));
+    assert.ok(allowed("https://127.0.0.1", ["127.1"]));
+  });
+
+  test("an entry that does not parse matches nothing", () => {
+    for (const entry of [
+      "",
+      " ",
+      "a b.com",
+      "exa/mple.com",
+      "ex@mple.com",
+      "a.com:99999",
+      "a.com:",
+      "*.",
+      "*.*.com",
+      "https://a.com",
+    ]) {
+      assert.ok(!allowed("https://a.com", [entry]), entry);
+      assert.ok(!allowed("https://x.a.com", [entry]), entry);
+    }
+  });
+
+  test("a list that is not an array allows no host", () => {
+    assert.ok(!allowed("https://a.com", "a.com" as never));
+  });
+
+  test("a host with an empty label matches no wildcard", () => {
+    assert.ok(!allowed("https://a..example.com", ["*.example.com"]));
+    assert.ok(!allowed("https://..example.com", ["*.example.com"]));
+  });
+});

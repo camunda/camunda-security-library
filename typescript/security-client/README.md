@@ -4,7 +4,7 @@ Status: internal. There is no compatibility promise. Pin an exact version.
 
 This package is a TypeScript client for logins to Camunda components that use the Camunda Security
 Library. A host program, such as a command-line tool, calls its functions. The package has the
-functions below. Later changes add `getAccessToken` and more. The planned
+functions below. Later changes add more. The planned
 interface is in [ADR-0060](../../docs/adr/0060-typescript-security-client-interface.md).
 
 The package is for Node.js. It does not run in a browser.
@@ -137,11 +137,10 @@ are not real.
 - https is required for the component URL, the issuer and its endpoints. http is allowed for
   `localhost`, `127.0.0.1` and `[::1]`, and for other hosts if the input sets `allowHttp`. The
   stored data of the key keeps `allowHttp` and `port`. Else the error is `insecure-url`.
-- The host of the component URL must be on the list of the issuer in `ctx.allowedHosts`, or the
-  error is `host-not-allowed`. The check fails closed: with no `allowedHosts`, or with no list
-  for the issuer, no host is allowed. A list entry matches the host
-  with its port or without it, in any letter case. The list is a policy of the host and is not
-  stored.
+- The host of the component URL must be on the list of `ctx.allowedHosts` for the issuer, or
+  the error is `host-not-allowed`. The check fails closed: with no `allowedHosts`, or with no list
+  for the issuer, no host is allowed. The list is a policy of the host and is not stored. See
+  [Allowed hosts](#allowed-hosts) for the rules of an entry.
 - The access token must be a JWT. The package reads `iss` and `aud` from its payload and does not
   check the signature, because the component does. A token that is not a JWT gives
   `token-mismatch` with the reason `not-a-jwt`. This happens, for example, at Auth0 when the
@@ -172,6 +171,74 @@ are not real.
   login of the key. The call still fails with `aborted`, and the browser gets the error page. The `details` of
   this error are `{ key, stored: true }`, with the key of the stored login. In all other cases of
   `aborted`, `details` is `{}`.
+
+## Get an access token
+
+`getAccessToken({ key, targetUrl }, ctx)` returns an access token for a request to `targetUrl`.
+`targetUrl` is the base URL of the request. The host app gives the URL that it already uses for
+the request. The user does not enter it.
+
+```ts
+import { getAccessToken } from "@camunda8/security-client";
+
+const ctx = {
+  tokenDir,
+  allowedHosts: { "https://idp.example.com/realms/csl": ["*.example.com"] },
+};
+const { accessToken, expiresAt } = await getAccessToken(
+  { key: "my-profile", targetUrl: "https://oc.example.com/v2" },
+  ctx,
+);
+```
+
+- The call returns the stored token while more than a margin is left: the smaller of 30 seconds
+  and half of the lifetime of the token. Else it refreshes the token at the stored token endpoint,
+  under the lock of the key. It reads no discovery document. With `forceRefresh: true`, it
+  refreshes also when the stored token is valid. See [Errors](#errors) for the margin, the
+  refresh and `forceRefresh`.
+- The call checks `targetUrl` before it returns a token. It also checks before it sends a
+  refresh request, so a refused call does not use the refresh token. The checks run again on the
+  stored login that the call uses after it gets the lock.
+  1. `targetUrl` must be an http or https URL. A missing value or an invalid URL gives
+     `host-not-allowed` with the host `(invalid URL)`, also when the issuer has no list. This is
+     not a request to add a host to the list.
+  2. An http URL needs a loopback host (`localhost`, `127.0.0.1` or `[::1]`), unless the login
+     stored `allowHttp`. Else the error is `insecure-url` with the role `target`.
+  3. If `ctx.allowedHosts` has a list for the issuer of the stored login, the host of `targetUrl`
+     must be on it. Else the error is `host-not-allowed`, with the host and the issuer in
+     `details`. An issuer with no list has no host check.
+- `allowHttp` does not change the host check. A host that is not on the list gets no token, also
+  when the login stored `allowHttp`.
+- An error never holds a user name, a password, a query or a fragment of `targetUrl`.
+- Other errors: `login-required` (no stored login, no refresh token, or the IdP rejected the
+  refresh), `refresh-failed`, `unsupported-version`, `aborted`, `lock-timeout`, `storage-unsafe`
+  and `storage-failed`. The host signal is checked before the refresh request and after the new
+  tokens are stored.
+
+### Allowed hosts
+
+`ctx.allowedHosts` maps an issuer to a list of entries. The issuer match is exact. The host gives
+the list in each call. The token file does not hold it, and the package has no built-in list.
+`login` checks the host of the component URL. `getAccessToken` checks the host of `targetUrl`.
+
+An entry is a host name, an IP address or a bracketed IPv6 address, with an optional `:port`. A
+wildcard is allowed only as a leading `*.`. The package normalizes an entry like the host of a URL: the
+letter case, internationalized names (punycode), IPv6 compression and a trailing dot do not
+matter. An entry that does not parse, or a list that is not an array, matches nothing.
+
+| Entry                 | Matches                                                        | Does not match                  |
+| --------------------- | -------------------------------------------------------------- | ------------------------------- |
+| `oc.example.com`      | `oc.example.com`                                               | `a.oc.example.com`              |
+| `*.example.com`       | `a.example.com`, `a.b.example.com`                             | `example.com`, `badexample.com` |
+| `oc.example.com:8443` | `oc.example.com` on port 8443                                  | `oc.example.com` on port 443    |
+| `*.example.com:443`   | `a.example.com` on port 443, also with no port in an https URL | `a.example.com:8443`            |
+
+- `*.` at the start stands for one or more labels. The match is on a label boundary.
+- A `*` in any other place matches nothing. A wildcard never matches an IP address.
+- An entry with no port matches any port. An entry with a port matches that port only. A URL
+  with no port has the default port of its protocol: 443 for https and 80 for http. A wildcard
+  entry follows the same rule.
+- An empty list allows no host.
 
 ## Errors
 
