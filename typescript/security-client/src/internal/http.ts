@@ -9,7 +9,8 @@ export interface FormAnswer {
   /**
    * Fires on the time limit only. A cancel by the host ends the request until the answer has
    * arrived, and no longer after that. Use this signal for the read of the body, so that a cancel
-   * by the host cannot cut off an answer that holds a rotated refresh token.
+   * by the host cannot cut off an answer that holds a rotated refresh token. A caller that must
+   * not cancel the request at all passes no host signal to {@link postForm}.
    */
   signal: AbortSignal;
 }
@@ -125,9 +126,9 @@ export interface LimitedBody {
 
 async function readChunks(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  signals: readonly (AbortSignal | undefined)[],
+  signal: AbortSignal | undefined,
 ): Promise<LimitedBody> {
-  const fired = () => signals.some((signal) => signal?.aborted === true);
+  const fired = () => signal?.aborted === true;
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -164,14 +165,11 @@ async function readChunks(
  * Read the body up to {@link MAX_BODY_BYTES}. A fired signal cancels the reader, so a stream that
  * ignores the signal cannot hang the call. The function then returns the bytes so far with
  * `cutOff` set, so the caller decides if they are enough. The same holds when the stream fails
- * after `signal` or `alsoCutOff` fired. `alsoCutOff` does not cancel the reader: it only tells
- * the function that a failure of the stream is a cut-off. It throws when the stream fails with no
- * signal fired.
+ * after `signal` fired. It throws when the stream fails with no signal fired.
  */
 export async function readLimitedBody(
   response: Response,
   signal: AbortSignal | undefined,
-  alsoCutOff?: AbortSignal,
 ): Promise<LimitedBody> {
   const declared = Number(response.headers.get("content-length"));
   if (declared > MAX_BODY_BYTES) {
@@ -191,7 +189,7 @@ export async function readLimitedBody(
     if (signal?.aborted) {
       onAbort();
     }
-    return await readChunks(reader, [signal, alsoCutOff]);
+    return await readChunks(reader, signal);
   } finally {
     signal?.removeEventListener("abort", onAbort);
     releaseLoop(response);

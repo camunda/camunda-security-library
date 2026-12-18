@@ -27,7 +27,6 @@ import { chainDump } from "../helpers/dump.ts";
 import {
   fakeFetch,
   jsonResponse,
-  type RecordedCall,
   type Responder,
 } from "../helpers/fake-fetch.ts";
 import {
@@ -687,90 +686,41 @@ describe("getAccessToken: the answer of the IdP", () => {
     assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
   });
 
-  test("a cancel by the host during that read is stored, and the call gives aborted", async () => {
+  test("a fetch that errors the body stream at the time limit still stores the complete answer", async () => {
     const tokenDir = await setup();
-    const controller = new AbortController();
+    // The stream delivers a complete answer, then fails the pending read when the signal fires.
+    const erroring: Responder = (call) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(stream) {
+            stream.enqueue(
+              new TextEncoder().encode(
+                JSON.stringify({
+                  access_token: "access-new",
+                  refresh_token: "refresh-new",
+                  expires_in: 3600,
+                }),
+              ),
+            );
+            call.init?.signal?.addEventListener(
+              "abort",
+              () => stream.error(new Error("stream failed: refresh-new")),
+              { once: true },
+            );
+          },
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
     const { run } = await call(
       tokenDir,
-      neverEnds(() => {
-        setTimeout(() => controller.abort(), 5);
-      }),
-      { signal: controller.signal },
-      { ...FAST, requestTimeoutMs: 60 },
+      erroring,
+      {},
+      { ...FAST, requestTimeoutMs: 30 },
     );
-    assert.strictEqual((await failure(run())).code, "aborted");
+    const error = await failure(run());
+    assert.strictEqual(error.code, "refresh-failed");
+    assert.ok(!JSON.stringify(error).includes("refresh-new"));
     assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
-  });
-
-  describe("a fetch that errors the body stream when the request signal fires", () => {
-    // The stream delivers a complete answer, then fails the pending read when `signalOf` fires. The
-    // package detaches a cancel by the host from the request once the answer has arrived, so the
-    // host test makes the stream watch the signal of the host itself. The pull that follows the
-    // first read starts the event, so the order of the events is fixed.
-    const erroring =
-      (
-        onSecondRead: () => void,
-        signalOf: (call: RecordedCall) => AbortSignal | undefined = (call) =>
-          call.init?.signal ?? undefined,
-      ): Responder =>
-      (call) =>
-        new Response(
-          new ReadableStream<Uint8Array>({
-            start(stream) {
-              stream.enqueue(
-                new TextEncoder().encode(
-                  JSON.stringify({
-                    access_token: "access-new",
-                    refresh_token: "refresh-new",
-                    expires_in: 3600,
-                  }),
-                ),
-              );
-              signalOf(call)?.addEventListener(
-                "abort",
-                () => stream.error(new Error("stream failed: refresh-new")),
-                { once: true },
-              );
-            },
-            pull: onSecondRead,
-          }),
-          { headers: { "content-type": "application/json" } },
-        );
-
-    test("the time limit stores the complete answer, then gives refresh-failed", async () => {
-      const tokenDir = await setup();
-      const { run } = await call(
-        tokenDir,
-        erroring(() => undefined),
-        {},
-        { ...FAST, requestTimeoutMs: 30 },
-      );
-      const error = await failure(run());
-      assert.strictEqual(error.code, "refresh-failed");
-      assert.ok(!JSON.stringify(error).includes("refresh-new"));
-      assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
-    });
-
-    test("a cancel by the host stores the complete answer, then gives aborted", async () => {
-      const tokenDir = await setup();
-      const controller = new AbortController();
-      let reads = 0;
-      const { run } = await call(
-        tokenDir,
-        erroring(
-          () => {
-            reads += 1;
-            if (reads === 2) {
-              controller.abort();
-            }
-          },
-          () => controller.signal,
-        ),
-        { signal: controller.signal },
-      );
-      assert.strictEqual((await failure(run())).code, "aborted");
-      assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
-    });
   });
 
   test("an incomplete answer that never ends is not stored", async () => {
@@ -850,18 +800,33 @@ describe("getAccessToken: the answer of the IdP", () => {
     });
   });
 
-  test("a cancel by the host during the request gives aborted", async () => {
+  test("a cancel by the host during the request does not cancel it, the tokens are stored, then the call gives aborted", async () => {
     const tokenDir = await setup();
     const controller = new AbortController();
-    const hang = ({ init }: { init: RequestInit | undefined }) =>
-      new Promise<Response>((_, reject) => {
-        init?.signal?.addEventListener("abort", () =>
-          reject(init.signal?.reason),
-        );
-        controller.abort();
+    let fetchSignal: AbortSignal | undefined;
+    const answer = ({ init }: { init: RequestInit | undefined }) => {
+      fetchSignal = init?.signal ?? undefined;
+      // The host cancels before the headers arrive.
+      controller.abort();
+      return jsonResponse({
+        access_token: "access-new",
+        refresh_token: "refresh-new",
+        expires_in: 3600,
       });
-    const { run } = await call(tokenDir, hang, { signal: controller.signal });
+    };
+    const { run } = await call(tokenDir, answer, { signal: controller.signal });
     assert.strictEqual((await failure(run())).code, "aborted");
+    assert.strictEqual(fetchSignal?.aborted, false);
+    assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
+  });
+
+  test("a cancel by the host before the send gives aborted and sends no request", async () => {
+    const tokenDir = await setup();
+    const { fake, run } = await call(tokenDir, () => ok(), {
+      signal: AbortSignal.abort(),
+    });
+    assert.strictEqual((await failure(run())).code, "aborted");
+    assert.strictEqual(fake.calls.length, 0);
     assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-old");
   });
 });

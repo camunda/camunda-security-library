@@ -119,6 +119,14 @@ answer or a 429 answer gives `refresh-failed`. A 4xx answer with an OAuth `error
 `refresh-failed`. In each `refresh-failed` case, the stored tokens stay. If a token response has no `expires_in`,
 the package uses the `exp` claim of the access token, or 60 seconds if the token has none.
 
+The host signal (`signal`) is checked before the refresh request is sent and after the new tokens
+are written. In between, it does not cancel the request: only the time limit of the request
+applies. A cancel during a refresh takes effect when the request ends, after at most the time
+limit. The package then stores the tokens of a 2xx answer and fails with `aborted`. This keeps the
+rotated refresh token. One risk stays: if the time limit fires in the same turn as a complete
+answer, the rotated refresh token can be lost. The effect is one extra login, as for a time limit
+just before the headers arrive.
+
 Use `isAuthError`, not `instanceof`. `isAuthError` also works when the ES module build and the
 CommonJS build of the package are both loaded. Before an error crosses a process boundary, such as
 Electron IPC, call `toAuthErrorData(error)`. It gives a plain object with `code`, `message` and

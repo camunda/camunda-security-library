@@ -131,6 +131,8 @@ async function refreshUnderLock(
   }
   emit(ctx, { type: "progress", phase: "refresh" });
   // A request spends the rotating refresh token. Send it only while this process holds the lock.
+  // The host signal is checked before the send and after the write. In between, only the time
+  // limit applies, so a cancel cannot lose the rotated refresh token.
   lock.assertHeld();
   let fresh: RefreshedTokens;
   try {
