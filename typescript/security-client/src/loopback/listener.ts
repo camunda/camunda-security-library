@@ -71,7 +71,14 @@ function readCallback(
   req: IncomingMessage,
   state: string,
 ): CallbackResult | undefined {
-  const url = new URL(req.url ?? "/", `http://${LOOPBACK_ADDRESS}`);
+  let url: URL;
+  try {
+    url = new URL(req.url ?? "/", `http://${LOOPBACK_ADDRESS}`);
+  } catch {
+    // A request target such as `//` is not a URL. Any local process can send one, so it must not
+    // throw out of the request handler.
+    return undefined;
+  }
   if (url.pathname !== CALLBACK_PATH || req.method !== "GET") {
     return undefined;
   }
