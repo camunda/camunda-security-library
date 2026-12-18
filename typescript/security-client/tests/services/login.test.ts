@@ -1852,7 +1852,14 @@ describe("login: the error codes", () => {
   for (const port of [0, -1, 1.5, 70000]) {
     test(`port-unavailable: the stored port ${port} is not a port number, and the other calls ignore it`, async () => {
       const tokenDir = freshTokenDir();
-      await saveLogin({ tokenDir }, loginFile(KEY, { issuer: ISSUER, port }));
+      await saveLogin(
+        { tokenDir },
+        loginFile(KEY, {
+          issuer: ISSUER,
+          acceptedAudiences: [AUDIENCE],
+          port,
+        }),
+      );
       const t = await run(fakeIdp(), { key: KEY }, { tokenDir });
       const error = await rejection(t.call());
       assert.strictEqual(error.code, "port-unavailable");

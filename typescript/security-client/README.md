@@ -211,6 +211,15 @@ uses the stored tokens.
 If a token response has no `expires_in`, the package uses the `exp` claim of the access token,
 or 60 seconds if the token has none.
 
+A refresh runs the same check of the access token as the login: the token must be a JWT, its `iss`
+must equal the issuer of the login, and its `aud` must hold an accepted audience. The check comes
+before the check of the expiry. A change of the IdP can give a token that the login refuses, and
+the refresh must refuse it too. If the check fails, the call gives `token-mismatch` with the same
+reason and details as the login. The IdP may have already rotated the refresh token, so the package
+stores the new refresh token. It never stores or returns the rejected access token. The stored
+access token stays, with an expiry in the past, and the identity stays. Each next call refreshes
+again and fails again, until the user logs in again.
+
 A stored access token is valid while more than a margin is left. The margin is the smaller of
 30 seconds and half of the lifetime of the token. The lifetime is the expiry minus the time that
 the package sent the token request (`obtainedAt` in the token file). A token with a life of 20 seconds is
