@@ -28,6 +28,7 @@ class AuthzResourceEnumParityTest {
   /** The exact supported-permission set each Hub resource type must expose. */
   private static final Map<String, Set<PermissionType>> HUB_TYPE_PERMISSIONS =
       Map.ofEntries(
+          entry("ACCESS_CONTROL", Set.of(PermissionType.ACCESS)),
           entry("BUSINESS_VALUE", Set.of(PermissionType.READ)),
           entry(
               "CATALOG",
