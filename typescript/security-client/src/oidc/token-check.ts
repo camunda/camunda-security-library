@@ -91,7 +91,7 @@ export function checkAccessToken(
       "The audience of the access token holds no audience that the component accepts.",
       {
         reason: "audience-mismatch",
-        accepted: acceptedAudiences,
+        accepted: acceptedAudiences.map(plainText),
         actual: actual.map(plainText),
       },
     );

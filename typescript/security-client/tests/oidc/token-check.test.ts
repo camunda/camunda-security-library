@@ -99,6 +99,31 @@ describe("token check: the claims in the error are for display", () => {
     assert.strictEqual(actual[1], "xy");
   });
 
+  test("each accepted audience is cleaned and bounded in the details", () => {
+    const { details: d } = details({ iss: ISSUER, aud: "other" }, [
+      DIRTY,
+      "ap\ni\u001b[31m",
+    ]);
+    const accepted = (d as { accepted: string[] }).accepted;
+    assert.strictEqual(d.reason, "audience-mismatch");
+    assert.strictEqual(accepted.length, 2);
+    for (const value of accepted) {
+      assert.ok(!/\p{Cc}/u.test(value));
+      assert.ok(value.length <= 200);
+    }
+    assert.strictEqual(accepted[1], "api[31m");
+  });
+
+  test("an accepted audience with a control character still matches the token by its original value", () => {
+    assert.doesNotThrow(() =>
+      checkAccessToken(
+        `${HEAD}.${part({ iss: ISSUER, aud: "ap\ni" })}.c2ln`,
+        ISSUER,
+        ["ap\ni"],
+      ),
+    );
+  });
+
   test("an audience that is accepted still matches when it has no control characters", () => {
     assert.doesNotThrow(() =>
       checkAccessToken(`${HEAD}.${BODY}.c2ln`, ISSUER, ["api"]),
