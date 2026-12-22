@@ -18,12 +18,12 @@
   },
   "$defs": {
     "client": {
-      "description": "One client registration at one issuer. Two entries can have the same issuer. This schema checks the documents that CSL makes. A client that reads a document skips an entry that has no issuer or no client_id, and does not reject the whole document.",
+      "description": "One client registration at one issuer. Two entries can have the same issuer. This schema checks the documents that CSL makes. A client that reads a document skips an entry that has no id, no issuer or no client_id, and does not reject the whole document.",
       "type": "object",
-      "required": ["issuer", "client_id"],
+      "required": ["id", "issuer", "client_id"],
       "properties": {
         "id": {
-          "description": "The ID of the registration in CSL.",
+          "description": "The ID of the registration in CSL. A host selects a client with it.",
           "type": "string"
         },
         "name": {
