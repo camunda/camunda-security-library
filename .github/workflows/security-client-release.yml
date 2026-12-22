@@ -146,9 +146,15 @@ jobs:
           registry-url: https://registry.npmjs.org
           cache: npm
           cache-dependency-path: typescript/security-client/package-lock.json
+      # No lifecycle scripts run in the job that has the publish rights. The package has none
+      # that the build needs: the build is `tsc` and `tsup`.
+      - run: npm ci --ignore-scripts
+      - run: npm run build
       - name: Check the npm version
         run: |
-          # Trusted publishing needs npm 11.5.1 or newer. This is the npm that publishes.
+          # Trusted publishing needs npm 11.5.1 or newer. @semantic-release/npm publishes with
+          # the npm of the package lockfile (node_modules/.bin/npm), not with the npm of
+          # setup-node. The step runs after npm ci and reads that npm.
           node -e '
             const [major, minor, patch] = process.argv[1].split(".").map(Number);
             const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
@@ -156,11 +162,7 @@ jobs:
               console.log("::error::npm " + process.argv[1] + " is too old for trusted publishing.");
               process.exit(1);
             }
-          ' "$(npm --version)"
-      # No lifecycle scripts run in the job that has the publish rights. The package has none
-      # that the build needs: the build is `tsc` and `tsup`.
-      - run: npm ci --ignore-scripts
-      - run: npm run build
+          ' "$(npx --no-install npm --version)"
 
       - name: Release (semantic-release)
         env:
