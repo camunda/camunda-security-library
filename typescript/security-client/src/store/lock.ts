@@ -221,19 +221,15 @@ function dropBreak(path: string, owner: string): void {
 
 /** Remove the lock file. A file that is already gone is not an error. */
 function removeLockFile(path: string, env: ResolvedInternals): Promise<void> {
-  return retryBusy(
-    env,
-    () => {
-      try {
-        unlinkSync(path);
-      } catch (cause) {
-        if (codeOf(cause) !== "ENOENT") {
-          throw cause;
-        }
+  return retryBusy(env, () => {
+    try {
+      unlinkSync(path);
+    } catch (cause) {
+      if (codeOf(cause) !== "ENOENT") {
+        throw cause;
       }
-    },
-    undefined,
-  );
+    }
+  });
 }
 
 /**

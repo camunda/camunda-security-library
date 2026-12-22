@@ -668,6 +668,18 @@ describe("logoutAll", () => {
 });
 
 describe("listLogins", () => {
+  test("an extra top-level key of the file is not listed", async () => {
+    const tokenDir = freshTokenDir();
+    writeRaw(
+      tokenDir,
+      "a",
+      JSON.stringify({ ...loginFile("a"), secretExtra: "leak" }),
+    );
+    const result = await listLoginsWith({}, { tokenDir }, FAST);
+    assert.strictEqual(result.logins.length, 1);
+    assert.ok(!JSON.stringify(result).includes("leak"));
+  });
+
   test("it gives the stored data with no tokens and no endpoints", async () => {
     const tokenDir = freshTokenDir();
     await saveLogin(

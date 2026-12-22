@@ -176,7 +176,8 @@ The file holds all data for later calls:
 - `issParameterSupported`: whether the issuer announces that it sends `iss` in the redirect (`authorization_response_iss_parameter_supported`).
 - The `allowHttp` option and the fixed port, if the host set them.
 - The identity of the user, for display.
-- The tokens.
+- The tokens: the access token, its expiry (`expiresAt`), the refresh token and the ID token.
+- `tokens.obtainedAt`: the time when the package sent the token request that got the tokens, in epoch milliseconds. It is not the time of the answer, so a slow answer never makes a token look valid for too long. The lifetime of the access token is `expiresAt - obtainedAt`. A file of an older version of the package can have no `obtainedAt`. Then the margin is 30 seconds.
 - A schema `version`.
 
 The package owns these authorization request parameters. It never takes them from the discovery document. It drops them from the request parameters of the document, and the list is stable: `response_type`, `client_id`, `redirect_uri`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `response_mode`, `request`, `request_uri` and `prompt`. The default key holds the request parameters after this filter. Thus the list also affects the default key. A change to the list changes default keys, so it is a breaking change.

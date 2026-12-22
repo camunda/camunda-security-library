@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
-import { discoverClient, MAX_BODY_BYTES } from "../src/discovery/index.ts";
+import { discoverClient } from "../src/discovery/index.ts";
 import {
   type AnyAuthError,
   type AuthErrorCode,
   isAuthError,
 } from "../src/errors.ts";
+import { MAX_BODY_BYTES } from "../src/internal/http.ts";
 import {
   fakeFetch,
   jsonResponse,
@@ -53,7 +54,7 @@ const client = (extra: object = {}) => ({
 
 async function discover(
   responder: Responder,
-  input: { url?: string; id?: string } = {},
+  input: { url?: string; discoveryClientId?: string } = {},
   signal?: AbortSignal,
 ) {
   const fake = fakeFetch(responder);
@@ -77,7 +78,7 @@ async function rejection(promise: Promise<unknown>): Promise<AnyAuthError> {
 async function failsWith(
   responder: Responder,
   code: AuthErrorCode,
-  input: { url?: string; id?: string } = {},
+  input: { url?: string; discoveryClientId?: string } = {},
 ): Promise<AnyAuthError> {
   const { promise } = await discover(responder, input);
   const error = await rejection(promise);
@@ -161,7 +162,7 @@ describe("discovery: request", () => {
       jsonResponse(doc([client()]))) as typeof fetch;
     try {
       const result = await discoverClient({ url: URL_OF_COMPONENT }, {});
-      assert.strictEqual(result.client.id, "a");
+      assert.strictEqual(result.client.discoveryClientId, "a");
     } finally {
       globalThis.fetch = original;
     }
@@ -262,7 +263,9 @@ describe("discovery: redirects, body and abort", () => {
       assert.strictEqual(init?.redirect, "error");
       throw cause;
     }, "discovery-failed");
-    assert.strictEqual(error.cause, cause);
+    // Only a safe summary stays. The raw error of a host `fetch` is not kept.
+    assert.notStrictEqual(error.cause, cause);
+    assert.strictEqual((error.cause as Error).message, "TypeError");
   });
 
   const oneMiB = 1024 * 1024;
@@ -273,7 +276,7 @@ describe("discovery: redirects, body and abort", () => {
     const text = padded(oneMiB - 1000);
     assert.ok(text.length < oneMiB);
     const { promise } = await discover(() => new Response(text));
-    assert.strictEqual((await promise).client.id, "a");
+    assert.strictEqual((await promise).client.discoveryClientId, "a");
   });
 
   test("reads a body that starts with a byte-order mark split over two chunks", async () => {
@@ -286,7 +289,7 @@ describe("discovery: redirects, body and abort", () => {
       },
     });
     const { promise } = await discover(() => new Response(body));
-    assert.strictEqual((await promise).client.id, "a");
+    assert.strictEqual((await promise).client.discoveryClientId, "a");
   });
 
   test("discovery-failed for a content-length above the limit, without a read", async () => {
@@ -595,13 +598,15 @@ describe("discovery: errors", () => {
     assert.deepStrictEqual(error.details, { url: DISCOVERY_URL });
   });
 
-  test("discovery-failed for a network error keeps the cause", async () => {
+  test("discovery-failed for a network error keeps a safe cause", async () => {
     const cause = new TypeError("fetch failed");
     const error = await failsWith(() => {
       throw cause;
     }, "discovery-failed");
     assert.deepStrictEqual(error.details, { url: DISCOVERY_URL });
-    assert.strictEqual(error.cause, cause);
+    // Only a safe summary stays. The raw error of a host `fetch` is not kept.
+    assert.notStrictEqual(error.cause, cause);
+    assert.strictEqual((error.cause as Error).message, "TypeError");
   });
 
   for (const status of [500, 503, 401, 403]) {
@@ -680,12 +685,16 @@ describe("discovery: errors", () => {
     assert.deepStrictEqual(error.details, {
       clients: [
         {
-          id: "a",
+          discoveryClientId: "a",
           name: "One",
           issuer: "https://idp.example.com",
           clientId: "cli",
         },
-        { id: "b", issuer: "https://idp.example.com", clientId: "other" },
+        {
+          discoveryClientId: "b",
+          issuer: "https://idp.example.com",
+          clientId: "other",
+        },
       ],
     });
   });
@@ -694,16 +703,18 @@ describe("discovery: errors", () => {
     const error = await failsWith(
       answer(doc([client(), client({ id: "b" })])),
       "client-not-found",
-      { id: "zzz" },
+      { discoveryClientId: "zzz" },
     );
     assert.deepStrictEqual(error.details, {
-      id: "zzz",
+      discoveryClientId: "zzz",
       available: ["a", "b"],
     });
   });
 
   test("client-not-found for one client and a wrong id", async () => {
-    await failsWith(answer(doc([client()])), "client-not-found", { id: "x" });
+    await failsWith(answer(doc([client()])), "client-not-found", {
+      discoveryClientId: "x",
+    });
   });
 
   test("aborted when the signal is aborted before the call", async () => {
@@ -769,7 +780,7 @@ describe("discovery: selection and normalization", () => {
       componentUrl: URL_OF_COMPONENT,
       discoveryUrl: DISCOVERY_URL,
       client: {
-        id: "a",
+        discoveryClientId: "a",
         name: "N",
         issuer: "https://idp.example.com",
         clientId: "cli",
@@ -783,7 +794,7 @@ describe("discovery: selection and normalization", () => {
     const { promise } = await discover(answer(doc([client()])));
     const { client: selected } = await promise;
     assert.deepStrictEqual(selected, {
-      id: "a",
+      discoveryClientId: "a",
       issuer: "https://idp.example.com",
       clientId: "cli",
       authorizationRequest: {},
@@ -792,10 +803,10 @@ describe("discovery: selection and normalization", () => {
     assert.ok(!("name" in selected));
   });
 
-  test("an id selects one of several clients", async () => {
+  test("a discoveryClientId selects one of several clients", async () => {
     const { promise } = await discover(
       answer(doc([client(), client({ id: "b", client_id: "second" })])),
-      { id: "b" },
+      { discoveryClientId: "b" },
     );
     assert.strictEqual((await promise).client.clientId, "second");
   });
@@ -807,7 +818,7 @@ describe("discovery: selection and normalization", () => {
         extra: true,
       }),
     );
-    assert.strictEqual((await promise).client.id, "a");
+    assert.strictEqual((await promise).client.discoveryClientId, "a");
   });
 });
 
@@ -944,7 +955,7 @@ describe("discovery: skip rule", () => {
       const { promise } = await discover(
         answer(doc([entry, client({ id: "good" })])),
       );
-      assert.strictEqual((await promise).client.id, "good");
+      assert.strictEqual((await promise).client.discoveryClientId, "good");
     });
 
     test(`gives no-clients when the only entry has ${name}`, async () => {
@@ -990,11 +1001,11 @@ describe("discovery: skip rule", () => {
         /secret/,
       );
       await failsWith(answer(doc([bad, client()])), "client-not-found", {
-        id: "bad",
+        discoveryClientId: "bad",
       });
       assert.strictEqual(
         (await (await discover(answer(doc([bad, client()])))).promise).client
-          .id,
+          .discoveryClientId,
         "a",
       );
     });
@@ -1004,13 +1015,16 @@ describe("discovery: skip rule", () => {
     const { promise } = await discover(
       answer(doc([{ issuer: "https://i", client_id: "c" }, client()])),
     );
-    assert.strictEqual((await promise).client.id, "a");
+    assert.strictEqual((await promise).client.discoveryClientId, "a");
     const error = await failsWith(
       answer(doc([{ issuer: "https://i", client_id: "c" }, client()])),
       "client-not-found",
-      { id: "x" },
+      { discoveryClientId: "x" },
     );
-    assert.deepStrictEqual(error.details, { id: "x", available: ["a"] });
+    assert.deepStrictEqual(error.details, {
+      discoveryClientId: "x",
+      available: ["a"],
+    });
   });
 
   test("an unsafe issuer never appears in multiple-clients details", async () => {
@@ -1026,7 +1040,9 @@ describe("discovery: skip rule", () => {
     );
     assert.doesNotMatch(JSON.stringify(error.details), /secret/);
     assert.deepStrictEqual(
-      (error.details as { clients: { id: string }[] }).clients.map((c) => c.id),
+      (
+        error.details as { clients: { discoveryClientId: string }[] }
+      ).clients.map((c) => c.discoveryClientId),
       ["a", "c"],
     );
   });
@@ -1193,18 +1209,20 @@ describe("discovery: the examples of the schema", () => {
       if (ids.length > 1) {
         const error = await failsWith(answer(body), "multiple-clients");
         assert.deepStrictEqual(
-          (error.details as { clients: { id: string }[] }).clients.map(
-            (c) => c.id,
-          ),
+          (
+            error.details as { clients: { discoveryClientId: string }[] }
+          ).clients.map((c) => c.discoveryClientId),
           ids,
         );
       }
       for (const id of ids) {
-        const { promise } = await discover(answer(body), { id });
+        const { promise } = await discover(answer(body), {
+          discoveryClientId: id,
+        });
         const { client: selected } = await promise;
         const source =
           body.clients.find((c) => c.id === id) ?? assert.fail(`no ${id}`);
-        assert.strictEqual(selected.id, source.id);
+        assert.strictEqual(selected.discoveryClientId, source.id);
         assert.strictEqual(selected.name, source.name);
         assert.strictEqual(selected.issuer, source.issuer);
         assert.strictEqual(selected.clientId, source.client_id);
@@ -1220,9 +1238,9 @@ describe("discovery: the examples of the schema", () => {
     });
   }
 
-  test("a single-client example needs no id", async () => {
+  test("a single-client example needs no discoveryClientId", async () => {
     const { promise } = await discover(answer(example("public-client")));
-    assert.strictEqual((await promise).client.id, "oidc");
+    assert.strictEqual((await promise).client.discoveryClientId, "oidc");
   });
 });
 

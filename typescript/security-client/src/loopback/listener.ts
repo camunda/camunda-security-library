@@ -24,8 +24,8 @@ import {
   successPage,
 } from "./pages.ts";
 
-export const LOOPBACK_ADDRESS = "127.0.0.1";
-export const CALLBACK_PATH = "/callback";
+const LOOPBACK_ADDRESS = "127.0.0.1";
+const CALLBACK_PATH = "/callback";
 /** The ports of the built-in range. They have no IANA assignment and are outside the ephemeral ranges. */
 export const DEFAULT_PORTS: readonly number[] = [
   28160, 28161, 28162, 28163, 28164,
@@ -100,10 +100,8 @@ type Read = CallbackResult | "not-found" | "bad-state" | "no-code";
 
 /** Read the callback. */
 function readCallback(req: IncomingMessage, state: string): Read {
-  let url: URL;
-  try {
-    url = new URL(req.url ?? "/", `http://${LOOPBACK_ADDRESS}`);
-  } catch {
+  const url = URL.parse(req.url ?? "/", `http://${LOOPBACK_ADDRESS}`);
+  if (url === null) {
     // A request target such as `//` is not a URL. Any local process can send one, so it must not
     // throw out of the request handler.
     return "not-found";
@@ -179,10 +177,8 @@ export async function startListener(
   state: string,
   makeServer: (handler: RequestListener) => Server = createServer,
 ): Promise<LoopbackListener | undefined> {
-  let settle!: (result: CallbackResult) => void;
-  const result = new Promise<CallbackResult>((resolve) => {
-    settle = resolve;
-  });
+  const { promise: result, resolve: settle } =
+    Promise.withResolvers<CallbackResult>();
   let accepted = false;
   /** The answer to the accepted callback of a code. It waits for the outcome of the login. */
   let held: ServerResponse | undefined;

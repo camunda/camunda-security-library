@@ -7,7 +7,7 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
   "[::1]",
 ]);
 
-export const isLoopbackHost = (hostname: string): boolean =>
+const isLoopbackHost = (hostname: string): boolean =>
   LOOPBACK_HOSTS.has(hostname.toLowerCase());
 
 /**
@@ -20,10 +20,8 @@ export function assertSecureUrl(
   role: "component" | "issuer" | "target",
   allowHttp: boolean,
 ): void {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
+  const url = URL.parse(value);
+  if (url === null) {
     return;
   }
   if (url.protocol !== "http:" || allowHttp || isLoopbackHost(url.hostname)) {
@@ -42,12 +40,8 @@ export function isHttpUrl(value: unknown): value is string {
   if (typeof value !== "string") {
     return false;
   }
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
+  const protocol = URL.parse(value)?.protocol;
+  return protocol === "https:" || protocol === "http:";
 }
 
 /**
