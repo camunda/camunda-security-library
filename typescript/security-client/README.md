@@ -436,8 +436,9 @@ To start 1.0.0, change the last release rule in `release.config.mjs` and remove 
 Start the workflow by hand (Actions, `security-client-release`, Run workflow). The input `dry-run`
 is on by default. A dry run runs the job `test`. Then it runs semantic-release with `--dry-run`,
 and prints the next version and the release notes. It needs no npm login, it uses no environment,
-and it creates no tag and no npm version. It can start from any branch. A real release runs only
-from `main`.
+and it creates no tag and no npm version. It can start from any branch. The config reads the
+branch name from `GITHUB_REF_NAME`, and it keeps the channel of the input `kind`. A real release
+runs only from `main`.
 
 ### Security
 

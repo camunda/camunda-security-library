@@ -3,6 +3,9 @@
 // only pushes the tag security-client-v<version> and publishes the package to npm.
 
 // The workflow sets SECURITY_CLIENT_CHANNEL from the input "kind" of the run. The branch is main.
+// A dry run can start from any branch, so there the branch is GITHUB_REF_NAME (Actions sets it),
+// or main if it is not set. The channel rule below is the same for every branch name. Do not
+// replace the branches with the option --branches of semantic-release: it drops the channel.
 // "alpha" publishes to the npm dist-tag "alpha". "latest" publishes to the dist-tag "latest" (the
 // default channel of semantic-release, so no channel is set). The versions are plain 0.x.y in
 // both cases: semantic-release takes the last version from the tags of the branch, whatever the
@@ -15,7 +18,8 @@ if (kind !== "alpha" && kind !== "latest") {
     `SECURITY_CLIENT_CHANNEL must be "alpha" or "latest", not "${kind}".`,
   );
 }
-const branch = kind === "alpha" ? { name: "main", channel: "alpha" } : "main";
+const name = (dryRun && process.env.GITHUB_REF_NAME) || "main";
+const branch = kind === "alpha" ? { name, channel: "alpha" } : name;
 
 // A breaking change has "!" in the header, for example "feat(security-client)!: ...". The
 // header of a squash-merged commit is the title of the pull request.

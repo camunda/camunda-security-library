@@ -110,7 +110,7 @@ jobs:
       - name: Print the next version and the release notes
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: npx semantic-release --dry-run --no-ci --branches "$GITHUB_REF_NAME"
+        run: npx semantic-release --dry-run --no-ci
 
   release:
     name: Release to npm
