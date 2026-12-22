@@ -41,10 +41,17 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@semantic-release/commit-analyzer": "13.0.1",
+    "@semantic-release/npm": "13.2.0",
+    "@semantic-release/release-notes-generator": "14.1.1",
     "@types/node": "^22.20.8",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
+    "semantic-release": "25.0.9",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

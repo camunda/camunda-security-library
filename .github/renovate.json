@@ -44,10 +44,32 @@
       "allowedVersions": "<23"
     },
     {
-      "description": "Automerge patch/pin/digest updates that pass CI. Minor and major updates always require human review.",
+      "description": "Automerge patch/pin/digest updates that pass CI. Minor and major updates always require human review. The rule skips semantic-release and its plugins, so they get neither automerge nor the automerge label (the auto-approve workflow acts on that label).",
+      "matchPackageNames": ["!semantic-release", "!/^@semantic-release\\//"],
       "matchUpdateTypes": ["patch", "pin", "digest"],
       "automerge": true,
       "addLabels": ["automerge"]
+    },
+    {
+      "description": "Never automerge semantic-release and its plugins for the security client, because a change of the release tool needs a human check.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["typescript/security-client/package.json"],
+      "matchPackageNames": ["semantic-release", "/^@semantic-release\\//"],
+      "automerge": false
+    },
+    {
+      "description": "Hold semantic-release at 25.x for the security client (Node.js 26.13 or newer is needed from 26).",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["typescript/security-client/package.json"],
+      "matchPackageNames": ["semantic-release"],
+      "allowedVersions": "<26"
+    },
+    {
+      "description": "Hold @semantic-release/npm at 13.x for the security client (Node.js 26.13 or newer is needed from 14).",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["typescript/security-client/package.json"],
+      "matchPackageNames": ["@semantic-release/npm"],
+      "allowedVersions": "<14"
     },
     {
       "description": "Skip non-major updates for the renovate bot image used by renovatelint — it is a lint-only container and the frequent minor/patch/digest churn is pure review noise. Major bumps still surface so we don't drift indefinitely.",

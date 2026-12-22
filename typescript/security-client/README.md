@@ -371,6 +371,121 @@ Windows if it changes one of these files, or if it has the label `ci:full-matrix
 A push to `main` runs all three systems if it changes the package, `schemas/camunda-auth/` or the
 workflow file. A manual run always runs all three systems.
 
+## Release
+
+The workflow `.github/workflows/security-client-release.yml` publishes the package to npm. It is
+separate from the Maven release. It does not change the Maven release.
+
+How a release happens:
+
+1. A pull request that changes this directory merges into `main`. The repository squash-merges, so
+   the title of the pull request becomes the commit header.
+2. A maintainer starts the workflow by hand (Actions, `security-client-release`, Run workflow, branch
+   `main`). Nothing starts it on a push. The workflow takes two inputs (see "Alpha and latest").
+   For a real release, set `dry-run` off.
+3. The job `test` runs the lint, the build, the unit tests and the integration test (Keycloak in
+   Docker) on the commit of `main` that started the run. The job `release` waits for it and
+   releases that commit. If `main` moved in the meantime, the job stops and releases nothing: start
+   the workflow again.
+4. semantic-release reads the commits since the last release tag. It uses only the commits that
+   change a file in this directory. A commit that changes only Java code has no effect.
+5. The type in the header sets the version change: `feat` raises the minor version, and `fix`,
+   `perf` and `revert` raise the patch version. A breaking change (`!` before the colon, as in
+   `feat(security-client)!: ...`, or a `BREAKING CHANGE:` footer) also raises the minor version,
+   because the version stays 0.x. Other types (`chore`, `docs`, `test`, `ci` and so on) make no
+   release. If no commit is due, the run publishes nothing.
+6. If a release is due, the job `release` builds the package, pushes the tag and publishes the
+   package with provenance. It commits nothing to `main`, so there is no `CHANGELOG.md`. It makes
+   no GitHub release and keeps no release notes. To see the notes of the next release, start a
+   dry run: it prints them in the log of the run.
+
+The tag has the format `security-client-v<version>`, for example `security-client-v0.1.0`. The
+Maven release tags are plain versions (`1.2.3`). The two formats do not conflict. The Maven
+workflow reads only tags of the form `<number>.<number>.<number>`.
+
+The package has its own version. It starts at 0.x. semantic-release starts a new package at 1.0.0,
+so a seed tag `security-client-v0.0.0` is needed (see "One-time setup"). If the seed tag is
+missing, the release stops with an error before it makes a tag or a package.
+
+### Alpha and latest
+
+The input `kind` of the workflow selects the npm dist-tag:
+
+- `alpha` (default) publishes to the dist-tag `alpha`. Install it with
+  `npm install @camunda8/security-client@alpha`.
+- `latest` publishes to the dist-tag `latest`. This is the default for
+  `npm install @camunda8/security-client`.
+
+The versions are plain (0.x.y) in both cases, not prerelease versions (0.x.y-alpha.n). The workflow
+passes `kind` to `release.config.mjs` in the variable `SECURITY_CLIENT_CHANNEL`. semantic-release
+reads the last version from the tags, whatever the dist-tag. So an alpha release followed by a
+`latest` release raises the version as usual.
+
+A run publishes only if a commit is due. To put a version that is already on `alpha` on `latest`
+without a new commit, a person with npm admin rights runs this command:
+
+```
+npm dist-tag add @camunda8/security-client@<version> latest
+```
+
+To start 1.0.0, change the last release rule in `release.config.mjs` and remove the guard
+`verifyRelease` in `release/package-commits.mjs`.
+
+### Dry run
+
+Start the workflow by hand (Actions, `security-client-release`, Run workflow). The input `dry-run`
+is on by default. A dry run runs the job `test`. Then it runs semantic-release with `--dry-run`,
+and prints the next version and the release notes. It needs no npm login, it uses no environment,
+and it creates no tag and no npm version. It can start from any branch. The config reads the
+branch name from `GITHUB_REF_NAME`, and it keeps the channel of the input `kind`. A real release
+runs only from `main`.
+
+### Security
+
+- The workflow has no `NPM_TOKEN`. It logs in to npm with its GitHub OIDC token (npm trusted
+  publishing). The job `release` has the permissions `contents: write` (the tag) and
+  `id-token: write`. It runs in the GitHub environment `npm-release`. It runs `npm ci` with
+  `--ignore-scripts`. npm writes the provenance statement.
+- The job `test` has only `contents: read`.
+- The workflow does not run for a pull request or in a fork.
+- One real release runs at a time. A second run waits. A run that publishes is never cancelled.
+  A dry run has its own queue.
+
+### One-time setup (outside the workflow)
+
+A maintainer, a repository admin and the npm admin must do these steps. The workflow cannot do
+them.
+
+1. Maintainer: push the seed tag `security-client-v0.0.0`. It is a lightweight tag (no note) on the
+   commit before the first commit of the package. Use a user that may create tags.
+
+   ```
+   first=$(git log --diff-filter=A --format=%H -- typescript/security-client/package.json | tail -n 1)
+   git tag security-client-v0.0.0 "$first^"
+   git push origin security-client-v0.0.0
+   ```
+
+2. Repository admin: create the GitHub environment `npm-release` (Settings, Environments). Set the
+   deployment branches to "Selected branches" with the rule `main`. Reviewers are optional.
+3. npm admin of `@camunda8`: publish a placeholder version by hand, because a trusted publisher
+   needs a package that exists. Then deprecate it. npm sets the dist-tag `latest` on the first
+   publish, so a later `latest` release or the command in "Alpha and latest" sets it.
+
+   ```
+   npm publish --access public --tag init
+   npm deprecate @camunda8/security-client@0.0.0-init "Placeholder for trusted publishing. Do not use."
+   ```
+
+   The placeholder needs the version `0.0.0-init` in its `package.json` (use a temporary folder
+   with only that file and a `LICENSE`).
+4. npm admin: on npmjs.com, open the package, then Settings, then Trusted Publisher. Choose GitHub
+   Actions and enter: organization or user `camunda`, repository `camunda-security-library`,
+   workflow filename `security-client-release.yml`, environment `npm-release`.
+5. Optional: set "Require two-factor authentication and disallow tokens" for the package.
+
+The workflow file name and the environment name are part of the trusted publisher. A rename needs
+a change on npmjs.com.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE). The rest of the repository uses the Camunda License
