@@ -899,6 +899,38 @@ describe("discovery: skip rule", () => {
       "an issuer with a tab inside",
       { id: "x", issuer: "https://idp.\texample.com", client_id: "c" },
     ],
+    [
+      "an issuer with a backslash",
+      { id: "x", issuer: "https://idp.example.com\\realm", client_id: "c" },
+    ],
+    [
+      "an issuer with a backslash before an at sign",
+      { id: "x", issuer: "https://evil.com\\@idp.example.com", client_id: "c" },
+    ],
+    [
+      "an issuer with an uppercase host",
+      { id: "x", issuer: "https://IDP.example.com/x", client_id: "c" },
+    ],
+    [
+      "an issuer with the default https port",
+      { id: "x", issuer: "https://idp.example.com:443/x", client_id: "c" },
+    ],
+    [
+      "an issuer with the default http port",
+      { id: "x", issuer: "http://idp.example.com:80/x", client_id: "c" },
+    ],
+    [
+      "an issuer with dot segments",
+      { id: "x", issuer: "https://idp.example.com/a/../b", client_id: "c" },
+    ],
+    [
+      "an issuer with a Unicode host",
+      { id: "x", issuer: "https://bücher.example/x", client_id: "c" },
+    ],
+    [
+      "an issuer with an unencoded space in the path",
+      { id: "x", issuer: "https://idp.example.com/a b", client_id: "c" },
+    ],
     ...invisibleIssuers(),
     ["a null entry", null],
     ["a string entry", "x"],
@@ -915,6 +947,26 @@ describe("discovery: skip rule", () => {
 
     test(`gives no-clients when the only entry has ${name}`, async () => {
       await failsWith(answer(doc([entry])), "no-clients");
+    });
+  }
+
+  const normalizedIssuers = [
+    "https://host/realms/x",
+    "https://tenant.auth0.com/",
+    "https://tenant.auth0.com",
+    "https://login.microsoftonline.com/0f0b8d1e-3c1a-4d5b-9a6e-1c2d3e4f5a6b/v2.0",
+    "https://sts.windows.net/0f0b8d1e-3c1a-4d5b-9a6e-1c2d3e4f5a6b/",
+    "https://x.okta.com/oauth2/default",
+    "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_abc",
+    "https://accounts.google.com",
+    "http://localhost:8080/realms/x",
+    "http://[::1]:8080/x",
+    "https://idp.example.com/realms/My%20Realm",
+  ];
+  for (const issuer of normalizedIssuers) {
+    test(`keeps an entry with the normalized issuer ${issuer}`, async () => {
+      const { promise } = await discover(answer(doc([client({ issuer })])));
+      assert.strictEqual((await promise).client.issuer, issuer);
     });
   }
 

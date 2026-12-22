@@ -77,39 +77,20 @@ function readAuthorizationRequest(value: unknown): RequestParameters {
 }
 
 /**
- * Characters that `new URL` strips or percent-encodes, but that stay in the original string: the
- * ASCII control characters and space, DEL, the C1 controls, the zero width characters, the line and
- * paragraph separators, the bidirectional marks, embeddings, overrides and isolates, and the byte
- * order mark.
- */
-const UNSAFE_URL_CHARACTERS =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are the point.
-  /[\u0000-\u0020\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
-
-/**
- * An issuer is safe when it is an http(s) URL with no user name, no password, no query, no
- * fragment, and no space, control character or invisible direction character. The check only
- * decides if the entry is usable. The issuer string itself stays as it is.
+ * An issuer is safe only when it equals its own normalized URL form without a query or fragment.
+ * The normalized form of an http(s) URL is printable ASCII. So a kept issuer cannot carry a hidden
+ * character, a user name, a password, a default port, an upper case host or a dot segment. The
+ * issuer must also match the `issuer` of the identity provider exactly, so a string that the
+ * provider would never send is no loss. The check only decides if the entry is usable. The issuer
+ * string itself stays as it is.
  */
 function isSafeIssuer(issuer: string): boolean {
-  // Such a character could reach a log or an error detail, so the entry is skipped.
-  if (UNSAFE_URL_CHARACTERS.test(issuer)) {
+  const url = URL.parse(issuer);
+  if (url === null || (url.protocol !== "https:" && url.protocol !== "http:")) {
     return false;
   }
-  let url: URL;
-  try {
-    url = new URL(issuer);
-  } catch {
-    return false;
-  }
-  return (
-    (url.protocol === "http:" || url.protocol === "https:") &&
-    url.username === "" &&
-    url.password === "" &&
-    url.search === "" &&
-    url.hash === "" &&
-    !/[?#]/.test(issuer)
-  );
+  const plain = `${url.origin}${url.pathname}`;
+  return issuer === plain || (url.pathname === "/" && `${issuer}/` === plain);
 }
 
 /** Read one entry. Returns `undefined` for an entry that the client skips. */
