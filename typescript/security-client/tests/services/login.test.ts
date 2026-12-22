@@ -1557,6 +1557,25 @@ describe("login: the error codes", () => {
     );
   });
 
+  test("allowHttp does not skip the host check: host-not-allowed, with no browser and no token request", async () => {
+    const issuer = "http://idp.example.com/realms/csl";
+    const fake = fakeIdp();
+    fake.answers.discovery = () => jsonResponse(discoveryDocument({ issuer }));
+    const t = await run(
+      fake,
+      { url: "http://oc.example.com", key: KEY, allowHttp: true },
+      { ctx: { allowedHosts: { [issuer]: ["other.example.com"] } } },
+    );
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "host-not-allowed");
+    assert.deepStrictEqual(error.details, { host: "oc.example.com", issuer });
+    assert.strictEqual(t.opened.length, 0);
+    assert.ok(!t.events.some((e) => e.type === "login-url"));
+    assert.ok(
+      !fake.calls.some((c) => new URL(c.url).pathname.endsWith("/token")),
+    );
+  });
+
   test("allowedHosts with no entry for the issuer gives host-not-allowed, with no browser and no token request", async () => {
     const fake = fakeIdp();
     const t = await run(fake, undefined, {
