@@ -3,6 +3,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -625,5 +626,51 @@ describe("lock: a directory that the user cannot write to (Windows rules)", () =
     mkdirSync(dir);
     writeFileSync(join(dir, "a.lock"), "x");
     assert.strictEqual(tryCreate(join(dir, "a.lock"), "win32"), undefined);
+  });
+
+  const denied = (code: string): NodeJS.ErrnoException =>
+    Object.assign(new Error(code), { code });
+
+  /** An `open` that fails with the given errors one after the other, then really opens. */
+  const failing = (errors: NodeJS.ErrnoException[]) => {
+    let calls = 0;
+    const open = ((...args: Parameters<typeof openSync>) => {
+      const error = errors[calls++];
+      if (error) throw error;
+      return openSync(...args);
+    }) as typeof openSync;
+    return { open, calls: () => calls };
+  };
+
+  test("a denied create of a missing file is tried again and takes the lock", () => {
+    const dir = freshTokenDir();
+    mkdirSync(dir);
+    const fake = failing([denied("EPERM")]);
+    const owner = tryCreate(join(dir, "a.lock"), "win32", fake.open);
+    assert.strictEqual(typeof owner, "string");
+    assert.strictEqual(fake.calls(), 2);
+    assert.strictEqual(readFileSync(join(dir, "a.lock"), "utf8"), owner);
+  });
+
+  test("a create that is denied twice for a missing file gives storage-failed", () => {
+    const dir = freshTokenDir();
+    mkdirSync(dir);
+    const fake = failing([denied("EPERM"), denied("EACCES")]);
+    assert.throws(
+      () => tryCreate(join(dir, "a.lock"), "win32", fake.open),
+      (e) => isAuthError(e) && e.code === "storage-failed",
+    );
+    assert.strictEqual(fake.calls(), 2);
+  });
+
+  test("a retry that finds the lock file keeps the wait", () => {
+    const dir = freshTokenDir();
+    mkdirSync(dir);
+    const fake = failing([denied("EPERM"), denied("EEXIST")]);
+    assert.strictEqual(
+      tryCreate(join(dir, "a.lock"), "win32", fake.open),
+      undefined,
+    );
+    assert.strictEqual(fake.calls(), 2);
   });
 });

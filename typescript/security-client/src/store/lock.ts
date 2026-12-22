@@ -99,22 +99,56 @@ function isMissing(path: string): boolean {
   }
 }
 
-/** @returns the owner ID of the new lock, or `undefined` when the lock exists. */
-export function tryCreate(path: string, platform: string): string | undefined {
-  const owner = randomUUID();
-  let fd: number;
-  try {
-    fd = openSync(
-      path,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
-      0o600,
-    );
-  } catch (cause) {
-    const denied = codeOf(cause) === "EPERM" || codeOf(cause) === "EACCES";
-    if (isTaken(cause, platform) && !(denied && isMissing(path))) {
-      return undefined;
+type OpenFile = typeof openSync;
+
+/**
+ * Create the lock file exclusively. On Windows, a lock file that the holder deletes while another
+ * process has it open stays "delete pending", and the create fails with EPERM. The last handle can
+ * close before the check, so the file is then missing, but only just. Thus a denied create of a
+ * missing file is tried once more. A second denial of a missing file is a real error.
+ *
+ * @returns the file descriptor, or `undefined` when the lock exists.
+ */
+function openExclusive(
+  path: string,
+  platform: string,
+  open: OpenFile,
+): number | undefined {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return open(
+        path,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+        0o600,
+      );
+    } catch (cause) {
+      const denied = codeOf(cause) === "EPERM" || codeOf(cause) === "EACCES";
+      if (!isTaken(cause, platform)) {
+        throw failed(path, "write", cause);
+      }
+      if (!(denied && isMissing(path))) {
+        return undefined;
+      }
+      if (attempt > 0) {
+        throw failed(path, "write", cause);
+      }
     }
-    throw failed(path, "write", cause);
+  }
+}
+
+/**
+ * @param open the function that creates the file. Only tests change it.
+ * @returns the owner ID of the new lock, or `undefined` when the lock exists.
+ */
+export function tryCreate(
+  path: string,
+  platform: string,
+  open: OpenFile = openSync,
+): string | undefined {
+  const owner = randomUUID();
+  const fd = openExclusive(path, platform, open);
+  if (fd === undefined) {
+    return undefined;
   }
   try {
     writeFileSync(fd, owner);
