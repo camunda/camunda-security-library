@@ -3,6 +3,7 @@
  * ADR-0060, decision D4. The stored login of a key changes only after the new token passes the
  * check.
  */
+import type { RequestListener, Server } from "node:http";
 import type { AuthContext } from "../context.ts";
 import { discoverClient } from "../discovery/index.ts";
 import { AuthError } from "../errors.ts";
@@ -46,6 +47,8 @@ export interface LoginInternals extends StoreInternals {
   loginTimeoutMs?: number;
   /** The ports that the listener tries. The default is the built-in range. */
   ports?: readonly number[];
+  /** Makes the HTTP server of the listener. A test uses it to make the server fail. */
+  createServer?: (handler: RequestListener) => Server;
 }
 
 type LoginContext = AuthContext;
@@ -313,7 +316,7 @@ function waitForCallback(
       signal?.addEventListener("abort", onAbort, { once: true });
     }
   });
-  return Promise.race([listener.result, stop]).finally(() => {
+  return Promise.race([listener.result, listener.failure, stop]).finally(() => {
     clearTimeout(timer);
     if (onAbort) {
       signal?.removeEventListener("abort", onAbort);
@@ -330,7 +333,7 @@ async function startOrFail(
     target.port === undefined
       ? (internals?.ports ?? DEFAULT_PORTS)
       : [target.port];
-  const listener = await startListener(ports, state);
+  const listener = await startListener(ports, state, internals?.createServer);
   if (listener === undefined) {
     throw new AuthError(
       "port-unavailable",

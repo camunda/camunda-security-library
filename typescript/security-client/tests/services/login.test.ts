@@ -430,6 +430,25 @@ describe("login: the browser login", () => {
     }
   });
 
+  test("a server error after the bind ends the login with port-unavailable and closes the server", async () => {
+    let server: Server | undefined;
+    const t = await run(fakeIdp(), undefined, {
+      internals: {
+        createServer: (handler) => {
+          server = createServer(handler);
+          return server;
+        },
+      },
+      // The browser does not call back. The server fails while the login waits.
+      browser: async () => {
+        server?.emit("error", new Error("accept failed"));
+      },
+    });
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "port-unavailable");
+    assert.strictEqual(server?.listening, false);
+  });
+
   test("login({ key }) uses the stored data and sends no discovery request", async () => {
     const fake = fakeIdp();
     const tokenDir = freshTokenDir();

@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { request } from "node:http";
+import { createServer, request, type Server } from "node:http";
 import { connect } from "node:net";
 import { describe, test } from "node:test";
 import { startListener } from "../../src/loopback/listener.ts";
@@ -22,6 +22,27 @@ function rawRequest(port: number, target: string): Promise<string> {
 }
 
 describe("loopback listener", { timeout: 10_000 }, () => {
+  test("a server error after the bind rejects failure, closes the server and does not throw", async () => {
+    let server: Server | undefined;
+    const listener = await startListener([0], STATE, (handler) => {
+      server = createServer(handler);
+      return server;
+    });
+    assert.ok(listener && server);
+    const uncaught: unknown[] = [];
+    const record = (e: unknown) => uncaught.push(e);
+    process.on("uncaughtException", record);
+    try {
+      server.emit("error", new Error("accept failed"));
+      await assert.rejects(listener.failure, { code: "port-unavailable" });
+      assert.strictEqual(server.listening, false);
+      assert.deepStrictEqual(uncaught, []);
+    } finally {
+      process.off("uncaughtException", record);
+      await listener.close();
+    }
+  });
+
   test("a request target that is not a URL gets 404 and the login goes on", async () => {
     const listener = await startListener([0], STATE);
     assert.ok(listener);

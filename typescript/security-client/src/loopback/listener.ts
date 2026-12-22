@@ -7,9 +7,11 @@ import { timingSafeEqual } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
+  type RequestListener,
   type Server,
   type ServerResponse,
 } from "node:http";
+import { AuthError } from "../errors.ts";
 import { plainText } from "../internal/plain.ts";
 import { oauthErrorOf } from "../oidc/oauth-error.ts";
 import { ERROR_PAGE, NOT_FOUND_PAGE, SUCCESS_PAGE } from "./pages.ts";
@@ -31,6 +33,12 @@ export interface LoopbackListener {
   redirectUri: string;
   /** Settles once, with the first callback that has the right `state`. It never rejects. */
   result: Promise<CallbackResult>;
+  /**
+   * Rejects once with `port-unavailable` when the server fails after the bind, for example when
+   * `accept` fails because the process has no free file descriptor. The listener closes itself
+   * then. The login must wait on this promise too, or the error would end the host process.
+   */
+  failure: Promise<never>;
   /**
    * Answers the browser that sent the accepted callback: the success page or the error page. The
    * listener holds that answer until the login knows the outcome. It does nothing after the first
@@ -126,6 +134,7 @@ function listen(server: Server, port: number): Promise<boolean> {
 export async function startListener(
   ports: readonly number[],
   state: string,
+  makeServer: (handler: RequestListener) => Server = createServer,
 ): Promise<LoopbackListener | undefined> {
   let settle!: (result: CallbackResult) => void;
   const result = new Promise<CallbackResult>((resolve) => {
@@ -166,13 +175,33 @@ export async function startListener(
     });
   };
   for (const port of ports) {
-    const server = createServer(handler);
+    const server = makeServer(handler);
     if (await listen(server, port)) {
       const address = server.address();
       const bound =
         typeof address === "object" && address ? address.port : port;
+      let fail!: (error: AuthError<"port-unavailable">) => void;
+      const failure = new Promise<never>((_, reject) => {
+        fail = reject;
+      });
+      // The login can end before it reads `failure`. That is not an unhandled rejection.
+      failure.catch(() => undefined);
+      // The bind removed the listener of `listen`. A server without an `error` listener would
+      // end the process on the first error.
+      server.on("error", () => {
+        fail(
+          new AuthError(
+            "port-unavailable",
+            "The loopback listener failed after it started.",
+            { ports: [bound] },
+          ),
+        );
+        server.close();
+        server.closeAllConnections();
+      });
       return {
         port: bound,
+        failure,
         redirectUri: `http://${LOOPBACK_ADDRESS}:${bound}${CALLBACK_PATH}`,
         result,
         respond: answer,
