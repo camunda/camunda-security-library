@@ -814,7 +814,8 @@ describe("discovery: skip rule", () => {
   const invisibleGroups: [string, number[]][] = [
     ["a C1 control", [0x80, 0x85, 0x9f]],
     ["a line or paragraph separator", [0x2028, 0x2029]],
-    ["a bidirectional mark", [0x200e, 0x200f]],
+    ["a bidirectional mark", [0x200e, 0x200f, 0x061c]],
+    ["a zero width character", [0x200b, 0x200c, 0x200d, 0xfeff]],
     [
       "a bidirectional embedding or override",
       [0x202a, 0x202b, 0x202c, 0x202d, 0x202e],
