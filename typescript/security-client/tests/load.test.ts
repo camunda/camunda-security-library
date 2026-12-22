@@ -1,10 +1,17 @@
 /**
  * Load test: pack the package, install the tarball in a temporary project, and load it from
- * CommonJS and from an ES module. This catches a broken `exports` map or a missing file.
+ * CommonJS and from an ES module. This catches a broken `exports` map or a missing file. It also
+ * checks that the tarball holds each file that `package.json` names, such as the type files.
  */
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -14,6 +21,7 @@ import { PACKAGE_DIR } from "./helpers/paths.ts";
 describe("packed package", () => {
   let work = "";
   let project = "";
+  let packedFiles: string[] = [];
 
   before(() => {
     work = mkdtempSync(join(tmpdir(), "security-client-load-"));
@@ -31,6 +39,7 @@ describe("packed package", () => {
         PACKAGE_DIR,
       ),
     );
+    packedFiles = packed[0].files.map((f: { path: string }) => f.path);
     npm(
       ["install", "--no-audit", "--no-fund", join(packDir, packed[0].filename)],
       project,
@@ -47,6 +56,34 @@ describe("packed package", () => {
       .trim()
       .split(/\r?\n/)
       .map((l) => l.replace(/\\/g, "/"));
+
+  /** Every file path in a `package.json` value, such as the targets in the `exports` map. */
+  const filePaths = (value: unknown): string[] => {
+    if (typeof value === "string") return value.startsWith("./") ? [value] : [];
+    if (value && typeof value === "object")
+      return Object.values(value).flatMap(filePaths);
+    return [];
+  };
+
+  test("the tarball holds each file that package.json names", () => {
+    const pkg = JSON.parse(
+      readFileSync(join(PACKAGE_DIR, "package.json"), "utf8"),
+    );
+    const named = [...new Set(filePaths(pkg.exports))].map((p) =>
+      p.replace(/^\.\//, ""),
+    );
+    for (const file of [
+      "dist/index.d.ts",
+      "dist/index.d.cts",
+      "dist/index.js",
+      "dist/index.cjs",
+    ]) {
+      assert.ok(named.includes(file), `exports does not name ${file}`);
+    }
+    for (const file of named) {
+      assert.ok(packedFiles.includes(file), `the tarball has no ${file}`);
+    }
+  });
 
   test("require() loads the CommonJS build", () => {
     const out = run([
