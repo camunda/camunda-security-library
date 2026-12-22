@@ -131,7 +131,9 @@ are not real.
   too (RFC 8707). A refresh sends no request parameters.
 - The listener is on `127.0.0.1`, with the path `/callback`. It tries the ports 28160 to 28164 in
   order. The input `port` sets one fixed port. It must be a whole number from 1 to 65535. If no
-  port is free, or the fixed port is not valid, the error is `port-unavailable`.
+  port is free, or the fixed port is not valid, the error is `port-unavailable`. The same error
+  covers a failure of the loopback server after the bind, for example when no file descriptor is
+  free.
 - The listener accepts one callback with the right `state`, and it stops after that. It also
   stops when `ctx.signal` fires, or after five minutes (`login-timeout`). The browser gets its
   answer when the login ends: the success page after the code exchange, the check of the token
