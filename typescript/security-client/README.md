@@ -4,7 +4,7 @@ Status: internal. There is no compatibility promise. Pin an exact version.
 
 This package is a TypeScript client for logins to Camunda components that use the Camunda Security
 Library. A host program, such as a command-line tool, calls its functions. The package has the
-functions below for the stored logins. Later changes add discovery, login and more. The planned
+functions below. Later changes add `getAccessToken` and more. The planned
 interface is in [ADR-0060](../../docs/adr/0060-typescript-security-client-interface.md).
 
 The package is for Node.js. It does not run in a browser.
@@ -93,6 +93,93 @@ narrows the gap to a few system calls but does not close it. At worst one refres
 twice and the user logs in again. A file never becomes corrupt, never holds foreign data and
 nothing leaks. A network file system gets best effort only.
 
+## Login
+
+`login(input, ctx)` logs in a user in the browser. It uses the authorization code flow with PKCE
+(`S256` only) and a loopback redirect. It stores the tokens under the key and returns the key,
+the identity and the expiry.
+
+```ts
+import { login } from "@camunda8/security-client";
+
+const ctx = {
+  tokenDir,
+  openUrl: (url) => openBrowser(url), // else the package sends a `login-url` event
+  onEvent: (event) => show(event),
+  // The issuers that you trust, and the hosts that may advertise each one. Without an entry for
+  // the issuer, the login fails with `host-not-allowed`.
+  allowedHosts: { "https://idp.example.com": ["oc.example.com"] },
+};
+// First login: the package reads the discovery document of the component.
+const { key, identity } = await login(
+  { url: "https://oc.example.com", key: "my-profile" },
+  ctx,
+);
+// Later: log in again with the stored data of the key. No discovery request.
+await login({ key: "my-profile", prompt: "login" }, ctx);
+```
+
+Use your own trusted issuer in `allowedHosts`. The key is the issuer of the client that the
+component advertises. The value is the list of hosts that may advertise it. The example values
+are not real.
+
+- The package reads `/.well-known/camunda-auth` and the OpenID configuration of the issuer. It
+  sends each key of `authorization_request` (for example `scope` and `clusterid`). It never takes
+  `response_type`, `client_id`, `redirect_uri`, `state`, `nonce`, `code_challenge`,
+  `code_challenge_method`, `response_mode`, `request`, `request_uri` or `prompt` from the document.
+  It sends `prompt=login` only if the input asks for it. A `resource` goes on the code exchange
+  too (RFC 8707). A refresh sends no request parameters.
+- The listener is on `127.0.0.1`, with the path `/callback`. It tries the ports 28160 to 28164 in
+  order. The input `port` sets one fixed port. It must be a whole number from 1 to 65535. If no
+  port is free, or the fixed port is not valid, the error is `port-unavailable`. The same error
+  covers a failure of the loopback server after the bind, for example when no file descriptor is
+  free.
+- The listener accepts one callback with the right `state`, and it stops after that. It also
+  stops when `ctx.signal` fires, or after five minutes (`login-timeout`). The browser gets its
+  answer when the login ends: the success page after the code exchange, the check of the token
+  and the save, or an error page. The pages hold no text from the IdP.
+- https is required for the component URL, the issuer and its endpoints. http is allowed for
+  `localhost`, `127.0.0.1` and `[::1]`, and for other hosts if the input sets `allowHttp`. The
+  stored data of the key keeps `allowHttp` and `port`. Else the error is `insecure-url`.
+- The host of the component URL must be on the list of the issuer in `ctx.allowedHosts`, or the
+  error is `host-not-allowed`. The check fails closed: with no `allowedHosts`, or with no list
+  for the issuer, no host is allowed. A list entry matches the host
+  with its port or without it, in any letter case. The list is a policy of the host and is not
+  stored.
+- The access token must be a JWT. The package reads `iss` and `aud` from its payload and does not
+  check the signature, because the component does. A token that is not a JWT gives
+  `token-mismatch` with the reason `not-a-jwt`. This happens, for example, at Auth0 when the
+  request has only `resource`. A wrong `iss` or an `aud` with no accepted audience gives
+  `issuer-mismatch` or `audience-mismatch`. A document with no accepted audience sets no audience
+  rule.
+- The package checks that the IdP supports PKCE with `S256` before it opens the browser. If the
+  OpenID configuration has `code_challenge_methods_supported`, the value must be an array with
+  `S256`. Else the error is `idp-request-failed`. If the field is missing, the login goes on.
+- The package checks the issuer of the callback before it sends the code to the token endpoint
+  (RFC 9207, the mix-up attack). If the callback has an `iss` parameter, it must equal the issuer
+  of the login. Else the error is `token-mismatch` with the reason `issuer-mismatch`. If the
+  callback has no `iss`, the error is `token-mismatch` with the reason `issuer-unverified` if the
+  OpenID configuration of the IdP has `authorization_response_iss_parameter_supported: true`
+  (RFC 9207, section 2.4). The package stores this fact in the token file, so `login({ key })`
+  uses it too. If the IdP does not say so, and the callback has no `iss`, the authorization
+  endpoint must be on the origin of the issuer (same scheme, host and port). Else the error is
+  `token-mismatch` with the reason `issuer-unverified`. Without this rule, an issuer that you trust
+  could name the authorization endpoint of another IdP as its own, and get the code and the PKCE
+  verifier. The package does not compare the token endpoint, because some IdPs put it on another
+  host. A callback with a correct `iss` needs no origin check. In the error cases the package
+  sends no request to the token endpoint.
+- Limitation: an IdP that does not send `iss` and has its login page on another host than its
+  issuer cannot log in. AWS Cognito is an example: the issuer is
+  `https://cognito-idp.<region>.amazonaws.com/<pool>`, and the login page is on
+  `https://<domain>.auth.<region>.amazoncognito.com`. There is no option to allow it.
+- A login for an existing key replaces the stored login only after the new token passes the check.
+  A failed login leaves the stored login as it was.
+- The host signal is checked again after the save. If the host cancels while the login saves the
+  tokens, the save is not stopped. The new login is already stored and has replaced the previous
+  login of the key. The call still fails with `aborted`, and the browser gets the error page. The `details` of
+  this error are `{ key, stored: true }`, with the key of the stored login. In all other cases of
+  `aborted`, `details` is `{}`.
+
 ## Errors
 
 A function of the package fails with an `AuthError`. It is a subclass of `Error`. It has a stable
@@ -131,6 +218,15 @@ uses the stored tokens.
 If a token response has no `expires_in`, the package uses the `exp` claim of the access token,
 or 60 seconds if the token has none.
 
+A refresh runs the same check of the access token as the login: the token must be a JWT, its `iss`
+must equal the issuer of the login, and its `aud` must hold an accepted audience. The check comes
+before the check of the expiry. A change of the IdP can give a token that the login refuses, and
+the refresh must refuse it too. If the check fails, the call gives `token-mismatch` with the same
+reason and details as the login. The IdP may have already rotated the refresh token, so the package
+stores the new refresh token. It never stores or returns the rejected access token. The stored
+access token stays, with an expiry in the past, and the identity stays. Each next call refreshes
+again and fails again, until the user logs in again.
+
 A stored access token is valid while more than a margin is left. The margin is the smaller of
 30 seconds and half of the lifetime of the token. The lifetime is the expiry minus the time that
 the package sent the token request (`obtainedAt` in the token file). A token with a life of 20 seconds is
@@ -164,24 +260,32 @@ Run the commands in this folder.
 npm ci            # install the dependencies
 npm run lint      # check the code with Biome, and the types of src and tests
 npm run build     # check the types, then build dist/ with tsup (ES module, CommonJS, types)
-npm test          # build, then run the tests
+npm test          # build, then run the tests (no Docker)
+npm run test:integration  # log in against Keycloak in a container (needs Docker)
 ```
 
 The tests use the test runner of Node.js. One test packs the package with `npm pack`, installs
 the tarball in a temporary folder and loads it from CommonJS and from an ES module.
 
+The integration test in `tests/integration/` starts Keycloak 26.4 with the `docker` command and a
+mock component. The mock component serves the discovery document and checks the signature, `iss`
+and `aud` of the token with the keys of Keycloak. The test does the browser step with HTTP
+requests to the login form of Keycloak. It needs Docker and takes about 15 seconds.
+
 ## CI
 
-The workflow `.github/workflows/security-client.yml` runs the lint and the unit tests. The unit
-tests also build the package. The workflow runs when the package or `schemas/camunda-auth/`
-changes. The job `security-client-gate` is the single check for the ruleset. It passes when the
-other jobs pass, or when they are skipped because nothing changed.
+The workflow `.github/workflows/security-client.yml` runs the lint, the unit tests and the
+integration test. The unit tests also build the package. The integration test runs on Linux only,
+because the runners for macOS and Windows have no Docker. The workflow runs when the package or
+`schemas/camunda-auth/` changes. The job `security-client-gate` is the single check for the
+ruleset. It passes when the other jobs pass, or when they are skipped because nothing changed.
 
 A pull request runs the tests on Linux (Node 22.20.0, 22 and 24). It also runs them on macOS and
 Windows if it changes one of these files, or if it has the label `ci:full-matrix`:
 
-- the token store and its code (`src/store/`, `src/services/`, `src/oidc/`, `src/internal/`) or
-  `src/defaults.ts`
+- the token store and its code: `src/store/`, `src/services/`, `src/oidc/`, `src/internal/` and
+  `src/loopback/`
+- `src/defaults.ts`
 - `package.json`, `package-lock.json`, `tsup.config.ts` or a `tsconfig` file
 - a file in `tests/`
 - the workflow file

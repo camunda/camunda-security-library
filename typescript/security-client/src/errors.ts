@@ -55,10 +55,12 @@ export interface AuthErrorDetails {
   "port-unavailable": { ports: number[] };
   "login-timeout": { timeoutMs: number };
   "login-cancelled": { error: string; errorDescription?: string };
-  aborted: Record<string, never>;
+  /** `stored: true` when `login` saved the tokens before the cancel took effect. */
+  aborted: Record<string, never> | { key: string; stored: true };
   "token-mismatch":
     | { reason: "not-a-jwt" }
     | { reason: "issuer-mismatch"; expected: string; actual: string }
+    | { reason: "issuer-unverified" }
     | { reason: "audience-mismatch"; accepted: string[]; actual: string[] };
   "login-required": {
     key: string;

@@ -6,6 +6,15 @@ export type Plain = Record<string, unknown>;
 export const isPlain = (value: unknown): value is Plain =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const MAX_DISPLAY_TEXT = 200;
+
+/**
+ * The text of the IdP or of a token for display: no control characters, and not too long. Compare
+ * the original text first. Use this only for the text that goes into an error.
+ */
+export const plainText = (text: string): string =>
+  text.replace(/\p{Cc}/gu, "").slice(0, MAX_DISPLAY_TEXT);
+
 /** The Node.js error code of an error, for example `ENOENT`. */
 export const codeOf = (error: unknown): string | undefined =>
   (error as NodeJS.ErrnoException | undefined)?.code;

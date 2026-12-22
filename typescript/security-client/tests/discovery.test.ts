@@ -151,7 +151,8 @@ describe("discovery: request", () => {
     await promise;
     const headers = new Headers(calls[0]?.init?.headers);
     assert.strictEqual(headers.has("authorization"), false);
-    assert.strictEqual(calls[0]?.init?.signal, controller.signal);
+    // The request signal also holds the time limit, so it is not the signal of the host.
+    assert.ok(calls[0]?.init?.signal instanceof AbortSignal);
   });
 
   test("uses the global fetch when the context has none", async () => {
@@ -968,6 +969,34 @@ describe("discovery: skip rule", () => {
     test(`keeps an entry with the normalized issuer ${issuer}`, async () => {
       const { promise } = await discover(answer(doc([client({ issuer })])));
       assert.strictEqual((await promise).client.issuer, issuer);
+    });
+  }
+
+  for (const issuer of [
+    "https://user:secret@idp.example.com",
+    "https://idp.example.com/?token=secret",
+    "https://idp.example.com/#secret",
+    "ftp://secret@idp.example.com",
+    "not a url secret",
+  ]) {
+    test(`an entry with the issuer ${issuer} is skipped and never shows in an error`, async () => {
+      const bad = client({ id: "bad", issuer });
+      const error = await failsWith(
+        answer(doc([bad, client(), client({ id: "b" })])),
+        "multiple-clients",
+      );
+      assert.doesNotMatch(
+        `${error.message} ${JSON.stringify(error.details)}`,
+        /secret/,
+      );
+      await failsWith(answer(doc([bad, client()])), "client-not-found", {
+        id: "bad",
+      });
+      assert.strictEqual(
+        (await (await discover(answer(doc([bad, client()])))).promise).client
+          .id,
+        "a",
+      );
     });
   }
 

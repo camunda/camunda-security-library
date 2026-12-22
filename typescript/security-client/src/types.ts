@@ -5,7 +5,10 @@ import type { AuthErrorData } from "./errors.ts";
 /** A request parameter with a constant value: a string, or an array of strings. */
 export type RequestParameters = Record<string, string | string[]>;
 
-/** Display only. The package does not verify these values. */
+/**
+ * Display only. The package does not verify these values. If no token has a `sub` claim, the
+ * subject is the text `unknown`.
+ */
 export interface Identity {
   issuer: string;
   subject: string;
@@ -25,6 +28,31 @@ export interface GetAccessTokenInput {
    * reason `no-refresh-token`, as for an expired token. The default is `false`.
    */
   forceRefresh?: boolean;
+}
+
+export type LoginInput =
+  | {
+      /** The component URL. The package reads its discovery document. */
+      url: string;
+      /** The key of the host. The default is the issuer, the client ID and the request parameters. */
+      key?: string;
+      /** The ID of the CSL registration (not the OAuth client ID). It selects one advertised client. */
+      id?: string;
+      /** Allows http for hosts that are not loopback hosts. The stored data of the key keeps it. */
+      allowHttp?: boolean;
+      /** One fixed loopback port, for an IdP that needs it. The stored data of the key keeps it. */
+      port?: number;
+      /** Asks the IdP for credentials. It applies to this login only. */
+      prompt?: "login";
+    }
+  /** Uses the stored data of the key. It sends no discovery request. */
+  | { key: string; prompt?: "login" };
+
+export interface LoginResult {
+  key: string;
+  identity: Identity;
+  /** Epoch milliseconds. */
+  expiresAt: number;
 }
 
 export interface AccessTokenResult {

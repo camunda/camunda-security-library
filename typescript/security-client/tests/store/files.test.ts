@@ -186,6 +186,10 @@ describe("token file: unreadable, newer, corrupt", () => {
       JSON.stringify({ ...loginFile(KEY), allowHttp: "yes" }),
     ],
     [
+      "a file with a text issParameterSupported",
+      JSON.stringify({ ...loginFile(KEY), issParameterSupported: "true" }),
+    ],
+    [
       "a file with version 0",
       JSON.stringify({ ...loginFile(KEY), version: 0 }),
     ],
@@ -1240,4 +1244,33 @@ describe("token file: the time of issue", () => {
       assert.strictEqual(readWith(bad).kind, "unreadable");
     });
   }
+});
+
+describe("token file: the form of the issuer", () => {
+  const issuers = [
+    "https://idp.example.com\\realm",
+    "https://evil.com\\@idp.example.com",
+    "https://IDP.example.com/x",
+    "https://idp.example.com:443/x",
+    "https://idp.example.com/a/../b",
+    "https://idp.example.com/?a=b",
+  ];
+  for (const issuer of issuers) {
+    test(`${issuer} makes the file invalid`, () => {
+      const tokenDir = freshTokenDir();
+      writeRaw(tokenDir, KEY, JSON.stringify(loginFile(KEY, { issuer })));
+      assert.strictEqual(
+        readLogin({ tokenDir }, hashOf(KEY)).kind,
+        "unreadable",
+      );
+    });
+  }
+
+  test("an issuer in its normalized form is kept", async () => {
+    const tokenDir = freshTokenDir();
+    const issuer = "https://idp.example.com/realms/My%20Realm";
+    await saveLogin({ tokenDir }, loginFile(KEY, { issuer }));
+    const read = readLogin({ tokenDir }, hashOf(KEY));
+    assert.ok(read.kind === "ok" && read.file.issuer === issuer);
+  });
 });

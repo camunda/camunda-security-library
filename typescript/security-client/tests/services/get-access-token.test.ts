@@ -29,6 +29,7 @@ import {
   jsonResponse,
   type Responder,
 } from "../helpers/fake-fetch.ts";
+import { makeJwt } from "../helpers/fake-idp.ts";
 import {
   freshTokenDir,
   heldStub,
@@ -39,6 +40,12 @@ import {
 } from "../helpers/store.ts";
 
 const KEY = "profile-1";
+const ISSUER = "https://idp.example.com";
+const AUDIENCE = "aud";
+/** An access token that the check of the login accepts for the file of `loginFile`. */
+const jwt = (claims: object = {}) =>
+  makeJwt({ iss: ISSUER, aud: [AUDIENCE], ...claims });
+const ACCESS_NEW = jwt({ sub: "new" });
 const FAST: StoreInternals = { lockPollMs: 2, lockTimeoutMs: 5000 };
 const expired = (extra = {}) =>
   loginFile(KEY, {
@@ -88,7 +95,7 @@ async function failure(promise: Promise<unknown>): Promise<AnyAuthError> {
 
 const ok = (extra = {}) =>
   jsonResponse({
-    access_token: "access-new",
+    access_token: ACCESS_NEW,
     token_type: "Bearer",
     expires_in: 300,
     ...extra,
@@ -121,7 +128,7 @@ describe("getAccessToken: stored data", () => {
       }),
     );
     const { fake, run } = await call(tokenDir, () => ok());
-    assert.strictEqual((await run()).accessToken, "access-new");
+    assert.strictEqual((await run()).accessToken, ACCESS_NEW);
     assert.strictEqual(fake.calls.length, 1);
   });
 
@@ -199,6 +206,21 @@ describe("getAccessToken: stored data", () => {
     assert.strictEqual(readFileSync(file, "utf8"), "{oops");
   });
 
+  test("a file with an issuer that is not in its normalized form gives login-required", async () => {
+    const tokenDir = freshTokenDir();
+    const issuer = "https://IDP.example.com\\realm";
+    const content = JSON.stringify(loginFile(KEY, { issuer }));
+    const file = writeRaw(tokenDir, KEY, content);
+    const { fake, run } = await call(tokenDir);
+    const error = await failure(run());
+    assert.deepStrictEqual(
+      [error.code, error.details],
+      ["login-required", { key: KEY, reason: "no-stored-data" }],
+    );
+    assert.strictEqual(fake.calls.length, 0);
+    assert.strictEqual(readFileSync(file, "utf8"), content);
+  });
+
   test("a file with a newer version gives unsupported-version and stays", async () => {
     const tokenDir = freshTokenDir();
     const content = JSON.stringify({ version: 7, key: KEY });
@@ -239,7 +261,7 @@ describe("getAccessToken: refresh", () => {
     const tokenDir = await setup();
     const { fake, events, run } = await call(tokenDir, () => ok());
     assert.deepStrictEqual(await run(), {
-      accessToken: "access-new",
+      accessToken: ACCESS_NEW,
       expiresAt: NOW + 300_000,
     });
     assert.strictEqual(fake.calls.length, 1);
@@ -264,11 +286,18 @@ describe("getAccessToken: refresh", () => {
     assert.deepStrictEqual(events, [{ type: "progress", phase: "refresh" }]);
   });
 
+  test("a refresh keeps the flag that says the IdP sends iss", async () => {
+    const tokenDir = await setup(expired({ issParameterSupported: true }));
+    await (await call(tokenDir, () => ok())).run();
+    const read = readLogin({ tokenDir }, ownerOf(KEY).hash);
+    assert.ok(read.kind === "ok" && read.file.issParameterSupported === true);
+  });
+
   test("the file gets the new access token and keeps the other tokens", async () => {
     const tokenDir = await setup();
     await (await call(tokenDir, () => ok())).run();
     assert.deepStrictEqual(storedTokens(tokenDir), {
-      accessToken: "access-new",
+      accessToken: ACCESS_NEW,
       expiresAt: NOW + 300_000,
       obtainedAt: NOW,
       refreshToken: "refresh-old",
@@ -284,7 +313,7 @@ describe("getAccessToken: refresh", () => {
       )
     ).run();
     assert.deepStrictEqual(storedTokens(tokenDir), {
-      accessToken: "access-new",
+      accessToken: ACCESS_NEW,
       expiresAt: NOW + 300_000,
       obtainedAt: NOW,
       refreshToken: "refresh-new",
@@ -296,7 +325,7 @@ describe("getAccessToken: refresh", () => {
     const tokenDir = await setup();
     const first = await call(tokenDir, () => ok());
     await first.run();
-    assert.strictEqual((await first.run()).accessToken, "access-new");
+    assert.strictEqual((await first.run()).accessToken, ACCESS_NEW);
     assert.strictEqual(first.fake.calls.length, 1);
   });
 
@@ -304,7 +333,7 @@ describe("getAccessToken: refresh", () => {
     const tokenDir = await setup();
     const json = new TextEncoder().encode(
       JSON.stringify({
-        access_token: "access-new",
+        access_token: ACCESS_NEW,
         token_type: "Bearer",
         expires_in: 300,
       }),
@@ -317,7 +346,7 @@ describe("getAccessToken: refresh", () => {
       },
     });
     const { run } = await call(tokenDir, () => new Response(body));
-    assert.strictEqual((await run()).accessToken, "access-new");
+    assert.strictEqual((await run()).accessToken, ACCESS_NEW);
   });
 
   test("a refresh keeps the other data of the login", async () => {
@@ -609,7 +638,7 @@ describe("getAccessToken: the answer of the IdP", () => {
         },
       }),
     );
-    const accessToken = big(900_000, "access-");
+    const accessToken = jwt({ pad: big(675_000, "") });
     const { run } = await call(tokenDir, () =>
       ok({ access_token: accessToken, refresh_token: "refresh-new" }),
     );
@@ -714,7 +743,7 @@ describe("getAccessToken: the answer of the IdP", () => {
             stream.enqueue(
               new TextEncoder().encode(
                 JSON.stringify({
-                  access_token: "access-new",
+                  access_token: ACCESS_NEW,
                   refresh_token: "refresh-new",
                   expires_in: 3600,
                 }),
@@ -736,7 +765,7 @@ describe("getAccessToken: the answer of the IdP", () => {
     );
     assert.strictEqual((await failure(run())).code, "refresh-failed");
     // The answer holds a rotated refresh token, so the package keeps it.
-    assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-new");
+    assert.strictEqual(storedTokens(tokenDir)?.accessToken, ACCESS_NEW);
     assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-new");
   });
 
@@ -746,7 +775,7 @@ describe("getAccessToken: the answer of the IdP", () => {
     const ready = () => {
       queueMicrotask(() => controller.abort());
       return jsonResponse({
-        access_token: "access-new",
+        access_token: ACCESS_NEW,
         refresh_token: "refresh-new",
         expires_in: 3600,
       });
@@ -766,7 +795,7 @@ describe("getAccessToken: the answer of the IdP", () => {
             stream.enqueue(
               new TextEncoder().encode(
                 JSON.stringify({
-                  access_token: "access-new",
+                  access_token: ACCESS_NEW,
                   refresh_token: "refresh-new",
                   expires_in: 3600,
                 }),
@@ -879,7 +908,7 @@ describe("getAccessToken: the answer of the IdP", () => {
       // The host cancels before the headers arrive.
       controller.abort();
       return jsonResponse({
-        access_token: "access-new",
+        access_token: ACCESS_NEW,
         refresh_token: "refresh-new",
         expires_in: 3600,
       });
@@ -1009,9 +1038,6 @@ describe("getAccessToken: lock", () => {
   });
 });
 
-const jwt = (claims: object) =>
-  `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
-
 describe("getAccessToken: the expiry in the answer", () => {
   const expiry = async (response: Response) => {
     const tokenDir = await setup();
@@ -1053,13 +1079,13 @@ describe("getAccessToken: the expiry in the answer", () => {
     assert.strictEqual(await expiry(response), NOW + DEFAULT_LIFETIME_MS);
   });
 
-  test("with no expires_in and no JWT, a short default lifetime applies", async () => {
+  test("with no expires_in and no usable exp, a short default lifetime applies", async () => {
     assert.strictEqual(
-      await expiry(jsonResponse({ access_token: "opaque" })),
+      await expiry(jsonResponse({ access_token: jwt() })),
       NOW + DEFAULT_LIFETIME_MS,
     );
     assert.strictEqual(
-      await expiry(jsonResponse({ access_token: "a.b!!.c" })),
+      await expiry(jsonResponse({ access_token: jwt({ exp: "soon" }) })),
       NOW + DEFAULT_LIFETIME_MS,
     );
   });
@@ -1082,7 +1108,7 @@ describe("getAccessToken: a cancel by the host after the answer", () => {
   /** A 2xx answer whose body stream aborts the signal in the middle of the body. */
   const abortingBody = (controller: AbortController): Response => {
     const text = JSON.stringify({
-      access_token: "access-new",
+      access_token: ACCESS_NEW,
       expires_in: 300,
       refresh_token: "refresh-rotated",
     });
@@ -1120,7 +1146,7 @@ describe("getAccessToken: a cancel by the host after the answer", () => {
     });
     assert.strictEqual((await failure(run())).code, "aborted");
     assert.deepStrictEqual(storedTokens(tokenDir), {
-      accessToken: "access-new",
+      accessToken: ACCESS_NEW,
       expiresAt: NOW + 300_000,
       obtainedAt: NOW,
       refreshToken: "refresh-rotated",
@@ -1248,9 +1274,9 @@ describe("getAccessToken: forceRefresh", () => {
     const tokenDir = await setup(loginFile(KEY));
     const { fake, run } = force(tokenDir);
     const result = await run();
-    assert.strictEqual(result.accessToken, "access-new");
+    assert.strictEqual(result.accessToken, ACCESS_NEW);
     assert.strictEqual(fake.calls.length, 1);
-    assert.strictEqual(storedTokens(tokenDir)?.accessToken, "access-new");
+    assert.strictEqual(storedTokens(tokenDir)?.accessToken, ACCESS_NEW);
   });
 
   test("without the flag, or with false, a valid token is used", async () => {
@@ -1340,7 +1366,7 @@ describe("getAccessToken: forceRefresh", () => {
     const { fake, run } = force(tokenDir);
     assert.strictEqual(
       (await run({ ...FAST, onLockContended })).accessToken,
-      "access-new",
+      ACCESS_NEW,
     );
     await holder;
     assert.strictEqual(fake.calls.length, 1);
@@ -1363,7 +1389,7 @@ describe("getAccessToken: forceRefresh", () => {
     const { fake, run } = force(tokenDir);
     assert.strictEqual(
       (await run({ ...FAST, onLockContended })).accessToken,
-      "access-new",
+      ACCESS_NEW,
     );
     await holder;
     assert.strictEqual(fake.calls.length, 1);
@@ -1473,7 +1499,7 @@ describe("getAccessToken: validity margin", () => {
 
   describe("an answer with no expires_in and a JWT exp", () => {
     const jwtWithExp = (expMs: number) =>
-      `h.${Buffer.from(JSON.stringify({ exp: Math.floor(expMs / 1000) })).toString("base64url")}.s`;
+      jwt({ exp: Math.floor(expMs / 1000) });
 
     test("an exp at or before now gives refresh-failed, and the rotated refresh token is stored", async () => {
       const tokenDir = await setup();
@@ -1554,5 +1580,110 @@ describe("getAccessToken: validity margin", () => {
     );
     assert.strictEqual((await run()).accessToken, "a");
     await holder;
+  });
+});
+
+describe("getAccessToken: the check of the access token in the answer", () => {
+  const cases: [string, string, object][] = [
+    [
+      "another issuer",
+      jwt({ iss: "https://evil.example.com" }),
+      {
+        reason: "issuer-mismatch",
+        expected: ISSUER,
+        actual: "https://evil.example.com",
+      },
+    ],
+    [
+      "an audience that is not accepted",
+      jwt({ aud: ["other"] }),
+      {
+        reason: "audience-mismatch",
+        accepted: [AUDIENCE],
+        actual: ["other"],
+      },
+    ],
+    ["a token that is not a JWT", "opaque-token", { reason: "not-a-jwt" }],
+  ];
+
+  for (const [name, accessToken, details] of cases) {
+    test(`${name} gives token-mismatch, keeps the rotated refresh token and stores no access token from the answer`, async () => {
+      const tokenDir = await setup();
+      const { fake, run } = await call(tokenDir, () =>
+        ok({
+          access_token: accessToken,
+          refresh_token: "refresh-new",
+          id_token: "id-new",
+        }),
+      );
+      const error = await failure(run());
+      assert.strictEqual(error.code, "token-mismatch");
+      assert.deepStrictEqual(error.details, details);
+      const stored = storedTokens(tokenDir);
+      assert.strictEqual(stored?.refreshToken, "refresh-new");
+      assert.strictEqual(stored?.accessToken, "access-old");
+      assert.ok((stored?.expiresAt ?? NOW) <= NOW - 1);
+      assert.strictEqual(stored?.idToken, "id-old");
+      assert.ok(!JSON.stringify(stored).includes(accessToken));
+      // The next call refreshes again. It never serves a cached token.
+      const second = await failure(run());
+      assert.strictEqual(second.code, "token-mismatch");
+      assert.strictEqual(fake.calls.length, 2);
+    });
+  }
+
+  test("the identity of the login stays", async () => {
+    const tokenDir = await setup();
+    const { run } = await call(tokenDir, () =>
+      ok({ access_token: jwt({ iss: "https://evil.example.com", sub: "x" }) }),
+    );
+    await failure(run());
+    const read = readLogin({ tokenDir }, ownerOf(KEY).hash);
+    assert.deepStrictEqual(read.kind === "ok" && read.file.identity, {
+      issuer: ISSUER,
+      subject: "sub-1",
+      username: "ann",
+    });
+  });
+
+  test("an answer with no new refresh token keeps the old one", async () => {
+    const tokenDir = await setup();
+    const { run } = await call(tokenDir, () =>
+      ok({ access_token: jwt({ aud: ["other"] }) }),
+    );
+    await failure(run());
+    assert.strictEqual(storedTokens(tokenDir)?.refreshToken, "refresh-old");
+  });
+
+  test("the claim check comes before the check of the expiry", async () => {
+    const tokenDir = await setup();
+    const { run } = await call(tokenDir, () =>
+      ok({
+        access_token: jwt({ iss: "https://evil.example.com", exp: 1 }),
+        expires_in: undefined,
+      }),
+    );
+    assert.strictEqual((await failure(run())).code, "token-mismatch");
+  });
+
+  test("a file with no accepted audience sets no audience rule", async () => {
+    const tokenDir = await setup(expired({ acceptedAudiences: [] }));
+    const { run } = await call(tokenDir, () =>
+      ok({ access_token: jwt({ aud: ["anything"] }) }),
+    );
+    assert.ok((await run()).accessToken);
+  });
+
+  test("forceRefresh checks the token too", async () => {
+    const tokenDir = await setup(loginFile(KEY));
+    const fake = fakeFetch(() =>
+      ok({ access_token: jwt({ iss: "https://evil.example.com" }) }),
+    );
+    const ctx = { tokenDir, fetch: fake.fetch, now: () => NOW };
+    const error = await failure(
+      getAccessTokenCore({ key: KEY, forceRefresh: true }, ctx, FAST),
+    );
+    assert.strictEqual(error.code, "token-mismatch");
+    assert.ok((storedTokens(tokenDir)?.expiresAt ?? NOW) <= NOW - 1);
   });
 });

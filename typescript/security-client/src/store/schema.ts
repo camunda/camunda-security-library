@@ -3,6 +3,7 @@
  * dependency, so the check is by hand.
  */
 import { isPlain, type Plain } from "../internal/plain.ts";
+import { isPlainHttpUrl } from "../internal/url.ts";
 import type { Identity, RequestParameters } from "../types.ts";
 
 /** The version of the token file that this package writes and reads. */
@@ -34,6 +35,11 @@ export interface TokenFile {
   tokenEndpoint: string;
   /** The IdP may have none. Then a logout cannot revoke the token. */
   revocationEndpoint?: string;
+  /**
+   * The IdP said that it sends `iss` in each callback (RFC 9207). Then a callback with no `iss`
+   * is refused. A file with no value means that the IdP did not say so.
+   */
+  issParameterSupported?: boolean;
   acceptedAudiences: string[];
   allowHttp: boolean;
   port?: number;
@@ -87,16 +93,19 @@ function isTokenFile(v: Plain): boolean {
     v.version === FILE_VERSION &&
     typeof v.key === "string" &&
     isText(v.url) &&
-    isText(v.issuer) &&
+    isPlainHttpUrl(v.issuer) &&
     isText(v.clientId) &&
     isParameters(v.requestParameters) &&
     isText(v.authorizationEndpoint) &&
     isText(v.tokenEndpoint) &&
     isOptionalText(v.revocationEndpoint) &&
+    (v.issParameterSupported === undefined ||
+      typeof v.issParameterSupported === "boolean") &&
     isTextArray(v.acceptedAudiences) &&
     typeof v.allowHttp === "boolean" &&
+    // The range check belongs to the login (`port-unavailable`). Other calls ignore the port.
     (v.port === undefined ||
-      (Number.isInteger(v.port) && (v.port as number) > 0)) &&
+      (typeof v.port === "number" && Number.isFinite(v.port))) &&
     isIdentity(v.identity) &&
     isTokens(v.tokens)
   );
