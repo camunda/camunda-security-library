@@ -658,7 +658,7 @@ Each subkey configures one HTTP response header. Shapes:
 | `cache-control` | `disabled: boolean` |
 | `hsts` | `disabled: boolean`, `max-age-in-seconds: long`, `include-sub-domains: boolean`, `preload: boolean` |
 | `frame-options` | `disabled: boolean`, `mode: DENY \| SAMEORIGIN` |
-| `content-security-policy` | `enabled: boolean`, `policy-directives: string`, `report-only: boolean` |
+| `content-security-policy` | `enabled: boolean`, `mode: SAAS \| SELF_MANAGED \| CUSTOM`, `policy-directives: string`, `report-only: boolean`, `additional-sources: map of directive to list of sources` |
 | `referrer-policy` | typed enum value |
 | `permissions-policy` | string |
 | `cross-origin-opener-policy` | typed enum value |
@@ -666,6 +666,39 @@ Each subkey configures one HTTP response header. Shapes:
 | `cross-origin-resource-policy` | typed enum value |
 
 Defaults are the hardened production set (CSP locked down, HSTS at one year, COOP `SAME_ORIGIN_ALLOW_POPUPS`, etc.). Override only what you need.
+
+### Content-Security-Policy
+
+CSL sends a built-in Content-Security-Policy. To allow more origins, you do not replace the policy. You add sources to a directive with `additional-sources`. The key is the name of the directive. The value is a list of sources.
+
+```yaml
+camunda:
+  security:
+    http-headers:
+      content-security-policy:
+        additional-sources:
+          connect-src:
+            - https://api.example.com
+          frame-src:
+            - https://forms.example.com
+```
+
+In an environment variable, remove the hyphens and write the index at the end: `CAMUNDA_SECURITY_HTTPHEADERS_CONTENTSECURITYPOLICY_ADDITIONALSOURCES_CONNECTSRC_0=https://api.example.com`.
+
+CSL merges the sources in this way:
+
+- If the policy has the directive, CSL appends the sources and removes duplicates.
+- If the policy does not have the directive, CSL adds it at the end. A browser stops the fallback for a directive that the policy has. So the new directive starts with the sources of the first fallback directive that the policy has, and your sources follow. For example, a new `style-src-elem` starts with the sources of `style-src`, or of `default-src` if the policy has no `style-src`. If that fallback is empty or only `'none'`, the new directive starts empty. If the policy has no fallback directive, the new directive holds only your sources.
+- If the value of the directive is empty or only `'none'`, the sources replace it.
+- The merge applies in every `mode`, also in `CUSTOM`. In `CUSTOM` mode without `policy-directives`, CSL sends no policy.
+
+A directive name that CSL does not know stops the start of the application. A source that is blank or that has `;`, `,` or a space also stops the start, also when the CSP is disabled.
+
+If the CSP is enabled, CSL writes a WARN message at startup for each source that you supplied and that is `https:`, `http:`, `*`, `'unsafe-inline'` or `'unsafe-eval'` in a directive that has `-src` in its name. CSL checks `additional-sources` and `policy-directives`. The message names the property. The check is best effort and covers only these sources. CSL does not check the built-in policies. CSL writes no WARN message when the CSP is disabled.
+
+If `mode` is `CUSTOM` and `policy-directives` is empty, CSL sends no policy. If `additional-sources` has a source in this case, CSL writes a WARN message that it ignores the sources.
+
+Put the origins for a `<script src>` element in `script-src-elem`. In current browsers, an origin that is only in `script-src` has no effect when `script-src-elem` exists. See [ADR-0061](../adr/0061-hosts-add-sources-to-the-content-security-policy.md).
 
 ### Discovery endpoint
 
