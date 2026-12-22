@@ -118,6 +118,11 @@ export async function callback(
 export const challengeOf = (verifier: string): string =>
   createHash("sha256").update(verifier).digest("base64url");
 
+/** The hosts that the login tests use as a component. Tests that check the list pass their own. */
+export const TEST_ALLOWED_HOSTS: Record<string, string[]> = {
+  [ISSUER]: [new URL(COMPONENT).hostname, "localhost", "127.0.0.1", "[::1]"],
+};
+
 export interface Session {
   ctx: AuthContext;
   events: AuthEvent[];
@@ -141,8 +146,9 @@ export function session(
       opened.push(new URL(url));
       await browser(url);
     },
-    // The login fails closed without a host list, so the default context allows the test host.
-    allowedHosts: { [ISSUER]: [new URL(COMPONENT).hostname] },
+    // The host check fails closed without a host list, so the default context allows the test
+    // hosts.
+    allowedHosts: TEST_ALLOWED_HOSTS,
     ...extra,
   };
   return { ctx, events, opened };

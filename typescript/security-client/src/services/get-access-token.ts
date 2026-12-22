@@ -1,11 +1,13 @@
 /**
- * The core of `getAccessToken`: the stored token or a refresh. Internal. #954 adds the check of
- * `targetUrl` and the allowed hosts and exports the public function.
+ * `getAccessToken`: the stored token or a refresh, for a request target that the issuer allows.
+ * See ADR-0060, decision D4.
  */
 import type { AuthContext } from "../context.ts";
 import { AuthError, isAuthError } from "../errors.ts";
 import { throwIfAborted } from "../internal/abort.ts";
+import { assertHostAllowed } from "../internal/allowed-hosts.ts";
 import { emit } from "../internal/events.ts";
+import { assertSecureUrl, isHttpUrl } from "../internal/url.ts";
 import { type RefreshedTokens, refreshTokens } from "../oidc/refresh.ts";
 import { checkAccessToken } from "../oidc/token-check.ts";
 import {
@@ -46,8 +48,32 @@ export function marginOf(tokens: StoredTokens): number {
 
 type TokenContext = Pick<
   AuthContext,
-  "tokenDir" | "signal" | "fetch" | "onEvent" | "now"
+  "tokenDir" | "signal" | "fetch" | "onEvent" | "now" | "allowedHosts"
 >;
+
+/**
+ * The target of the request that uses the token. It must be an http or https URL. An http URL
+ * must have a loopback host, unless the login stored `allowHttp`. The host must be on the list of
+ * `ctx.allowedHosts` for the issuer of the stored login. With no list, no host is allowed. The
+ * checks run on each stored login that the call uses, before the call returns its token or sends
+ * a refresh request. `allowHttp` does not change the host check.
+ */
+function assertTargetAllowed(
+  file: TokenFile,
+  targetUrl: string,
+  ctx: TokenContext,
+): void {
+  if (!isHttpUrl(targetUrl)) {
+    // The URL can hold a password or a token in its query, so the error never shows it.
+    throw new AuthError(
+      "host-not-allowed",
+      "The target URL is not an http or https URL.",
+      { host: "(invalid URL)", issuer: file.issuer },
+    );
+  }
+  assertSecureUrl(targetUrl, "target", file.allowHttp);
+  assertHostAllowed(targetUrl, file.issuer, ctx.allowedHosts);
+}
 
 const loginRequired = (
   key: string,
@@ -91,6 +117,7 @@ function recoverFromRejection(
   ctx: TokenContext,
   internals: StoreInternals | undefined,
   lock: HeldLock,
+  targetUrl: string,
 ): AccessTokenResult {
   const rejected =
     isAuthError(error) &&
@@ -111,6 +138,7 @@ function recoverFromRejection(
     again.file.tokens.refreshToken !== used.tokens.refreshToken &&
     isValid(again.file, (ctx.now ?? Date.now)())
   ) {
+    assertTargetAllowed(again.file, targetUrl, ctx);
     return result(again.file);
   }
   throw error;
@@ -157,6 +185,7 @@ function withRejectedAnswer(
 
 async function refreshUnderLock(
   key: string,
+  targetUrl: string,
   ctx: TokenContext,
   internals: StoreInternals | undefined,
   lock: HeldLock,
@@ -174,6 +203,7 @@ async function refreshUnderLock(
   const replaced =
     forced === undefined ||
     current.tokens.accessToken !== forced.seenAccessToken;
+  assertTargetAllowed(current, targetUrl, ctx);
   if (replaced && isValid(current, (ctx.now ?? Date.now)())) {
     return result(current);
   }
@@ -195,7 +225,14 @@ async function refreshUnderLock(
       env.requestTimeoutMs,
     );
   } catch (error) {
-    return recoverFromRejection(error, current, ctx, internals, lock);
+    return recoverFromRejection(
+      error,
+      current,
+      ctx,
+      internals,
+      lock,
+      targetUrl,
+    );
   }
   try {
     // The same check as the login, so that a change of the IdP cannot give a token that the login
@@ -236,8 +273,9 @@ async function refreshUnderLock(
  * refresh it at the stored token endpoint, under the lock of the key. The call reads no
  * discovery document.
  *
- * @throws AuthError `login-required`, `refresh-failed`, `token-mismatch`, `unsupported-version`,
- *   `aborted`, `lock-timeout`, `storage-unsafe` or `storage-failed`.
+ * @throws AuthError `host-not-allowed`, `insecure-url`, `login-required`, `refresh-failed`,
+ *   `token-mismatch`, `unsupported-version`, `aborted`, `lock-timeout`, `storage-unsafe` or
+ *   `storage-failed`.
  */
 export async function getAccessTokenCore(
   input: GetAccessTokenInput,
@@ -245,11 +283,12 @@ export async function getAccessTokenCore(
   internals?: StoreInternals,
 ): Promise<AccessTokenResult> {
   throwIfAborted(ctx.signal);
-  const { key, forceRefresh = false } = input;
+  const { key, targetUrl, forceRefresh = false } = input;
   const stored = requireLogin(
     readLogin(ctx, ownerOf(key).hash, internals, undefined, key),
     key,
   );
+  assertTargetAllowed(stored, targetUrl, ctx);
   if (!forceRefresh && isValid(stored, (ctx.now ?? Date.now)())) {
     return result(stored);
   }
@@ -262,6 +301,7 @@ export async function getAccessTokenCore(
     (lock) =>
       refreshUnderLock(
         key,
+        targetUrl,
         ctx,
         internals,
         lock,

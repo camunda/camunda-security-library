@@ -4,12 +4,15 @@
  */
 import type { AuthContext } from "../context.ts";
 import type {
+  AccessTokenResult,
+  GetAccessTokenInput,
   ListLoginsResult,
   LoginInput,
   LoginResult,
   LogoutAllResult,
   LogoutResult,
 } from "../types.ts";
+import { getAccessTokenCore } from "./get-access-token.ts";
 import { loginWith } from "./login.ts";
 import { listLoginsWith, logoutAllWith, logoutWith } from "./logout.ts";
 
@@ -64,4 +67,35 @@ export function login(
   ctx: AuthContext,
 ): Promise<LoginResult> {
   return loginWith(input, ctx);
+}
+
+/**
+ * Return an access token for a request to `targetUrl`, the base URL of the request. The call
+ * returns the stored token while more than a margin is left: the smaller of 30 seconds and half
+ * of the lifetime of the token. Else, or if `forceRefresh` is true, the call refreshes it at the
+ * stored token endpoint, under the lock of the key, and reads no discovery document.
+ *
+ * The call checks `targetUrl` before it returns a token and before it sends a refresh request:
+ *
+ * - It must be an http or https URL string. A missing value or any other value gives
+ *   `host-not-allowed` with the host `(invalid URL)`, also when `allowedHosts` has no list for
+ *   the issuer.
+ * - An http URL needs a loopback host, unless the login stored `allowHttp`. Else the error is
+ *   `insecure-url`.
+ * - The host of `targetUrl` must match an entry in the list of `ctx.allowedHosts` for the issuer
+ *   of the stored login. Else the error is `host-not-allowed`. With no `allowedHosts`, or with no
+ *   list for the issuer, no host is allowed. `allowHttp` does not change this check.
+ *
+ * An entry is a host, or `*.` and a domain for one or more leading labels, with an optional
+ * `:port`. See `AuthContext.allowedHosts`.
+ *
+ * @throws AuthError `host-not-allowed`, `insecure-url`, `login-required`, `refresh-failed`,
+ *   `token-mismatch`, `unsupported-version`, `aborted`, `lock-timeout`, `storage-unsafe` or
+ *   `storage-failed`.
+ */
+export function getAccessToken(
+  input: GetAccessTokenInput,
+  ctx: AuthContext,
+): Promise<AccessTokenResult> {
+  return getAccessTokenCore(input, ctx);
 }

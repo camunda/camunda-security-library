@@ -1191,7 +1191,11 @@ describe("login: a login for an existing key", () => {
       listed.logins.map((l) => l.key),
       [""],
     );
-    const token = await getAccessTokenCore({ key: "" }, t.ctx, FAST);
+    const token = await getAccessTokenCore(
+      { key: "", targetUrl: "http://localhost" },
+      t.ctx,
+      FAST,
+    );
     assert.ok(token.accessToken.length > 0);
     assert.strictEqual(
       (await logoutWith({ key: "" }, t.ctx, FAST)).status,
@@ -1522,6 +1526,22 @@ describe("login: the error codes", () => {
     }
   });
 
+  test("a wildcard entry matches the host of the component URL on a label boundary", async () => {
+    await (
+      await run(
+        fakeIdp(),
+        { url: "https://oc.example.com" },
+        { ctx: { allowedHosts: { [ISSUER]: ["*.example.com:443"] } } },
+      )
+    ).call();
+    const t = await run(
+      fakeIdp(),
+      { url: "https://oc.example.com" },
+      { ctx: { allowedHosts: { [ISSUER]: ["*.oc.example.com"] } } },
+    );
+    assert.strictEqual(await code(t.call()), "host-not-allowed");
+  });
+
   test("no allowedHosts gives host-not-allowed, with no browser and no token request", async () => {
     const fake = fakeIdp();
     const t = await run(fake, undefined, { ctx: { allowedHosts: undefined } });
@@ -1532,6 +1552,25 @@ describe("login: the error codes", () => {
       issuer: ISSUER,
     });
     assert.strictEqual(t.opened.length, 0);
+    assert.ok(
+      !fake.calls.some((c) => new URL(c.url).pathname.endsWith("/token")),
+    );
+  });
+
+  test("allowHttp does not skip the host check: host-not-allowed, with no browser and no token request", async () => {
+    const issuer = "http://idp.example.com/realms/csl";
+    const fake = fakeIdp();
+    fake.answers.discovery = () => jsonResponse(discoveryDocument({ issuer }));
+    const t = await run(
+      fake,
+      { url: "http://oc.example.com", key: KEY, allowHttp: true },
+      { ctx: { allowedHosts: { [issuer]: ["other.example.com"] } } },
+    );
+    const error = await rejection(t.call());
+    assert.strictEqual(error.code, "host-not-allowed");
+    assert.deepStrictEqual(error.details, { host: "oc.example.com", issuer });
+    assert.strictEqual(t.opened.length, 0);
+    assert.ok(!t.events.some((e) => e.type === "login-url"));
     assert.ok(
       !fake.calls.some((c) => new URL(c.url).pathname.endsWith("/token")),
     );
@@ -1939,7 +1978,11 @@ describe("login: the error codes", () => {
         listed.logins.map((l) => l.key),
         [KEY],
       );
-      const token = await getAccessTokenCore({ key: KEY }, t.ctx, FAST);
+      const token = await getAccessTokenCore(
+        { key: KEY, targetUrl: "http://localhost" },
+        t.ctx,
+        FAST,
+      );
       assert.ok(token.accessToken.length > 0);
     });
   }
