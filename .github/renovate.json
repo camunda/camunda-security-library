@@ -44,7 +44,8 @@
       "allowedVersions": "<23"
     },
     {
-      "description": "Automerge patch/pin/digest updates that pass CI. Minor and major updates always require human review.",
+      "description": "Automerge patch/pin/digest updates that pass CI. Minor and major updates always require human review. The rule skips semantic-release and its plugins, so they get neither automerge nor the automerge label (the auto-approve workflow acts on that label).",
+      "matchPackageNames": ["!semantic-release", "!/^@semantic-release\\//"],
       "matchUpdateTypes": ["patch", "pin", "digest"],
       "automerge": true,
       "addLabels": ["automerge"]
@@ -53,7 +54,7 @@
       "description": "Never automerge semantic-release and its plugins for the security client, because a change of the release tool needs a human check.",
       "matchManagers": ["npm"],
       "matchFileNames": ["typescript/security-client/package.json"],
-      "matchPackageNames": ["semantic-release", "/^@semantic-release//"],
+      "matchPackageNames": ["semantic-release", "/^@semantic-release\\//"],
       "automerge": false
     },
     {
