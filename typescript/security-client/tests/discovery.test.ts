@@ -969,8 +969,8 @@ describe("discovery: skip rule", () => {
     test(`keeps an entry with the normalized issuer ${issuer}`, async () => {
       const { promise } = await discover(answer(doc([client({ issuer })])));
       assert.strictEqual((await promise).client.issuer, issuer);
-      });
-    }
+    });
+  }
 
   for (const issuer of [
     "https://user:secret@idp.example.com",
