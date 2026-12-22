@@ -66,7 +66,9 @@ directory is followed, as in the Camunda TypeScript SDK. The package then checks
 path: each parent directory must belong to root or to the current user, and other users must not
 write to it unless it has the sticky bit. A call uses the canonical path for all its operations.
 The error is `storage-unsafe`. On Windows it does not check the mode and the owner, but it still
-refuses a symbolic link. A file that is
+refuses a symbolic link. On Windows, a new token directory takes the access rules (ACL) of its parent directory. So
+`tokenDir` must be inside the user profile. The result of `defaultTokenDir()` under
+`%LOCALAPPDATA%` is safe. A file that is
 corrupt or unreadable means "logged out". Only `logout` of that key and a new login of that key
 change it: `logout` removes it, and a login replaces it. A file with a newer
 `version` gives `unsupported-version`, and the package never changes it.
