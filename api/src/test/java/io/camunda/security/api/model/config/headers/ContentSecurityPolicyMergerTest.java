@@ -16,6 +16,9 @@ import org.junit.jupiter.api.Test;
 
 class ContentSecurityPolicyMergerTest {
 
+  private static final String TWO_POLICIES_CONNECT =
+      "default-src 'self'; connect-src 'self', default-src 'self'; connect-src 'none'";
+
   private static Map<CspDirective, List<String>> additions(final Object... pairs) {
     final Map<CspDirective, List<String>> map = new EnumMap<>(CspDirective.class);
     for (int i = 0; i < pairs.length; i += 2) {
@@ -244,5 +247,79 @@ class ContentSecurityPolicyMergerTest {
             "img-src 'self'", additions(CspDirective.CONNECT_SRC, List.of("https://a.example")));
 
     assertThat(merged).isEqualTo("img-src 'self'; connect-src https://a.example");
+  }
+
+  @Test
+  void shouldKeepALaterPolicyDirectiveWhenMergingAPolicyList() {
+    final var merged =
+        ContentSecurityPolicyMerger.merge(
+            TWO_POLICIES_CONNECT,
+            additions(CspDirective.IMG_SRC, List.of("https://img.example.com")));
+
+    assertThat(merged)
+        .isEqualTo(
+            "default-src 'self'; connect-src 'self'; img-src 'self' https://img.example.com, "
+                + "default-src 'self'; connect-src 'none'; img-src 'self' https://img.example.com");
+  }
+
+  @Test
+  void shouldKeepALaterScriptSrcNoneWhenMergingAPolicyList() {
+    final var merged =
+        ContentSecurityPolicyMerger.merge(
+            "default-src 'self'; script-src https:, default-src 'self'; script-src 'none'",
+            additions(CspDirective.IMG_SRC, List.of("https://img.example.com")));
+
+    assertThat(merged)
+        .isEqualTo(
+            "default-src 'self'; script-src https:; img-src 'self' https://img.example.com, "
+                + "default-src 'self'; script-src 'none'; img-src 'self' https://img.example.com");
+  }
+
+  @Test
+  void shouldAddSourcesToEachPolicyAndReplaceANoneInALaterPolicy() {
+    final var merged =
+        ContentSecurityPolicyMerger.merge(
+            TWO_POLICIES_CONNECT,
+            additions(CspDirective.CONNECT_SRC, List.of("https://api.example.com")));
+
+    assertThat(merged)
+        .isEqualTo(
+            "default-src 'self'; connect-src 'self' https://api.example.com, "
+                + "default-src 'self'; connect-src https://api.example.com");
+  }
+
+  @Test
+  void shouldReturnTheSameInstanceWhenThereAreNoAdditionsForAPolicyList() {
+    assertThat(ContentSecurityPolicyMerger.merge(TWO_POLICIES_CONNECT, Map.of()))
+        .isSameAs(TWO_POLICIES_CONNECT);
+  }
+
+  @Test
+  void shouldNotCreateAnEmptyPolicyFromBlankPartsOrATrailingComma() {
+    final var merged =
+        ContentSecurityPolicyMerger.merge(
+            "a-src x, , default-src 'self',",
+            additions(CspDirective.IMG_SRC, List.of("https://i.example")));
+
+    assertThat(merged)
+        .isEqualTo(
+            "a-src x; img-src https://i.example, "
+                + "default-src 'self'; img-src 'self' https://i.example");
+  }
+
+  @Test
+  void shouldReturnThePolicyUnchangedWhenItHasOnlyCommas() {
+    final var policy = " , ,";
+
+    assertThat(
+            ContentSecurityPolicyMerger.merge(
+                policy, additions(CspDirective.IMG_SRC, List.of("https://i.example"))))
+        .isSameAs(policy);
+  }
+
+  @Test
+  void shouldSplitAPolicyWithoutACommaIntoOnePart() {
+    assertThat(ContentSecurityPolicyMerger.splitPolicies("default-src 'self'; img-src x"))
+        .containsExactly("default-src 'self'; img-src x");
   }
 }

@@ -139,6 +139,24 @@ class ContentSecurityPolicyConfigTest {
   }
 
   @Test
+  void shouldFlagAPermissiveSourceInAnyPolicyOfAPolicyList() {
+    final var config = new ContentSecurityPolicyConfig();
+    config.setPolicyDirectives("script-src https:, default-src 'self'");
+
+    assertThat(config.hostSuppliedPermissiveSources())
+        .containsExactly(new PermissiveSource("policy-directives", "script-src", "https:"));
+  }
+
+  @Test
+  void shouldReportTheSamePermissiveSourceOnceForAPolicyList() {
+    final var config = new ContentSecurityPolicyConfig();
+    config.setPolicyDirectives("script-src https:, script-src https:");
+
+    assertThat(config.hostSuppliedPermissiveSources())
+        .containsExactly(new PermissiveSource("policy-directives", "script-src", "https:"));
+  }
+
+  @Test
   void shouldFlagAPermissiveSourceWithAnyCase() {
     final var config = new ContentSecurityPolicyConfig();
     config.setAdditionalSources(Map.of(CspDirective.CONNECT_SRC, List.of("HTTPS:")));

@@ -690,6 +690,7 @@ CSL merges the sources in this way:
 - If the policy has the directive, CSL appends the sources and removes duplicates.
 - If the policy does not have the directive, CSL adds it at the end. A browser stops the fallback for a directive that the policy has. So the new directive starts with the sources of the first fallback directive that the policy has, and your sources follow. For example, a new `style-src-elem` starts with the sources of `style-src`, or of `default-src` if the policy has no `style-src`. If that fallback is empty or only `'none'`, the new directive starts empty. If the policy has no fallback directive, the new directive holds only your sources.
 - If the value of the directive is empty or only `'none'`, the sources replace it.
+- If `policy-directives` holds more than one policy, separated by commas, CSL adds your sources to each policy, because the browser enforces every policy. The rules above apply in each policy, so a directive that is only `'none'` in a later policy is replaced by your sources.
 - The merge applies in every `mode`, also in `CUSTOM`. In `CUSTOM` mode without `policy-directives`, CSL sends no policy.
 
 A directive name that CSL does not know stops the start of the application. A source that is blank or that has `;`, `,` or a space also stops the start, also when the CSP is disabled.

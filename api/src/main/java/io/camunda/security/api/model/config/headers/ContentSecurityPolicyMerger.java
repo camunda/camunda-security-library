@@ -23,9 +23,15 @@ final class ContentSecurityPolicyMerger {
   private ContentSecurityPolicyMerger() {}
 
   /**
-   * Adds the sources to the policy. If a directive is in the policy, the method appends the sources
-   * and drops duplicates. If the value of the directive is empty or only {@code 'none'}, the added
-   * sources replace it.
+   * Adds the sources to the policy. A comma separates policies. A browser enforces each policy, so
+   * a load must pass every policy. For this reason the method adds the sources to each policy
+   * separately, and each policy uses its own fallback directives. If a later policy has {@code
+   * connect-src 'none'} and the host adds a {@code connect-src} source, that policy allows the
+   * source. This is the same rule as in a single policy.
+   *
+   * <p>In each policy, if a directive is in the policy, the method appends the sources and drops
+   * duplicates. If the value of the directive is empty or only {@code 'none'}, the added sources
+   * replace it.
    *
    * <p>If a directive is not in the policy, the method adds it at the end. A browser stops the
    * fallback for a directive that the policy has. So the new directive starts with the sources of
@@ -34,12 +40,36 @@ final class ContentSecurityPolicyMerger {
    * starts empty. If the policy has no fallback directive, the new directive holds only the added
    * sources.
    *
-   * <p>If there are no additions, the method returns the policy unchanged.
+   * <p>If there are no additions, or the policy has no directive text, the method returns the
+   * policy unchanged.
    */
   static String merge(final String policy, final Map<CspDirective, List<String>> additions) {
     if (additions.values().stream().allMatch(List::isEmpty)) {
       return policy;
     }
+    final List<String> policies = splitPolicies(policy);
+    if (policies.isEmpty()) {
+      return policy;
+    }
+    return policies.stream()
+        .map(single -> mergePolicy(single, additions))
+        .collect(Collectors.joining(", "));
+  }
+
+  /** Splits a policy list at the commas. The method trims each policy and skips blank ones. */
+  static List<String> splitPolicies(final String policyList) {
+    final List<String> policies = new ArrayList<>();
+    for (final String part : policyList.split(",")) {
+      final String trimmed = part.trim();
+      if (!trimmed.isEmpty()) {
+        policies.add(trimmed);
+      }
+    }
+    return policies;
+  }
+
+  private static String mergePolicy(
+      final String policy, final Map<CspDirective, List<String>> additions) {
     final Map<String, List<String>> directives = parse(policy);
     additions.forEach(
         (directive, sources) -> {
@@ -83,9 +113,9 @@ final class ContentSecurityPolicyMerger {
   }
 
   /**
-   * Parses a policy into directives, in order. The key is the directive name in lower case, because
-   * browsers ignore the case of directive names. The value is its list of sources. The method skips
-   * empty segments.
+   * Parses one policy into directives, in order. The key is the directive name in lower case,
+   * because browsers ignore the case of directive names. The value is its list of sources. The
+   * method skips empty segments.
    */
   static Map<String, List<String>> parse(final String policy) {
     final Map<String, List<String>> directives = new LinkedHashMap<>();

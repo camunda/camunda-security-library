@@ -9,6 +9,7 @@ package io.camunda.security.api.model.config.headers;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -237,24 +238,26 @@ public class ContentSecurityPolicyConfig {
    * {@code data:} in a script source, {@code 'unsafe-hashes'} or {@code 'wasm-unsafe-eval'}.
    */
   public List<PermissiveSource> hostSuppliedPermissiveSources() {
-    final List<PermissiveSource> result = new ArrayList<>();
+    final Set<PermissiveSource> result = new LinkedHashSet<>();
     if (policyDirectives != null && !policyDirectives.isBlank()) {
-      ContentSecurityPolicyMerger.parse(policyDirectives)
-          .forEach(
-              (directive, sources) ->
-                  collectPermissive("policy-directives", directive, sources, result));
+      for (final String policy : ContentSecurityPolicyMerger.splitPolicies(policyDirectives)) {
+        ContentSecurityPolicyMerger.parse(policy)
+            .forEach(
+                (directive, sources) ->
+                    collectPermissive("policy-directives", directive, sources, result));
+      }
     }
     additionalSources.forEach(
         (directive, sources) ->
             collectPermissive("additional-sources", directive.directiveName(), sources, result));
-    return result;
+    return new ArrayList<>(result);
   }
 
   private static void collectPermissive(
       final String property,
       final String directive,
       final List<String> sources,
-      final List<PermissiveSource> result) {
+      final Set<PermissiveSource> result) {
     if (!directive.toLowerCase(Locale.ROOT).contains("-src")) {
       return;
     }
