@@ -138,7 +138,7 @@ export interface AuthWarning {
 
 If `openUrl` rejects or throws, the package sends the `login-url` event and continues to wait for the callback. The `login-url` event holds the full authorization URL. The host shows it to the user and never logs it.
 
-The package does not call `defaultTokenDir`. The host calls it and gives the result as `ctx.tokenDir`. On Windows it returns a path in `%LOCALAPPDATA%`. `%APPDATA%` roams between machines, and two machines can then invalidate the rotated refresh tokens of each other.
+The package does not call `defaultTokenDir`. The host calls it and gives the result as `ctx.tokenDir`. On Windows it returns a path in `%LOCALAPPDATA%`. `%APPDATA%` roams between machines, and two machines can then invalidate the rotated refresh tokens of each other. On Windows the package does not check the mode of a file or directory. A new directory takes the access rules (ACL) of its parent directory. Thus `tokenDir` must be inside the user profile. The default under `%LOCALAPPDATA%` is safe.
 
 ### Where the host options go
 
@@ -179,6 +179,8 @@ The file holds all data for later calls:
 - The tokens.
 - A schema `version`.
 
+The package owns these authorization request parameters. It never takes them from the discovery document. It drops them from the request parameters of the document, and the list is stable: `response_type`, `client_id`, `redirect_uri`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `response_mode`, `request`, `request_uri` and `prompt`. The default key holds the request parameters after this filter. Thus the list also affects the default key. A change to the list changes default keys, so it is a breaking change.
+
 A key keeps the settings of its last `login({ url })`. A new `login({ url, key })` replaces all stored settings. An omitted `allowHttp` or `port` goes back to the default.
 
 ### Versioning of the file
@@ -188,15 +190,20 @@ A key keeps the settings of its last `login({ url })`. A new `login({ url, key }
 - An older client fails with `unsupported-version` for a file with a newer `version`. It does not change the file.
 - A refresh writes back the `version` that it read. It never raises it.
 - Only `login` writes the newest `version` that the client knows.
-- The default token directory is a contract between hosts. c8ctl and Desktop Modeler can share it and pin different versions of the package.
+- The default token directory is a contract between hosts. c8ctl and Desktop Modeler can share it and pin different versions of the package. The paths are stable:
+  - Windows: `%LOCALAPPDATA%\camunda\security-client`.
+  - macOS: `~/Library/Application Support/camunda/security-client`.
+  - Other systems: `$XDG_DATA_HOME/camunda/security-client`, or `~/.local/share/camunda/security-client` if `XDG_DATA_HOME` is not an absolute path.
+- The lock rule is stable too, because hosts that share the directory must use the same lock. A process locks a key with the file `<hash>.lock` next to the token file. It creates the file exclusively (flag `wx`). The holder sets the modification time of the file every 20 s / 3 (the heartbeat). A lock file is stale when its modification time is older than 20 s. A waiter then removes it.
 
 ### Trust
 
-The package trusts the token file. The owner, mode and symbolic-link checks of the token store are the defence. A directory or a file with an unsafe owner, mode or type gives `storage-unsafe`.
+The package trusts the token file. The owner, mode and symbolic-link checks of the token store are the defence. They stop other local users. They do not stop another process that runs as the same user, for example a coding agent that can read the home directory. This risk is accepted. A refresh token is a long-lived credential of the user. Storage in the OS keychain, or with an external helper, can come later as an opt-in. It would be an optional field of `ctx`, which is a minor change. A directory or a file with an unsafe owner, mode or type gives `storage-unsafe`. `logout({ key })` is an exception (see "File states").
 
 ### File states
 
 - A file whose data the package read but cannot use is corrupt. It counts as "logged out". `logout({ key })` removes it and gives `logged-out` with a revocation warning, because the package cannot revoke a token that it cannot read. A later `login` for the same key replaces it. `logoutAll` keeps it and reports it as `unreadable`. `listLogins` also reports it as `unreadable`.
+- A file with an unsafe owner, mode or type, for example a symbolic link, is a special case of `logout({ key })`. The call removes the file and gives `logged-out` with a `revocation-failed` warning, because the package never reads a token from such a file. If the file is a link, the call removes the link and never its target. Two cases stay errors. The package cannot read the file, so its version is unknown, and the call fails with `storage-unsafe`. Or the file has a newer `version`, and the call fails with `unsupported-version`. A file of another key is kept (see below). `logoutAll` keeps an unsafe file. All other calls fail with `storage-unsafe`.
 - A file that the process cannot open or read (for example `EACCES`), or that is larger than the read limit, has an unknown version. The package keeps it. `logout({ key })` and `login` fail with `storage-failed` (operation `read`). `logoutAll` reports it as `failed`. `listLogins` reports it as `unreadable`.
 - A file with a newer `version` is never changed.
 - A file whose stored key does not hash to its file name (for example a copied or renamed file) is never read for its tokens, revoked, removed or replaced.
@@ -235,11 +242,13 @@ The authorization endpoint and the token endpoint of the OpenID configuration fo
 2. It skips a client entry that has no `id`, no `issuer` or no `client_id`. It also skips an entry whose issuer is not an http or https URL, or has a user name, a password, a query or a fragment.
 3. It selects a client by `discoveryClientId`. If the input has no `discoveryClientId` and the document has more than one client, it fails with `multiple-clients`. If no client has that ID, it fails with `client-not-found`.
 4. It does the host checks for `url` and the issuer.
-5. It reads the OpenID configuration and starts the browser login with PKCE.
+5. It reads the OpenID configuration. If the configuration has `code_challenge_methods_supported` and the list has no `S256`, it fails with `idp-request-failed` (step `openid-configuration`) before it opens the browser. If the field is missing, the login goes on. Then it starts the browser login with PKCE.
 6. It does the issuer check of the callback, then the code exchange.
 7. It does the token check of [#927](https://github.com/camunda/camunda-security-library/issues/927) and stores the tokens.
 
 The login returns the key, the identity and the expiry. A login for an existing key replaces the stored data only after the new token passes the check of #927.
+
+The only login flow is the authorization code flow with PKCE and a loopback redirect. It does not work when the browser runs on another machine, for example over SSH, in a container, in CI or for an agent on a remote host. These hosts keep using client credentials. The device authorization grant (RFC 8628) is out of scope for the first iteration. [#993](https://github.com/camunda/camunda-security-library/issues/993) tracks it as a stretch item that needs an analysis first. If it comes, it is a new `login` input, which is a minor change.
 
 `login({ key })` starts a browser login from the stored data and reads no discovery document. If the key has no stored data, it fails with `login-required`. Then the host calls `login({ url, key })`.
 
@@ -276,7 +285,7 @@ The HTTP status decides first:
 
 - A 2xx answer with a valid token response: the package runs the check of the access token (see "Check of the access token after a refresh"). If the check passes, the package stores the tokens and returns the access token.
 - A 2xx answer that is not a valid token response (invalid JSON, or no `access_token`): `refresh-failed` with its status.
-- A 4xx answer with an OAuth error (`invalid_grant`, `invalid_client`, `unauthorized_client`): `login-required` with the reason `refresh-rejected` and the OAuth `error`.
+- A 4xx answer with a non-empty OAuth `error`, for example `invalid_grant`, `invalid_client`, `unauthorized_client`, `invalid_scope` or `invalid_request`: `login-required` with the reason `refresh-rejected` and the OAuth `error`.
 - Every other answer, and a network error: `refresh-failed`. This covers a 3xx, 5xx or 429 answer and a 4xx answer with no OAuth error.
 
 If no refresh is possible (no refresh token), the call fails with `login-required` (reason `no-refresh-token`). After `refresh-failed`, the stored tokens stay, with two exceptions. In both, the IdP sent a complete and valid token answer, and the package stores it before it reports `refresh-failed`: the body did not end before the time limit, or the new access token has already expired. The refresh token can then be a new one.
@@ -360,7 +369,11 @@ export type AuthErrorData = {
 }[AuthErrorCode];
 ```
 
-`details` is plain, serializable data. The package puts the brand `Symbol.for("@camunda8/security-client/AuthError")` on each error, and `isAuthError` checks the brand. The global symbol registry gives the same symbol to the ES module build and the CommonJS build. The brand and the class do not cross a process boundary, for example Electron IPC. Before such a boundary, the host maps the error to plain data (`AuthErrorData`).
+`details` is plain, serializable data. The package puts the brand `Symbol.for("@camunda8/security-client/AuthError")` on each error, and `isAuthError` checks the brand. The global symbol registry gives the same symbol to the ES module build and the CommonJS build. The brand and the class do not cross a process boundary, for example Electron IPC. Before such a boundary, the host maps the error to plain data (`AuthErrorData`) with `toAuthErrorData(error)`. The function takes an `AuthError` and returns its `code`, `message` and `details`. It drops the stack and the `cause`. The package exports `toAuthErrorData` and `isAuthError` next to the six functions.
+
+```ts
+export function toAuthErrorData(error: AnyAuthError): AuthErrorData;
+```
 
 ### Codes and details
 
@@ -403,24 +416,11 @@ The package checks the host signal before the refresh request and after it write
 
 ## Package layout
 
-`src/index.ts` exports only the public functions and types. The other modules are internal.
-
-```
-src/
-  index.ts      public functions and types only
-  context.ts    AuthContext
-  errors.ts     AuthError and the codes
-  services/     login, getAccessToken, logout, logoutAll, listLogins
-  discovery/    read and check /.well-known/camunda-auth
-  oidc/         OpenID configuration, PKCE, authorization URL, token exchange, refresh, revocation, iss and aud check
-  loopback/     listener and the static pages
-  store/        token file, key, lock, atomic write
-  defaults.ts   defaultTokenDir
-```
+`src/index.ts` is the only public entry point. It exports only the public functions and types. The other modules are internal.
 
 ## Versioning of the package
 
 The package uses a `0.x` version, and hosts pin an exact version. The npm release finds the version from the pull request titles.
 
 - A minor change: a new error code, a new `AuthEvent` variant or a new optional input field. Hosts keep a default branch for unknown codes and events.
-- A breaking change: the removal or the rename of a code, an event variant or a field, or a change to the shape of `details`. The pull request title has `!`.
+- A breaking change: the removal or the rename of a code, an event variant or a field, or a change to the shape of `details`. Also breaking: a raise of the token file `version`, a change of the text form of the default key, of the file name rule, of the default token directory, of the lock rule or of the list of owned request parameters. c8ctl and Desktop Modeler share the token directory and can pin different versions. An older client fails with `unsupported-version` on a newer file. The pull request title has `!`.
