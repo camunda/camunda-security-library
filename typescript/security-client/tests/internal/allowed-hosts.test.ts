@@ -139,6 +139,38 @@ describe("assertHostAllowed: malformed entries", () => {
   }
 });
 
+describe("assertHostAllowed: wildcard on a host with one label", () => {
+  const refused: ReadonlyArray<[string, string]> = [
+    ["*.com", "https://evil.com"],
+    ["*.com", "https://a.evil.com"],
+    ["*.com.", "https://evil.com"],
+    ["*.com:443", "https://evil.com"],
+    ["*.local", "https://evil.local"],
+    ["*.internal", "https://evil.internal"],
+    ["*.localhost", "https://evil.localhost"],
+  ];
+
+  for (const [entry, url] of refused) {
+    test(`the entry ${entry} does not allow ${url}`, () => {
+      assert.ok(!allowed(url, [entry]));
+    });
+  }
+
+  test("a refused wildcard does not stop the other entries of the list", () => {
+    assert.ok(allowed("https://oc.example.com", ["*.com", "oc.example.com"]));
+    assert.ok(!allowed("https://evil.com", ["*.com", "oc.example.com"]));
+  });
+
+  test("a wildcard on a host with two labels is valid", () => {
+    assert.ok(allowed("https://a.example.com", ["*.example.com"]));
+    assert.ok(allowed("https://oc.camunda.local", ["*.camunda.local"]));
+  });
+
+  test("an exact host with one label is valid", () => {
+    assert.ok(allowed("http://localhost:8080", ["localhost"]));
+  });
+});
+
 describe("assertHostAllowed: leading zeros in a port", () => {
   test("a port with leading zeros equals the same port without them", () => {
     assert.ok(allowed("https://oc.example.com", ["oc.example.com:0443"]));

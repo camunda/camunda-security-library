@@ -59,11 +59,20 @@ function normalizeHost(text: string): string | undefined {
 }
 
 /**
+ * True if the base host of a wildcard has two or more labels and is not an IP address. A wildcard
+ * on one label, such as `*.com` or `*.local`, would allow every host under a top-level domain or
+ * a public suffix, so it does not parse. The package has no list of public suffixes.
+ */
+const isValidWildcardBase = (host: string): boolean =>
+  !IP_ADDRESS.test(host) && host.includes(".");
+
+/**
  * The parts of a list entry, or undefined for an entry that does not parse. The host part is
  * normalized like the host of a URL. The port is decimal text without leading zeros, so `0443`
  * equals `443`. An entry with a URL delimiter, a space or a control
  * character does not parse, because the rest of the entry would lose its meaning (for example
- * `oc.example.com:443/` would lose its port).
+ * `oc.example.com:443/` would lose its port). A wildcard entry whose base host has fewer than two
+ * labels does not parse (see `isValidWildcardBase`).
  */
 function parseEntry(entry: unknown): Entry | undefined {
   if (typeof entry !== "string" || FORBIDDEN_CHARACTER.test(entry)) {
@@ -78,7 +87,7 @@ function parseEntry(entry: unknown): Entry | undefined {
   const port = portNumber === undefined ? undefined : String(portNumber);
   const wildcard = hostPart.startsWith("*.");
   const host = normalizeHost(wildcard ? hostPart.slice(2) : hostPart);
-  if (host === undefined || (wildcard && IP_ADDRESS.test(host))) {
+  if (host === undefined || (wildcard && !isValidWildcardBase(host))) {
     return undefined;
   }
   return port === undefined ? { wildcard, host } : { wildcard, host, port };

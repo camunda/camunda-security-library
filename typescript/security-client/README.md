@@ -244,6 +244,9 @@ not matter. An entry that does not parse, or a list that is not an array, matche
 
 - `*.` at the start stands for one or more labels. The match is on a label boundary.
 - A `*` in any other place matches nothing. A wildcard never matches an IP address.
+- A wildcard needs a base host with two or more labels. `*.com`, `*.local` and `*.localhost` do
+  not parse, so they match nothing. `*.camunda.local` is valid. An exact entry such as
+  `localhost` is valid.
 - An entry with no port matches any port. An entry with a port matches that port only. A URL
   with no port has the default port of its protocol: 443 for https and 80 for http. A wildcard
   entry follows the same rule.
