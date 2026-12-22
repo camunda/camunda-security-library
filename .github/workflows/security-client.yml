@@ -18,9 +18,9 @@ name: security-client
 #   file paths, the package.json or lock file, the tests, the build configuration or this workflow
 #   file (see PLATFORM_SENSITIVE below), or if it has the label `ci:full-matrix`. A label takes
 #   effect on the next push, because a label change does not start a run.
-# - A push to main runs everything, on all three systems, if it changes a file of the package, of
-#   schemas/camunda-auth/ or of this workflow. Otherwise the jobs are skipped. A manual run always
-#   runs everything on all three systems.
+# - A push to main always runs everything, on all three systems. It does not use a diff, because a
+#   newer push can cancel the run of an older push, and the newer diff would hide the older change.
+#   A manual run also runs everything on all three systems.
 #
 # Later: the integration tests with Keycloak in a container (issue #927) get their own job here.
 # They run on Linux only, because the GitHub-hosted runners for macOS and Windows have no Docker.
@@ -75,7 +75,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge commit of a pull request and its first parent (the base branch) for the diff.
-          # A push fetches the old tip in the script. The repository is public, so no token is needed.
           fetch-depth: 2
           persist-credentials: false
       - id: select
@@ -84,8 +83,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          BEFORE: ${{ github.event.before }}
-          SHA: ${{ github.sha }}
         run: |
           # Files whose change makes the workflow run on a pull request.
           # It includes the Java discovery endpoint (the discovery package, its wiring in
@@ -99,7 +96,6 @@ jobs:
           # echo then fails with SIGPIPE on a long file list, which reads as "no match".
           changed=true
           full=true
-          unknown=false
           labelled=false
           if [ "$EVENT" = "pull_request" ]; then
             files=$(git diff --no-renames --name-only HEAD^1 HEAD)
@@ -110,19 +106,11 @@ jobs:
             elif grep -Eq "$PLATFORM_SENSITIVE" <<<"$files"; then
               full=true
             fi
-          elif [ "$EVENT" = "push" ]; then
-            # All commits of the push: compare the old tip with the new tip. The old tip is
-            # outside the shallow clone for a push of many commits, so fetch it. If it is
-            # all zeros (a new branch) or cannot be fetched (a forced push), run everything.
-            if ! grep -Eq '^[0-9a-f]*[1-9a-f][0-9a-f]*$' <<<"$BEFORE" \
-              || ! git fetch --no-tags --depth=1 origin "$BEFORE"; then
-              echo "The old tip '$BEFORE' is not available. Run everything."
-              unknown=true
-            else
-              files=$(git diff --no-renames --name-only "$BEFORE" "$SHA")
-            fi
           fi
-          if [ -n "${files+x}" ] && [ "$unknown" != "true" ] && [ "$labelled" != "true" ] && ! grep -Eq "$RELEVANT" <<<"$files"; then
+          # A push to main or a manual run has no diff and runs everything. A newer push can cancel the
+          # run of an older push in the concurrency group. A diff of the newer push alone would then
+          # skip the package change of the older push.
+          if [ -n "${files+x}" ] && [ "$labelled" != "true" ] && ! grep -Eq "$RELEVANT" <<<"$files"; then
             changed=false
           fi
           linux='{"os":"ubuntu-latest","node":"22.20.0"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"24"}'
