@@ -108,13 +108,13 @@ export function readLogin(
     return raw;
   }
   const parsed = parseTokenFile(raw.text);
-  if (parsed.kind === "newer") {
-    return parsed;
-  }
   // The key inside must match. Else another file was renamed or planted under this name. This
-  // holds also for a corrupt file that names the key of another login.
+  // holds also for a corrupt file or a newer file that names the key of another login.
   if (isOfAnotherKey(parsed, hash, key)) {
     return { kind: "foreign" };
+  }
+  if (parsed.kind === "newer") {
+    return { kind: "newer", found: parsed.found };
   }
   return parsed.kind === "invalid" ? { kind: "unreadable" } : parsed;
 }
@@ -125,8 +125,7 @@ function isOfAnotherKey(
   hash: string,
   key: string | undefined,
 ): boolean {
-  const stored = parsed.kind === "ok" ? parsed.file.key : undefined;
-  const named = parsed.kind === "invalid" ? parsed.key : stored;
+  const named = parsed.kind === "ok" ? parsed.file.key : parsed.key;
   return named !== undefined && !holdsKey(named, hash, key);
 }
 
@@ -167,12 +166,12 @@ export function readLoginOrUnsafe(
       throw error;
     }
     const parsed = parseTokenFile(text);
-    if (parsed.kind === "newer") {
-      return parsed;
-    }
     // A file of another key is not this key's file, whatever its mode or content. Keep it.
-    return isOfAnotherKey(parsed, hash, key)
-      ? { kind: "foreign" }
+    if (isOfAnotherKey(parsed, hash, key)) {
+      return { kind: "foreign" };
+    }
+    return parsed.kind === "newer"
+      ? { kind: "newer", found: parsed.found }
       : { kind: "unsafe" };
   }
 }

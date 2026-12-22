@@ -43,7 +43,8 @@ export interface TokenFile {
 
 export type ParsedTokenFile =
   | { kind: "ok"; file: TokenFile }
-  | { kind: "newer"; found: number }
+  /** `key` is the stored key, when the file is a JSON object with a text `key`. */
+  | { kind: "newer"; found: number; key?: string }
   /** `key` is the stored key, when the file is a JSON object with a text `key`. */
   | { kind: "invalid"; key?: string };
 
@@ -103,8 +104,8 @@ function isTokenFile(v: Plain): boolean {
 
 /**
  * Check the text of a token file. A `version` above {@link FILE_VERSION} is reported before the
- * rest is read, because a newer file can have another shape. Any other problem is `invalid`. An
- * invalid file keeps its `key`, if it has a text one.
+ * rest is read, because a newer file can have another shape. Any other problem is `invalid`. A
+ * newer file and an invalid file keep their `key`, if they have a text one.
  */
 export function parseTokenFile(text: string): ParsedTokenFile {
   let value: unknown;
@@ -118,7 +119,9 @@ export function parseTokenFile(text: string): ParsedTokenFile {
   }
   const { version } = value;
   if (Number.isInteger(version) && (version as number) > FILE_VERSION) {
-    return { kind: "newer", found: version as number };
+    return typeof value.key === "string"
+      ? { kind: "newer", found: version as number, key: value.key }
+      : { kind: "newer", found: version as number };
   }
   if (!isTokenFile(value)) {
     // Keep the key that the file names, so that the store never takes the file of another key.

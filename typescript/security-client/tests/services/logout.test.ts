@@ -1067,6 +1067,26 @@ describe("a token file of another key under the name of this key", () => {
     assert.ok(existsSync(file));
   });
 
+  test("a newer file of another key gives not-found and stays, also when it is not safe", async () => {
+    const tokenDir = freshTokenDir();
+    const content = JSON.stringify({ version: 2, key: "another-key" });
+    const file = writeRaw(tokenDir, "a", content);
+    const { ctx, fake } = context(tokenDir);
+    assert.strictEqual(
+      (await logoutWith({ key: "a" }, ctx, FAST)).status,
+      "not-found",
+    );
+    if (process.platform !== "win32") {
+      chmodSync(file, 0o666);
+      assert.strictEqual(
+        (await logoutWith({ key: "a" }, ctx, FAST)).status,
+        "not-found",
+      );
+    }
+    assert.strictEqual(fake.calls.length, 0);
+    assert.strictEqual(readFileSync(file, "utf8"), content);
+  });
+
   test("listLogins reports it as unreadable", async () => {
     const tokenDir = freshTokenDir();
     foreign(tokenDir);

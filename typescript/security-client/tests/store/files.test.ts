@@ -19,6 +19,7 @@ import {
   listHashes,
   ownerOf,
   readLogin,
+  readLoginOrUnsafe,
   removeLogin,
   saveLogin,
   withLoginLock,
@@ -277,6 +278,42 @@ describe("token file: unreadable, newer, corrupt", () => {
     assert.deepStrictEqual(read(tokenDir), { kind: "newer", found: 2 });
     assert.strictEqual(readFileSync(file, "utf8"), content);
   });
+
+  test("a newer file of another key is foreign, one with this key or no key is newer", () => {
+    const tokenDir = freshTokenDir();
+    const content = JSON.stringify({ version: 2, key: "another-key" });
+    const file = writeRaw(tokenDir, KEY, content);
+    assert.deepStrictEqual(read(tokenDir), { kind: "foreign" });
+    assert.deepStrictEqual(
+      readLogin({ tokenDir }, hashOf(KEY), undefined, undefined, KEY),
+      { kind: "foreign" },
+    );
+    assert.strictEqual(readFileSync(file, "utf8"), content);
+    writeRaw(tokenDir, KEY, JSON.stringify({ version: 2, key: KEY }));
+    assert.deepStrictEqual(read(tokenDir), { kind: "newer", found: 2 });
+    writeRaw(tokenDir, KEY, JSON.stringify({ version: 2 }));
+    assert.deepStrictEqual(read(tokenDir), { kind: "newer", found: 2 });
+  });
+
+  test(
+    "a newer file of another key that is not safe is foreign, one with this key is newer",
+    posixOnly,
+    () => {
+      const tokenDir = freshTokenDir();
+      const file = writeRaw(
+        tokenDir,
+        KEY,
+        JSON.stringify({ version: 2, key: "another-key" }),
+      );
+      chmodSync(file, 0o666);
+      const readUnsafe = () =>
+        readLoginOrUnsafe({ tokenDir }, hashOf(KEY), undefined, undefined, KEY);
+      assert.deepStrictEqual(readUnsafe(), { kind: "foreign" });
+      writeFileSync(file, JSON.stringify({ version: 2, key: KEY }));
+      chmodSync(file, 0o666);
+      assert.deepStrictEqual(readUnsafe(), { kind: "newer", found: 2 });
+    },
+  );
 });
 
 describe("token file: unsafe paths", () => {
