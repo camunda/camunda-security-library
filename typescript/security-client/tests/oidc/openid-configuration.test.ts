@@ -34,11 +34,14 @@ describe("readOpenIdConfiguration", () => {
     );
   });
 
-  test("an issuer with a user name, a password, a query or a fragment is refused before any request", async () => {
+  test("an issuer that is not in its normalized URL form is refused before any request", async () => {
     for (const issuer of [
       "https://user:secret@idp.example/realm",
       "https://idp.example/realm?token=secret",
       "https://idp.example/realm#secret",
+      "https://idp.example\\realm",
+      "https://IDP.example/realm",
+      "https://idp.example:443/realm",
     ]) {
       let requests = 0;
       const counting = (() => {

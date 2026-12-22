@@ -3,6 +3,7 @@
  * dependency, so the check is by hand.
  */
 import { isPlain, type Plain } from "../internal/plain.ts";
+import { isPlainHttpUrl } from "../internal/url.ts";
 import type { Identity, RequestParameters } from "../types.ts";
 
 /** The version of the token file that this package writes and reads. */
@@ -92,7 +93,7 @@ function isTokenFile(v: Plain): boolean {
     v.version === FILE_VERSION &&
     typeof v.key === "string" &&
     isText(v.url) &&
-    isText(v.issuer) &&
+    isPlainHttpUrl(v.issuer) &&
     isText(v.clientId) &&
     isParameters(v.requestParameters) &&
     isText(v.authorizationEndpoint) &&

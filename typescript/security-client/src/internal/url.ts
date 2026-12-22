@@ -51,62 +51,36 @@ export function isHttpUrl(value: unknown): value is string {
 }
 
 /**
- * Fail with `discovery-failed` for an issuer that has a user name, a password, a query or a
- * fragment. The rules are those of the component URL of the discovery. An issuer URL has none of
- * them, and each one can hold a secret that must not reach a message or a request. The error
- * never echoes the input.
+ * True for an http or https URL that equals its own normalized form (the WHATWG serialization)
+ * without a query or a fragment. An issuer has this form. The normalized form of an http(s) URL
+ * is printable ASCII. So a kept string cannot carry a user name, a password, a default port, an
+ * upper case host, a dot segment, a backslash or a hidden character. The issuer must also match
+ * the `issuer` of the identity provider exactly, so a string that the provider never sends is no
+ * loss. The discovery reader and the token file check use this rule for each issuer.
  */
-export function assertPlainIssuer(issuer: string): void {
-  let url: URL;
-  try {
-    url = new URL(issuer);
-  } catch {
-    return;
+export function isPlainHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string") {
+    return false;
   }
-  if (
-    url.username !== "" ||
-    url.password !== "" ||
-    url.search !== "" ||
-    url.hash !== ""
-  ) {
-    throw new AuthError(
-      "discovery-failed",
-      "The issuer URL must not contain a user name, a password, a query or a fragment.",
-      { url: "(invalid URL)" },
-    );
+  const url = URL.parse(value);
+  if (url === null || (url.protocol !== "https:" && url.protocol !== "http:")) {
+    return false;
   }
+  const plain = `${url.origin}${url.pathname}`;
+  return value === plain || (url.pathname === "/" && `${value}/` === plain);
 }
 
 /**
- * Characters that `new URL` strips or percent-encodes, but that stay in the original string: the
- * ASCII control characters and space, DEL, the C1 controls, the zero width characters, the line and
- * paragraph separators, the bidirectional marks, embeddings, overrides and isolates, and the byte
- * order mark.
+ * Fail with `discovery-failed` for an issuer that {@link isPlainHttpUrl} refuses. An issuer URL
+ * has no user name, password, query or fragment, and each one can hold a secret that must not
+ * reach a message or a request. The error never echoes the input.
  */
-const UNSAFE_URL_CHARACTERS =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are the point.
-  /[\u0000-\u0020\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
-
-/**
- * True for an http or https URL with no user name, no password, no query, no fragment, and no
- * space, control character or invisible direction character. An issuer has this form. The
- * discovery reader skips an entry with any other issuer.
- */
-export function isPlainHttpUrl(value: unknown): value is string {
-  // Such a character could reach a log or an error detail.
-  if (typeof value === "string" && UNSAFE_URL_CHARACTERS.test(value)) {
-    return false;
+export function assertPlainIssuer(issuer: string): void {
+  if (!isPlainHttpUrl(issuer)) {
+    throw new AuthError(
+      "discovery-failed",
+      "The issuer URL must be an http or https URL in its normalized form, with no user name, password, query or fragment.",
+      { url: "(invalid URL)" },
+    );
   }
-  if (!isHttpUrl(value)) {
-    return false;
-  }
-  const url = new URL(value);
-  return (
-    url.username === "" &&
-    url.password === "" &&
-    url.search === "" &&
-    url.hash === "" &&
-    // A bare `?` or `#` leaves `search` or `hash` empty, but the issuer still has them.
-    !/[?#]/.test(value)
-  );
 }

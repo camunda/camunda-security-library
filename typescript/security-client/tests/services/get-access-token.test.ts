@@ -206,6 +206,21 @@ describe("getAccessToken: stored data", () => {
     assert.strictEqual(readFileSync(file, "utf8"), "{oops");
   });
 
+  test("a file with an issuer that is not in its normalized form gives login-required", async () => {
+    const tokenDir = freshTokenDir();
+    const issuer = "https://IDP.example.com\\realm";
+    const content = JSON.stringify(loginFile(KEY, { issuer }));
+    const file = writeRaw(tokenDir, KEY, content);
+    const { fake, run } = await call(tokenDir);
+    const error = await failure(run());
+    assert.deepStrictEqual(
+      [error.code, error.details],
+      ["login-required", { key: KEY, reason: "no-stored-data" }],
+    );
+    assert.strictEqual(fake.calls.length, 0);
+    assert.strictEqual(readFileSync(file, "utf8"), content);
+  });
+
   test("a file with a newer version gives unsupported-version and stays", async () => {
     const tokenDir = freshTokenDir();
     const content = JSON.stringify({ version: 7, key: KEY });
