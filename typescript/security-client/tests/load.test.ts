@@ -69,16 +69,16 @@ describe("packed package", () => {
     const pkg = JSON.parse(
       readFileSync(join(PACKAGE_DIR, "package.json"), "utf8"),
     );
-    const named = [...new Set(filePaths(pkg.exports))].map((p) =>
-      p.replace(/^\.\//, ""),
-    );
+    const named = [
+      ...new Set(filePaths([pkg.exports, pkg.main, pkg.module, pkg.types])),
+    ].map((p) => p.replace(/^\.\//, ""));
     for (const file of [
       "dist/index.d.ts",
       "dist/index.d.cts",
       "dist/index.js",
       "dist/index.cjs",
     ]) {
-      assert.ok(named.includes(file), `exports does not name ${file}`);
+      assert.ok(named.includes(file), `package.json does not name ${file}`);
     }
     for (const file of named) {
       assert.ok(packedFiles.includes(file), `the tarball has no ${file}`);
