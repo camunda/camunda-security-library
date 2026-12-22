@@ -198,7 +198,7 @@ A key keeps the settings of its last `login({ url })`. A new `login({ url, key }
 
 ### Trust
 
-The package trusts the token file. The owner, mode and symbolic-link checks of the token store are the defence. They stop other local users. They do not stop another process that runs as the same user, for example a coding agent that can read the home directory. This risk is accepted. A refresh token is a long-lived credential of the user. Storage in the OS keychain, or with an external helper, can come later as an opt-in. It would be an optional field of `ctx`, which is a minor change. A directory or a file with an unsafe owner, mode or type gives `storage-unsafe`. `logout({ key })` is an exception (see "File states").
+The package trusts the token file. The owner, mode and symbolic-link checks of the token store are the defence. They stop other local users. They do not stop another process that runs as the same user, for example a coding agent that can read the home directory. This risk is accepted. A refresh token is a long-lived credential of the user. Storage in the OS keychain, or with an external helper, can come later as an opt-in ([#994](https://github.com/camunda/camunda-security-library/issues/994) tracks it as a stretch item). It would be an optional field of `ctx`, which is a minor change. A directory or a file with an unsafe owner, mode or type gives `storage-unsafe`. `logout({ key })` is an exception (see "File states").
 
 ### File states
 
@@ -222,7 +222,7 @@ The check fails closed. `ctx.allowedHosts` maps an issuer to a list of allowed c
 The match rules:
 
 - The issuer match is an exact string comparison, as OIDC compares `iss`.
-- An entry of a list is an exact host or a wildcard `*.`. The wildcard stands for one or more leading labels. It matches on a label boundary and never matches an IP address.
+- An entry of a list is an exact host or a wildcard `*.`. The wildcard stands for one or more leading labels. It matches on a label boundary and never matches an IP address. A wildcard needs a base host with at least two labels. An entry such as `*.com` or `*.local` does not parse, so it matches nothing.
 - An entry can have a port. Then only that port matches. 443 is the default port of https, and 80 is the default port of http.
 - An entry with no port matches any port.
 
