@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { createServer, request, type Server } from "node:http";
 import { connect } from "node:net";
 import { describe, test } from "node:test";
+import { isAuthError } from "../../src/errors.ts";
 import { startListener } from "../../src/loopback/listener.ts";
 
 const STATE = "state-1";
@@ -39,6 +40,29 @@ describe("loopback listener", { timeout: 10_000 }, () => {
       assert.deepStrictEqual(uncaught, []);
     } finally {
       process.off("uncaughtException", record);
+      await listener.close();
+    }
+  });
+
+  test("a server error after the bind is the cause of the failure, without its message", async () => {
+    let server: Server | undefined;
+    const listener = await startListener([0], STATE, (handler) => {
+      server = createServer(handler);
+      return server;
+    });
+    assert.ok(listener && server);
+    try {
+      const error = Object.assign(new Error("secret text"), {
+        code: "ECONNRESET",
+      });
+      server.emit("error", error);
+      await assert.rejects(listener.failure, (e) => {
+        assert.ok(isAuthError(e));
+        assert.ok(e.cause instanceof Error);
+        assert.strictEqual(e.cause.message, "Error ECONNRESET");
+        return true;
+      });
+    } finally {
       await listener.close();
     }
   });

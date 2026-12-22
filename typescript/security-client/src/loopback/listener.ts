@@ -12,7 +12,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { AuthError } from "../errors.ts";
-import { plainText } from "../internal/plain.ts";
+import { plainText, safeCause } from "../internal/plain.ts";
 import { oauthErrorOf } from "../oidc/oauth-error.ts";
 import { ERROR_PAGE, NOT_FOUND_PAGE, SUCCESS_PAGE } from "./pages.ts";
 
@@ -188,12 +188,13 @@ export async function startListener(
       failure.catch(() => undefined);
       // The bind removed the listener of `listen`. A server without an `error` listener would
       // end the process on the first error.
-      server.on("error", () => {
+      server.on("error", (cause) => {
         fail(
           new AuthError(
             "port-unavailable",
             "The loopback listener failed after it started.",
             { ports: [bound] },
+            { cause: safeCause(cause) },
           ),
         );
         server.close();
