@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -19,7 +20,12 @@ import {
   withLoginLock,
 } from "../../src/store/index.ts";
 import { resolveInternals } from "../../src/store/internals.ts";
-import { isTaken, lockFileName, removeIfStale } from "../../src/store/lock.ts";
+import {
+  isTaken,
+  lockFileName,
+  removeIfStale,
+  tryCreate,
+} from "../../src/store/lock.ts";
 import { deferred } from "../helpers/deferred.ts";
 import { freshTokenDir, posixOnly, tempRoot } from "../helpers/store.ts";
 
@@ -559,5 +565,65 @@ describe("lock: errors that mean taken", () => {
   test("any other error does not mean taken", () => {
     assert.strictEqual(isTaken(error("ENOSPC"), "win32"), false);
     assert.strictEqual(isTaken(new Error("x"), "win32"), false);
+  });
+});
+
+describe("lock: a directory that the user cannot write to (Windows rules)", () => {
+  const notRoot = {
+    skip:
+      posixOnly.skip || process.getuid?.() === 0
+        ? "needs a non-root POSIX user"
+        : false,
+  };
+
+  test(
+    "a lock file that does not exist gives storage-failed and not taken",
+    notRoot,
+    () => {
+      const dir = freshTokenDir();
+      mkdirSync(dir, { mode: 0o500 });
+      try {
+        assert.throws(
+          () => tryCreate(join(dir, "a.lock"), "win32"),
+          (e) => {
+            assert.ok(isAuthError(e) && e.code === "storage-failed");
+            assert.strictEqual(e.details.operation, "write");
+            return true;
+          },
+        );
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    },
+  );
+
+  test("the same error on Linux gives storage-failed too", notRoot, () => {
+    const dir = freshTokenDir();
+    mkdirSync(dir, { mode: 0o500 });
+    try {
+      assert.throws(
+        () => tryCreate(join(dir, "a.lock"), "linux"),
+        (e) => isAuthError(e) && e.code === "storage-failed",
+      );
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  });
+
+  test("an error of the check keeps the wait", notRoot, () => {
+    const dir = freshTokenDir();
+    mkdirSync(dir, { mode: 0o000 });
+    try {
+      assert.strictEqual(tryCreate(join(dir, "a.lock"), "win32"), undefined);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  });
+
+  test("a lock file that exists means taken", () => {
+    const dir = freshTokenDir();
+    mkdirSync(dir);
+    writeFileSync(join(dir, "a.lock"), "x");
+    assert.strictEqual(tryCreate(join(dir, "a.lock"), "win32"), undefined);
   });
 });

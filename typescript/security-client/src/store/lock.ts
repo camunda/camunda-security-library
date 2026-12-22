@@ -83,8 +83,24 @@ export function isTaken(cause: unknown, platform: string): boolean {
   );
 }
 
+/**
+ * On Windows, EPERM and EACCES can also mean that the user cannot write to the directory. Then the
+ * file never exists, and a wait for it would end after the lock timeout with a wrong error. So
+ * the check below looks at the file. Only a file that does not exist (ENOENT) proves the cause.
+ * Any other result, also an error of the check, keeps the wait: a file that another process is
+ * about to delete gives EPERM on the check.
+ */
+function isMissing(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (cause) {
+    return codeOf(cause) === "ENOENT";
+  }
+}
+
 /** @returns the owner ID of the new lock, or `undefined` when the lock exists. */
-function tryCreate(path: string, platform: string): string | undefined {
+export function tryCreate(path: string, platform: string): string | undefined {
   const owner = randomUUID();
   let fd: number;
   try {
@@ -94,7 +110,8 @@ function tryCreate(path: string, platform: string): string | undefined {
       0o600,
     );
   } catch (cause) {
-    if (isTaken(cause, platform)) {
+    const denied = codeOf(cause) === "EPERM" || codeOf(cause) === "EACCES";
+    if (isTaken(cause, platform) && !(denied && isMissing(path))) {
       return undefined;
     }
     throw failed(path, "write", cause);
