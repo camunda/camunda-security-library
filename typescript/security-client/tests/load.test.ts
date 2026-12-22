@@ -113,4 +113,35 @@ describe("packed package", () => {
       `import resolved to ${resolved}`,
     );
   });
+
+  test("both builds in one process recognize the errors of each other", () => {
+    const script = `
+      import { createRequire } from "node:module";
+      const cjs = createRequire(import.meta.url)("@camunda8/security-client");
+      const esm = await import("@camunda8/security-client");
+      const fromCjs = new cjs.AuthError("aborted", "cjs", {});
+      const fromEsm = new esm.AuthError("aborted", "esm", {});
+      console.log(JSON.stringify([
+        cjs.AuthError !== esm.AuthError,
+        fromCjs instanceof esm.AuthError,
+        fromEsm instanceof cjs.AuthError,
+        esm.isAuthError(fromCjs),
+        cjs.isAuthError(fromEsm),
+        esm.isAuthError(fromEsm),
+        cjs.isAuthError(fromCjs),
+        esm.isAuthError(new Error("x")),
+      ]));
+    `;
+    const out = run(["--input-type=module", "-e", script]);
+    assert.deepStrictEqual(JSON.parse(out), [
+      true, // two classes
+      false, // instanceof fails across builds
+      false,
+      true, // the brand works both ways
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
 });
