@@ -810,6 +810,29 @@ describe("discovery: selection and normalization", () => {
 });
 
 describe("discovery: skip rule", () => {
+  /** Invisible characters that `new URL` percent-encodes, so the raw string must be rejected. */
+  const invisibleGroups: [string, number[]][] = [
+    ["a C1 control", [0x80, 0x85, 0x9f]],
+    ["a line or paragraph separator", [0x2028, 0x2029]],
+    ["a bidirectional mark", [0x200e, 0x200f]],
+    [
+      "a bidirectional embedding or override",
+      [0x202a, 0x202b, 0x202c, 0x202d, 0x202e],
+    ],
+    ["a bidirectional isolate", [0x2066, 0x2067, 0x2068, 0x2069]],
+  ];
+  const invisibleIssuers = (): [string, unknown][] =>
+    invisibleGroups.flatMap(([group, points]) =>
+      points.map((point): [string, unknown] => [
+        `an issuer with ${group} (U+${point.toString(16).toUpperCase().padStart(4, "0")})`,
+        {
+          id: "x",
+          issuer: `https://idp.example.com/${String.fromCodePoint(point)}`,
+          client_id: "c",
+        },
+      ]),
+    );
+
   const invalid: [string, unknown][] = [
     ["no id", { issuer: "https://i", client_id: "c" }],
     ["no issuer", { id: "x", client_id: "c" }],
@@ -875,6 +898,7 @@ describe("discovery: skip rule", () => {
       "an issuer with a tab inside",
       { id: "x", issuer: "https://idp.\texample.com", client_id: "c" },
     ],
+    ...invisibleIssuers(),
     ["a null entry", null],
     ["a string entry", "x"],
     ["an array entry", []],
