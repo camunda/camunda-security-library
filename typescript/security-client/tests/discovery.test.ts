@@ -1172,6 +1172,18 @@ describe("discovery: the JSON Schema", () => {
     );
   });
 
+  test("a client with no id is invalid", () => {
+    const { id: _id, ...withoutId } = client();
+    assert.strictEqual(validate(doc([withoutId])), false);
+    assert.ok(
+      validate.errors?.some(
+        (e) => e.keyword === "required" && e.params.missingProperty === "id",
+      ),
+      JSON.stringify(validate.errors),
+    );
+    assert.strictEqual(validate(doc([client()])), true);
+  });
+
   test("a relative resource is invalid", () => {
     assert.strictEqual(
       validate(
