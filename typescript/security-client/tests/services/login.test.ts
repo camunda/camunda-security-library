@@ -568,6 +568,57 @@ describe("login: the issuer of the callback (RFC 9207)", () => {
     assert.strictEqual(tokenCalls(fake).length, 1);
   });
 
+  describe("PKCE: code_challenge_methods_supported of the OpenID configuration", () => {
+    const withMethods = (methods: unknown): Fake => {
+      const fake = fakeIdp();
+      fake.answers.config = () =>
+        jsonResponse(
+          openIdConfiguration({ code_challenge_methods_supported: methods }),
+        );
+      return fake;
+    };
+
+    test("a list with S256 lets the login go on", async () => {
+      const t = await run(withMethods(["plain", "S256"]));
+      await t.call();
+      assert.strictEqual(t.opened.length, 1);
+    });
+
+    test("a missing list lets the login go on", async () => {
+      const t = await run(fakeIdp());
+      await t.call();
+      assert.strictEqual(t.opened.length, 1);
+    });
+
+    for (const [name, methods] of [
+      ["a list without S256", ["plain"]],
+      ["an empty list", []],
+      ["a text instead of a list", "S256"],
+      ["null", null],
+    ] as const) {
+      test(`${name} gives idp-request-failed before the browser opens`, async () => {
+        const fake = withMethods(methods);
+        const t = await run(fake);
+        const error = await rejection(t.call());
+        assert.strictEqual(error.code, "idp-request-failed");
+        assert.strictEqual(error.details.step, "openid-configuration");
+        assert.strictEqual(t.opened.length, 0);
+        assert.ok(!t.events.some((e) => e.type === "login-url"));
+        assert.strictEqual(tokenCalls(fake).length, 0);
+      });
+    }
+
+    test("no port stays open after the refusal", async () => {
+      const port = await freePort();
+      const t = await run(withMethods(["plain"]), undefined, {
+        internals: { ports: [port] },
+      });
+      await rejection(t.call());
+      const again = await occupy(port);
+      again.close();
+    });
+  });
+
   describe("no iss: the authorization endpoint must be on the origin of the issuer", () => {
     const withAuthorizationEndpoint = (endpoint: string): Fake => {
       const fake = fakeIdp();

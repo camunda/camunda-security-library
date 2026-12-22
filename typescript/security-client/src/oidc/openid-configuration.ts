@@ -92,11 +92,29 @@ async function fetchDocument(
 }
 
 /**
+ * The client always sends `code_challenge_method=S256` (RFC 9700, section 2.1.1). When the IdP
+ * lists its methods, the list must hold `S256`. A list that is not an array does not hold it. A
+ * missing list is allowed, because many IdPs do not publish it.
+ */
+function assertPkceS256(methods: unknown, url: string): void {
+  if (methods === undefined) {
+    return;
+  }
+  if (!Array.isArray(methods) || !methods.includes("S256")) {
+    throw failed(
+      `The answer of ${url} does not list the PKCE method S256 in code_challenge_methods_supported.`,
+      200,
+    );
+  }
+}
+
+/**
  * Read `<issuer>/.well-known/openid-configuration`. The `issuer` of the answer must equal the
  * issuer that the client asked for (OpenID Connect Discovery 1.0, section 4.3). The endpoints
  * follow the rule for http URLs: `insecure-url` with the role `issuer`. A revocation endpoint
  * that is not usable, or that uses http where that is not allowed, is dropped, because the
- * revocation sends the refresh token.
+ * revocation sends the refresh token. When `code_challenge_methods_supported` is present, it must
+ * be an array with `S256`.
  *
  * @throws AuthError `idp-request-failed`, `insecure-url`, `discovery-failed` (a bad issuer URL) or
  * `aborted`.
@@ -125,6 +143,7 @@ export async function readOpenIdConfiguration(
   }
   assertSecureUrl(authorization, "issuer", allowHttp);
   assertSecureUrl(token, "issuer", allowHttp);
+  assertPkceS256(body.code_challenge_methods_supported, url);
   const revocation = isHttpUrl(body.revocation_endpoint)
     ? body.revocation_endpoint
     : undefined;

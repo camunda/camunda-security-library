@@ -150,6 +150,9 @@ are not real.
   request has only `resource`. A wrong `iss` or an `aud` with no accepted audience gives
   `issuer-mismatch` or `audience-mismatch`. A document with no accepted audience sets no audience
   rule.
+- The package checks that the IdP supports PKCE with `S256` before it opens the browser. If the
+  OpenID configuration has `code_challenge_methods_supported`, the value must be an array with
+  `S256`. Else the error is `idp-request-failed`. If the field is missing, the login goes on.
 - The package checks the issuer of the callback before it sends the code to the token endpoint
   (RFC 9207, the mix-up attack). If the callback has an `iss` parameter, it must equal the issuer
   of the login. Else the error is `token-mismatch` with the reason `issuer-mismatch`. If the
