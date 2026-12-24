@@ -234,10 +234,10 @@ public class CamundaSecurityLibraryProperties {
   }
 
   /**
-   * Fails startup for an additional CSP source that is blank or has a {@code ;}, a {@code ,} or
-   * whitespace. The check also runs when the CSP is disabled. If the CSP is enabled, the method
-   * warns for each source that the host supplied and that weakens the policy. It also warns if the
-   * policy ignores the additional sources. See ADR-0061.
+   * Fails startup for an additional CSP source that is blank, has a character that is not visible
+   * ASCII, or has a {@code ;} or a {@code ,}. The check also runs when the CSP is disabled. If the
+   * CSP is enabled, the method warns for each source that the host supplied and that weakens the
+   * policy. It also warns if the policy ignores the additional sources. See ADR-0061.
    */
   private void validateContentSecurityPolicy() {
     if (httpHeaders == null || httpHeaders.getContentSecurityPolicy() == null) {

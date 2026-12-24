@@ -216,7 +216,20 @@ class ContentSecurityPolicyConfigTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"a,b", "a;b", "a b", "a\tb", " ", ""})
+  @ValueSource(
+      strings = {
+        "a,b",
+        "a;b",
+        "a b",
+        "a\tb",
+        " ",
+        "",
+        "a\u2003b",
+        "a\u00A0b",
+        "a\u0000b",
+        "a\u007Fb",
+        "https://b\u00FCcher.example"
+      })
   void shouldRejectAnInvalidAdditionalSource(final String source) {
     final var config = new ContentSecurityPolicyConfig();
     config.setAdditionalSources(Map.of(CspDirective.CONNECT_SRC, List.of(source)));

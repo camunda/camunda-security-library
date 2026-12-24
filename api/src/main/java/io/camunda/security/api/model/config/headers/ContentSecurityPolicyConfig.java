@@ -33,7 +33,8 @@ import org.jspecify.annotations.Nullable;
  * source to the directive. If the policy does not have the directive, the library adds it at the
  * end and starts it with the sources of its first fallback directive that the policy has (see
  * {@link CspDirective#fallbacks()}), so the browser keeps the fallback. Each source must be
- * non-blank and must not contain {@code ;}, {@code ,} or whitespace. For example, {@code
+ * non-blank, must hold only visible ASCII characters and must not contain {@code ;} or {@code ,}.
+ * For example, {@code
  * camunda.security.http-headers.content-security-policy.additional-sources.connect-src[0]=https://api.example.com}.
  *
  * @see <a
@@ -76,7 +77,8 @@ public class ContentSecurityPolicyConfig {
           + "child-src; "
           + "script-src-attr 'none'";
 
-  private static final Pattern INVALID_SOURCE = Pattern.compile("[;,\\s]");
+  // CSP source expressions are ASCII. A host name outside ASCII must use its punycode form.
+  private static final Pattern INVALID_SOURCE = Pattern.compile("[^\\x21-\\x7E]|[;,]");
 
   private static final Set<String> PERMISSIVE_SOURCES =
       Set.of("https:", "http:", "*", "'unsafe-inline'", "'unsafe-eval'");
@@ -172,10 +174,10 @@ public class ContentSecurityPolicyConfig {
   }
 
   /**
-   * Checks that each additional source is non-blank and has no {@code ;}, {@code ,} or whitespace.
-   * Such a value can add a directive or break the header. {@link #resolvePolicy()} calls this
-   * method, so each header write is checked, also after a change through {@link
-   * #getAdditionalSources()}.
+   * Checks that each additional source is non-blank, holds only visible ASCII characters and has no
+   * {@code ;} or {@code ,}. Such a value can add a directive or break the header. {@link
+   * #resolvePolicy()} calls this method, so each header write is checked, also after a change
+   * through {@link #getAdditionalSources()}.
    *
    * @throws IllegalArgumentException if a source is not valid. The message names {@code
    *     additional-sources.<directive>} and the value.
@@ -191,8 +193,8 @@ public class ContentSecurityPolicyConfig {
                             + directive.directiveName()
                             + ": '"
                             + source
-                            + "' is not valid. A source must not be blank and must not contain"
-                            + " ';', ',' or whitespace.");
+                            + "' is not valid. A source must not be blank, must hold only visible"
+                            + " ASCII characters and must not contain ';' or ','.");
                   }
                 }));
   }
