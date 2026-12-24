@@ -72,22 +72,21 @@ final class ContentSecurityPolicyMerger {
   private static String mergePolicy(
       final String policy, final Map<CspDirective, List<String>> additions) {
     final Map<String, List<String>> directives = parse(policy);
-    additions.forEach(
-        (directive, sources) -> {
-          if (!sources.isEmpty()) {
-            final String name = directive.directiveName();
-            final List<String> base =
-                directives.containsKey(name)
-                    ? directives.get(name)
-                    : seedFor(directive, directives);
-            final var merged = new LinkedHashSet<String>();
-            if (!isEmptyOrNone(base)) {
-              merged.addAll(base);
-            }
-            merged.addAll(sources);
-            directives.put(name, new ArrayList<>(merged));
-          }
-        });
+    // declaration order puts each fallback first, whatever the order of the caller's map
+    for (final CspDirective directive : CspDirective.values()) {
+      final List<String> sources = additions.getOrDefault(directive, List.of());
+      if (!sources.isEmpty()) {
+        final String name = directive.directiveName();
+        final List<String> base =
+            directives.containsKey(name) ? directives.get(name) : seedFor(directive, directives);
+        final var merged = new LinkedHashSet<String>();
+        if (!isEmptyOrNone(base)) {
+          merged.addAll(base);
+        }
+        merged.addAll(sources);
+        directives.put(name, new ArrayList<>(merged));
+      }
+    }
     return directives.entrySet().stream()
         .map(
             entry ->

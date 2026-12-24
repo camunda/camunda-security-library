@@ -10,6 +10,7 @@ package io.camunda.security.api.model.config.headers;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -219,6 +220,20 @@ class ContentSecurityPolicyMergerTest {
             "default-src 'self'", additions(CspDirective.FRAME_SRC, List.of("https://f.example")));
 
     assertThat(merged).isEqualTo("default-src 'self'; frame-src 'self' https://f.example");
+  }
+
+  @Test
+  void shouldMergeInDeclarationOrderForAnyMapOrder() {
+    final Map<CspDirective, List<String>> additions = new LinkedHashMap<>();
+    additions.put(CspDirective.FRAME_SRC, List.of("https://f.example"));
+    additions.put(CspDirective.CHILD_SRC, List.of("https://c.example"));
+
+    final var merged = ContentSecurityPolicyMerger.merge("default-src 'self'", additions);
+
+    assertThat(merged)
+        .isEqualTo(
+            "default-src 'self'; child-src 'self' https://c.example; "
+                + "frame-src 'self' https://c.example https://f.example");
   }
 
   @Test
