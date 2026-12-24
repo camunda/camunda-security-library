@@ -43,7 +43,7 @@ A source is not valid if it is blank, has a character outside visible ASCII, or 
 **D4. CSL warns about permissive host sources.** CSL writes a WARN message at startup in these cases:
 
 - A host source is `https:`, `http:`, `*`, `'unsafe-inline'` or `'unsafe-eval'` in a directive that has `-src` in its name, for example `script-src-elem`. CSL checks `additional-sources` and `policy-directives`. Each message names the property that holds the source.
-- `mode` is `CUSTOM`, `policy-directives` is empty, and `additional-sources` has a source. CSL then sends no policy and ignores the sources.
+- `mode` is `CUSTOM`, `policy-directives` has no directives, and `additional-sources` has a source. CSL then sends no policy and ignores the sources.
 
 CSL does not check the built-in policies, and it does not check a source that it copies from a fallback directive. CSL writes no WARN message when the CSP is disabled. The check is best effort and covers only the listed tokens. A host can keep a permissive source, but the host must do it on purpose.
 

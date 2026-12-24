@@ -254,12 +254,12 @@ public class CamundaSecurityLibraryProperties {
     }
     final boolean hasAdditions =
         csp.getAdditionalSources().values().stream().anyMatch(sources -> !sources.isEmpty());
-    if (hasAdditions && csp.resolvePolicy() == null) {
+    final String policy = csp.resolvePolicy();
+    // a policy of only commas holds no policy, so the merger has nothing to add the sources to
+    if (hasAdditions && (policy == null || policy.replace(",", "").isBlank())) {
       LOG.warn(
-          "The Content-Security-Policy ignores {}additional-sources, because {}mode is CUSTOM and"
-              + " {}policy-directives is empty. Set {}policy-directives, or use another mode.",
-          CSP_PROPERTY,
-          CSP_PROPERTY,
+          "The Content-Security-Policy ignores {}additional-sources, because the policy has no"
+              + " directives. Set {}policy-directives, or use another mode than CUSTOM.",
           CSP_PROPERTY,
           CSP_PROPERTY);
     }

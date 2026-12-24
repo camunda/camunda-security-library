@@ -827,6 +827,30 @@ class CamundaSecurityLibraryPropertiesTest {
   }
 
   @Test
+  void shouldWarnWhenACustomPolicyWithOnlyCommasIgnoresTheAdditionalSources() {
+    final var appender = attachAppender();
+    try {
+      runner
+          .withPropertyValues(
+              CSP_PROPERTY + "mode=CUSTOM",
+              CSP_PROPERTY + "policy-directives=, ,",
+              CSP_PREFIX + "connect-src[0]=https://a.example")
+          .run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .anySatisfy(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .contains("ignores")
+                  .contains(CSP_PROPERTY + "additional-sources");
+            });
+  }
+
+  @Test
   void shouldNotWarnAboutIgnoredSourcesWhenTheCustomModeHasNoAdditions() {
     final var appender = attachAppender();
     try {
