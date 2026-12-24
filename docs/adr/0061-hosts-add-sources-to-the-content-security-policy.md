@@ -24,9 +24,28 @@ OC sets most properties with environment variables (Helm and SaaS). A property k
 
 **D2. The directive key is an enum.** `CspDirective` lists the supported directives. Spring maps `connect-src` (YAML), `CONNECT_SRC` and `connectsrc` (environment variable) to one constant. A key that is not in the enum stops the start of the host. A typo does not become a directive that the browser ignores.
 
-**D3. The merge rules.** If the policy has the directive, CSL appends the sources and removes duplicates. If the value of the directive is empty or only `'none'`, the added sources replace it. If the policy does not have the directive, CSL adds it at the end. A browser stops the fallback for a directive that the policy has. So the new directive starts with the sources of the first fallback directive that the policy has, and the added sources follow. `CspDirective` holds the fallback chains of CSP level 3. For example, `style-src-elem` falls back to `style-src` and then to `default-src`. If that fallback is empty or only `'none'`, the new directive starts empty. If the policy has no fallback directive, the new directive holds only the added sources. If `policy-directives` holds more than one policy, separated by commas, CSL adds the sources to each policy, because the browser enforces every policy. The rules apply in each policy, so a directive that is only `'none'` in a later policy is replaced by the added sources. With no additions, CSL sends the policy unchanged. The rules apply in every mode. A source that is blank, that has a character outside visible ASCII, or that has `;` or `,` is not valid, because it can add a directive or break the header. A host name outside ASCII must use its punycode form. CSL checks this at startup, also when the CSP is disabled. CSL checks it again each time it resolves the policy, so a value that a host sets after the binding is also checked.
+**D3. The merge rules.** CSL applies these rules in every mode:
 
-**D4. CSL warns about permissive host sources.** CSL writes a WARN message at startup for each host source that is `https:`, `http:`, `*`, `'unsafe-inline'` or `'unsafe-eval'` in a directive that has `-src` in its name, for example `script-src-elem`. CSL checks `additional-sources` and `policy-directives`. Each message names the property that holds the source. CSL does not check the built-in policies, and it does not check a source that it copies from a fallback directive. CSL writes no WARN message when the CSP is disabled. If `mode` is `CUSTOM` and `policy-directives` is empty, CSL sends no policy. If `additional-sources` has a source in that case, CSL writes a WARN message that it ignores the sources. The check is best effort. It covers only the listed tokens. A host can keep a permissive source, but the host must do it on purpose.
+- If the policy has the directive, CSL appends the sources and removes duplicates. If the value of the directive is empty or only `'none'`, the added sources replace it.
+- If the policy does not have the directive, CSL adds it at the end. A browser stops the fallback for a directive that the policy has. So the new directive starts with the sources of the first fallback directive that the policy has, and the added sources follow.
+- `CspDirective` holds the fallback chains of CSP level 3. For example, `style-src-elem` falls back to `style-src` and then to `default-src`. Each constant comes after its fallbacks, so a new directive also gets the sources that the host adds to its fallback.
+- If that fallback is empty or only `'none'`, the new directive starts empty. If the policy has no fallback directive, the new directive holds only the added sources. Thus a host can add `frame-ancestors`, `base-uri` or `form-action`, which have no fallback.
+- If `policy-directives` holds more than one policy, separated by commas, CSL adds the sources to each policy, because the browser enforces every policy. A directive that is only `'none'` in a later policy is replaced by the added sources.
+- With no additions, CSL sends the policy unchanged.
+
+The built-in policies have `default-src`, `child-src`, `frame-src` and `worker-src`. In a `CUSTOM` policy without these directives, a new directive can change more than the added sources:
+
+- A new directive without a fallback in the policy restricts its resource type, which the policy did not restrict before. In a list of policies, this also applies to a policy that does not have the directive.
+- A new `child-src` becomes the fallback of a missing `worker-src`, in place of `script-src`.
+
+A source is not valid if it is blank, has a character outside visible ASCII, or has `;` or `,`. Such a source can add a directive or break the header. A host name outside ASCII must use its punycode form. CSL checks the sources at startup, also when the CSP is disabled. CSL checks them again each time it resolves the policy, so a value that a host sets after the binding is also checked.
+
+**D4. CSL warns about permissive host sources.** CSL writes a WARN message at startup in these cases:
+
+- A host source is `https:`, `http:`, `*`, `'unsafe-inline'` or `'unsafe-eval'` in a directive that has `-src` in its name, for example `script-src-elem`. CSL checks `additional-sources` and `policy-directives`. Each message names the property that holds the source.
+- `mode` is `CUSTOM`, `policy-directives` is empty, and `additional-sources` has a source. CSL then sends no policy and ignores the sources.
+
+CSL does not check the built-in policies, and it does not check a source that it copies from a fallback directive. CSL writes no WARN message when the CSP is disabled. The check is best effort and covers only the listed tokens. A host can keep a permissive source, but the host must do it on purpose.
 
 ## Consequences
 
