@@ -693,7 +693,12 @@ CSL merges the sources in this way:
 - If `policy-directives` holds more than one policy, separated by commas, CSL adds your sources to each policy, because the browser enforces every policy. The rules above apply in each policy, so a directive that is only `'none'` in a later policy is replaced by your sources.
 - The merge applies in every `mode`, also in `CUSTOM`. In `CUSTOM` mode without `policy-directives`, CSL sends no policy.
 
-A directive name that CSL does not know stops the start of the application. A source that is blank or that has `;`, `,` or a space also stops the start, also when the CSP is disabled.
+The built-in policies have `default-src`, `child-src`, `frame-src` and `worker-src`. In a `CUSTOM` policy without these directives, a new directive can change more than your sources:
+
+- A new directive without a fallback in the policy restricts its resource type, which the policy did not restrict before. In a list of policies, this also applies to a policy that does not have the directive.
+- A new `child-src` becomes the fallback of a missing `worker-src`, in place of `script-src`.
+
+A directive name that CSL does not know stops the start of the application. A source that is blank, that has a character outside visible ASCII (for example a space, a tab or `ü`), or that has `;` or `,` also stops the start, also when the CSP is disabled. Write a host name outside ASCII in its punycode form. For example, write `https://xn--bcher-kva.example` for `https://bücher.example`.
 
 If the CSP is enabled, CSL writes a WARN message at startup for each source that you supplied and that is `https:`, `http:`, `*`, `'unsafe-inline'` or `'unsafe-eval'` in a directive that has `-src` in its name. CSL checks `additional-sources` and `policy-directives`. The message names the property. The check is best effort and covers only these sources. CSL does not check the built-in policies. CSL writes no WARN message when the CSP is disabled.
 
