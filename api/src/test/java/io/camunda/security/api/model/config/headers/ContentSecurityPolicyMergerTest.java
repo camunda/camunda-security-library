@@ -222,6 +222,26 @@ class ContentSecurityPolicyMergerTest {
   }
 
   @Test
+  void shouldSeedFrameSrcAndWorkerSrcFromTheExtendedChildSrc() {
+    final var merged =
+        ContentSecurityPolicyMerger.merge(
+            "default-src 'self'",
+            additions(
+                CspDirective.CHILD_SRC,
+                List.of("https://c.example"),
+                CspDirective.FRAME_SRC,
+                List.of("https://f.example"),
+                CspDirective.WORKER_SRC,
+                List.of("https://w.example")));
+
+    assertThat(merged)
+        .isEqualTo(
+            "default-src 'self'; child-src 'self' https://c.example; "
+                + "frame-src 'self' https://c.example https://f.example; "
+                + "worker-src 'self' https://c.example https://w.example");
+  }
+
+  @Test
   void shouldNotCopyANoneFallback() {
     final var merged =
         ContentSecurityPolicyMerger.merge(

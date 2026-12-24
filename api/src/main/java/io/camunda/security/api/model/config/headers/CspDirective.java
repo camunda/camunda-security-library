@@ -18,6 +18,10 @@ import java.util.Locale;
  * CONNECT_SRC} and {@code connectsrc} (environment variable form) to one constant. A key that is
  * not in this enum stops the start of the host. Without this, a typo would become a directive that
  * the browser ignores without a message.
+ *
+ * <p>Each constant comes after the directives in its {@link #fallbacks()}. The merger adds the
+ * sources in declaration order, so a new directive gets the sources that the host added to its
+ * fallback.
  */
 public enum CspDirective {
   DEFAULT_SRC,
@@ -30,8 +34,8 @@ public enum CspDirective {
   IMG_SRC,
   CONNECT_SRC,
   FONT_SRC,
-  FRAME_SRC,
   CHILD_SRC,
+  FRAME_SRC,
   WORKER_SRC,
   OBJECT_SRC,
   MEDIA_SRC,

@@ -82,6 +82,14 @@ class CspDirectiveTest {
     assertThat(directive.fallbacks()).containsExactlyElementsOf(chain);
   }
 
+  @ParameterizedTest
+  @MethodSource("fallbackChains")
+  void shouldDeclareEachFallbackBeforeTheDirective(
+      final CspDirective directive, final List<CspDirective> chain) {
+    // the merger seeds a new directive from fallbacks that it already extended
+    assertThat(chain).allSatisfy(fallback -> assertThat(fallback).isLessThan(directive));
+  }
+
   @Test
   void shouldCoverEveryConstantInTheFallbackTable() {
     assertThat(fallbackChains().map(arguments -> arguments.get()[0]))

@@ -36,9 +36,10 @@ final class ContentSecurityPolicyMerger {
    * <p>If a directive is not in the policy, the method adds it at the end. A browser stops the
    * fallback for a directive that the policy has. So the new directive starts with the sources of
    * the first fallback directive that the policy has (see {@link CspDirective#fallbacks()}), and
-   * the added sources follow. If that fallback is empty or only {@code 'none'}, the new directive
-   * starts empty. If the policy has no fallback directive, the new directive holds only the added
-   * sources.
+   * the added sources follow. If the host also adds sources to that fallback, the new directive
+   * gets them too, because the method handles a fallback before the directives that use it. If that
+   * fallback is empty or only {@code 'none'}, the new directive starts empty. If the policy has no
+   * fallback directive, the new directive holds only the added sources.
    *
    * <p>If there are no additions, or the policy has no directive text, the method returns the
    * policy unchanged.
