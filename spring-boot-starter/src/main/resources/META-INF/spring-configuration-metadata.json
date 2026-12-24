@@ -530,7 +530,7 @@
     {
       "name": "camunda.security.http-headers.content-security-policy.additional-sources",
       "type": "java.util.Map<io.camunda.security.api.model.config.headers.CspDirective,java.util.List<java.lang.String>>",
-      "description": "Sources that the library adds to the Content-Security-Policy, by directive. Works in every mode.",
+      "description": "Sources that the library adds to the Content-Security-Policy, by directive. Works in every mode. A source must not be blank, must hold only visible ASCII characters and must not contain ';' or ','. Write a host name outside ASCII in its punycode form.",
       "sourceType": "io.camunda.security.api.model.config.headers.ContentSecurityPolicyConfig"
     },
     {
