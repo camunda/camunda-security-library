@@ -698,11 +698,11 @@ The built-in policies have `default-src`, `child-src`, `frame-src` and `worker-s
 - A new directive without a fallback in the policy restricts its resource type, which the policy did not restrict before. In a list of policies, this also applies to a policy that does not have the directive.
 - A new `child-src` becomes the fallback of a missing `worker-src`, in place of `script-src`.
 
-A directive name that CSL does not know stops the start of the application. A source that is blank, that has a character outside visible ASCII (for example a space, a tab or `ü`), or that has `;` or `,` also stops the start, also when the CSP is disabled. Write a host name outside ASCII in its punycode form. For example, write `https://xn--bcher-kva.example` for `https://bücher.example`.
+A directive name that CSL does not know stops the start of the application. A source that is not valid also stops the start, also when the CSP is disabled. A source is not valid if it is blank or has `;` or `,`. It is also not valid if it has a character outside visible ASCII, for example a space, a tab or `ü`. Write a host name outside ASCII in its punycode form. For example, write `https://xn--bcher-kva.example` for `https://bücher.example`.
 
-If the CSP is enabled, CSL writes a WARN message at startup for each source that you supplied and that is `https:`, `http:`, `*`, `'unsafe-inline'` or `'unsafe-eval'` in a directive that has `-src` in its name. CSL checks `additional-sources` and `policy-directives`. The message names the property. The check is best effort and covers only these sources. CSL does not check the built-in policies. CSL writes no WARN message when the CSP is disabled.
+If the CSP is enabled, CSL checks each source that you supplied in a directive that has `-src` in its name. For `https:`, `http:`, `*`, `'unsafe-inline'` or `'unsafe-eval'`, CSL writes a WARN message at startup. CSL checks `additional-sources` and `policy-directives`. The message names the property. The check is best effort and covers only these sources. CSL does not check the built-in policies. CSL writes no WARN message when the CSP is disabled.
 
-If `mode` is `CUSTOM` and `policy-directives` is empty, CSL sends no policy. If `additional-sources` has a source in this case, CSL writes a WARN message that it ignores the sources.
+If `mode` is `CUSTOM` and `policy-directives` has no directives, CSL sends no policy. If `additional-sources` has a source in this case, CSL writes a WARN message that it ignores the sources.
 
 Put the origins for a `<script src>` element in `script-src-elem`. In current browsers, an origin that is only in `script-src` has no effect when `script-src-elem` exists. See [ADR-0061](../adr/0061-hosts-add-sources-to-the-content-security-policy.md).
 
