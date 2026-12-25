@@ -49,6 +49,8 @@ public class CamundaSecurityLibraryProperties {
    */
   static final Duration MIN_RECOMMENDED_HEARTBEAT_INTERVAL = Duration.ofMinutes(2);
 
+  private static final String CSP_PROPERTY =
+      "camunda.security.http-headers.content-security-policy.";
   private static final Logger LOG = LoggerFactory.getLogger(CamundaSecurityLibraryProperties.class);
 
   private AuthenticationConfiguration authentication = new AuthenticationConfiguration();
@@ -188,6 +190,7 @@ public class CamundaSecurityLibraryProperties {
   void validate() {
     validateIdValidationPattern();
     warnIfHeartbeatIntervalLooksMisconfigured();
+    validateContentSecurityPolicy();
 
     if (authentication == null) {
       return;
@@ -228,6 +231,50 @@ public class CamundaSecurityLibraryProperties {
               + " above zero.",
           interval);
     }
+  }
+
+  /**
+   * Fails startup for an additional CSP source that is blank, has a character that is not visible
+   * ASCII, or has a {@code ;} or a {@code ,}. The check also runs when the CSP is disabled. If the
+   * CSP is enabled, the method warns for each source that the host supplied and that weakens the
+   * policy. It also warns if the policy ignores the additional sources. See ADR-0061.
+   */
+  private void validateContentSecurityPolicy() {
+    if (httpHeaders == null || httpHeaders.getContentSecurityPolicy() == null) {
+      return;
+    }
+    final var csp = httpHeaders.getContentSecurityPolicy();
+    try {
+      csp.validateAdditionalSources();
+    } catch (final IllegalArgumentException e) {
+      throw new IllegalStateException("Invalid value for " + CSP_PROPERTY + e.getMessage(), e);
+    }
+    if (!csp.isEnabled()) {
+      return;
+    }
+    final boolean hasAdditions =
+        csp.getAdditionalSources().values().stream().anyMatch(sources -> !sources.isEmpty());
+    final String policy = csp.resolvePolicy();
+    // a policy of only commas holds no policy, so the merger has nothing to add the sources to
+    if (hasAdditions && (policy == null || policy.replace(",", "").isBlank())) {
+      LOG.warn(
+          "The Content-Security-Policy ignores {}additional-sources, because the policy has no"
+              + " directives. Set {}policy-directives, or use another mode than CUSTOM.",
+          CSP_PROPERTY,
+          CSP_PROPERTY);
+    }
+    csp.hostSuppliedPermissiveSources()
+        .forEach(
+            entry ->
+                LOG.warn(
+                    "The Content-Security-Policy has the permissive source '{} {}', which the host"
+                        + " supplied in {}{}. It allows content from many origins or weakens"
+                        + " script and style checks. Replace it with the exact origins that the"
+                        + " application needs.",
+                    entry.directive(),
+                    entry.source(),
+                    CSP_PROPERTY,
+                    entry.property()));
   }
 
   private Pattern validateIdValidationPattern() {
