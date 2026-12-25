@@ -7,6 +7,8 @@
  */
 package io.camunda.security.api.model.authz;
 
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.ACCESS_CONTROL;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.AUTHORIZATION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.BUSINESS_VALUE;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.CATALOG;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.CATALOG_ASSET;
@@ -18,9 +20,11 @@ import static io.camunda.security.api.model.authz.AuthorizationResourceType.ENVI
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.FILE_VERSION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.GIT_SYNC;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.MAPPING_RULE;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.ORGANIZATION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROJECT;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROJECT_SNAPSHOT;
+import static io.camunda.security.api.model.authz.AuthorizationResourceType.ROLE;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.WORKSPACE;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.WORKSPACE_MEMBERSHIP;
 import static java.util.Map.entry;
@@ -54,6 +58,11 @@ import org.junit.jupiter.params.provider.MethodSource;
  * orchestration-cluster {@code ROLE}/{@code USER}/{@code AUTHORIZATION} types (Q4). {@code READ}
  * lists the members, and {@code READ_INVITATION} lists the pending invitations (Q2). As today, the
  * Commenter reads the members, so it can mention them in a comment, but not the invitations.
+ *
+ * <p>{@code ACCESS_CONTROL} decides who sees Access control in Hub. What a person can change there
+ * comes from the {@code ROLE}, {@code MAPPING_RULE} and {@code AUTHORIZATION} types, so an admin
+ * can give access to one area only (#932). Only Organization Owner and Organization Admin hold
+ * them.
  */
 class HubRoleCatalogueTest {
 
@@ -65,6 +74,12 @@ class HubRoleCatalogueTest {
   // edit
   // or a delete to the author of the comment.
   private static final Set<PermissionType> ALL_COMMENT =
+      Set.of(
+          PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE);
+
+  // Organization Owner and Organization Admin manage access: they see Access control in Hub and
+  // manage roles, mapping rules and authorizations there (issue #932).
+  private static final Set<PermissionType> ALL_ACCESS_MANAGEMENT =
       Set.of(
           PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE);
 
@@ -170,7 +185,11 @@ class HubRoleCatalogueTest {
                       PermissionType.READ,
                       PermissionType.READ_INVITATION,
                       PermissionType.UPDATE,
-                      PermissionType.DELETE))));
+                      PermissionType.DELETE)),
+              entry(ACCESS_CONTROL, Set.of(PermissionType.ACCESS)),
+              entry(ROLE, ALL_ACCESS_MANAGEMENT),
+              entry(MAPPING_RULE, ALL_ACCESS_MANAGEMENT),
+              entry(AUTHORIZATION, ALL_ACCESS_MANAGEMENT)));
 
   // Organization Owner adds billing and ownership transfer (#813 Q5, not in the catalogue yet).
   // Among the catalogue types, its grants equal the Admin's.
@@ -449,6 +468,17 @@ class HubRoleCatalogueTest {
                 assertThat(resourceType.getSupportedPermissionTypes())
                     .as("%s grants %s on %s", role.name(), permissions, resourceType)
                     .containsAll(permissions));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("roles")
+  void onlyOrganizationOwnerAndAdminManageAccess(final Role role) {
+    final var managesAccess = role == ORGANIZATION_OWNER || role == ORGANIZATION_ADMIN;
+    for (final var type : List.of(ACCESS_CONTROL, ROLE, MAPPING_RULE, AUTHORIZATION)) {
+      assertThat(role.grants().containsKey(type))
+          .as("%s holds a grant on %s", role.name(), type)
+          .isEqualTo(managesAccess);
+    }
   }
 
   private record Role(String name, Map<AuthorizationResourceType, Set<PermissionType>> grants) {}

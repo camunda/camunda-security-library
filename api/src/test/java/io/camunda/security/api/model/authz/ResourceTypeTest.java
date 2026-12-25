@@ -229,6 +229,12 @@ class ResourceTypeTest {
   }
 
   @Test
+  void accessControlSupportsAccessOnly() {
+    assertThat(ResourceType.ACCESS_CONTROL.getSupportedPermissionTypes())
+        .containsExactly(PermissionType.ACCESS);
+  }
+
+  @Test
   void businessValueSupportsReadOnly() {
     assertThat(ResourceType.BUSINESS_VALUE.getSupportedPermissionTypes())
         .containsExactly(PermissionType.READ);
@@ -245,6 +251,7 @@ class ResourceTypeTest {
             "CREATE", "READ", "UPDATE", "DELETE", "RESTORE", "PURGE", "DEPLOY", "EXECUTE", "SHARE");
     assertThat(map)
         .containsKeys(
+            "ACCESS_CONTROL",
             "BUSINESS_VALUE",
             "CATALOG",
             "CATALOG_ASSET",

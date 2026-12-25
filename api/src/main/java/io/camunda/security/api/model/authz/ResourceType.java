@@ -49,6 +49,9 @@ public enum ResourceType {
   USER(PermissionType.CREATE, PermissionType.READ, PermissionType.UPDATE, PermissionType.DELETE),
 
   /** Hub resources. */
+  // Who sees Access control in Hub. What a person can change there comes from ROLE,
+  // MAPPING_RULE and AUTHORIZATION.
+  ACCESS_CONTROL(PermissionType.ACCESS),
   BUSINESS_VALUE(PermissionType.READ),
   CATALOG(
       PermissionType.READ,
