@@ -59,17 +59,11 @@ mutation {
 
 ## Adding the issue to GitHub Projects
 
-Every issue created via the `/bug`, `/feature`, `/task`, or `/epic` workflows must be added to **both** org projects:
+Every issue created via the `/bug`, `/feature`, `/task`, or `/epic` workflows must be added to the **Identity** org project (number `209`). It is the Identity team umbrella that aggregates all of the team's work.
 
-| Project | Number | What it is |
-|---|---|---|
-| CSL Delivery | `241` | The library's own delivery board. |
-| Identity | `209` | The Identity team umbrella that aggregates all of the team's work. |
-
-Project 241 may already pick up new issues via the project's built-in auto-add automation, but do not rely on that — add the issue explicitly to both so it never depends on a project-side setting. Re-adding an item that is already on a board is a no-op, so this is always safe to run.
+The project may already pick up new issues through its built-in auto-add automation, but do not rely on that — add the issue explicitly so it never depends on a project-side setting. Re-adding an item that is already on the board is a no-op, so this is always safe to run.
 
 ```bash
-gh project item-add 241 --owner camunda --url "$URL"   # CSL Delivery
 gh project item-add 209 --owner camunda --url "$URL"   # Identity team
 ```
 
@@ -113,8 +107,7 @@ TYPE_ID=$(gh api graphql -f query='query { repository(owner: "camunda", name: "c
 NODE_ID=$(gh api repos/camunda/camunda-security-library/issues/$NUM --jq .node_id)
 gh api graphql -f query="mutation { updateIssueIssueType(input: {issueId: \"$NODE_ID\", issueTypeId: \"$TYPE_ID\"}) { issue { number } } }"
 
-# 4. Add it to both org projects
-gh project item-add 241 --owner camunda --url "$URL"   # CSL Delivery
+# 4. Add it to the Identity org project
 gh project item-add 209 --owner camunda --url "$URL"   # Identity team
 ```
 
