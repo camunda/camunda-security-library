@@ -222,6 +222,25 @@ class AuthorizationServiceConditionalRoleTest {
   }
 
   @Test
+  void tenantWithoutIdIsDeniedWithANullTenantId() {
+    // given a membership that applies, and a tenant for which the supplier finds no ID
+    grants.grant(EDITOR, TENANT, PermissionType.READ, AuthorizationScope.WILDCARD);
+    final var alice = userWith(conditional(EDITOR, equalsCondition(WORKSPACE_ID, PAYMENTS)));
+    final RequiredAuthorization<Diagram> readTenant =
+        RequiredAuthorization.<Diagram>of(b -> b.tenant().read().resourceIdSupplier(Diagram::id));
+    final var tenantExtractor =
+        extractor(
+            TENANT, Diagram.class, diagram -> Map.of(WORKSPACE_ID, Set.of(diagram.workspace())));
+
+    // when
+    final var result =
+        service(tenantExtractor).check(alice, readTenant, diagram(null, PAYMENTS, null));
+
+    // then the rejection names no tenant
+    assertThat(result.leftValue()).isEqualTo(new AuthorizationRejection.Tenant(null));
+  }
+
+  @Test
   void conditionalMembershipCountsForAPropertyGrant() {
     // given
     grants.grant(EDITOR, USER_TASK, READ_USER_TASK, AuthorizationScope.property("assignee"));
