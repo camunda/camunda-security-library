@@ -29,6 +29,7 @@ import static io.camunda.security.api.model.authz.PermissionType.CREATE_PROCESS_
 import static io.camunda.security.api.model.authz.PermissionType.DELETE_DECISION_INSTANCE;
 import static io.camunda.security.api.model.authz.PermissionType.DELETE_PROCESS_INSTANCE;
 import static io.camunda.security.api.model.authz.PermissionType.READ;
+import static io.camunda.security.api.model.authz.PermissionType.READ_CASE;
 import static io.camunda.security.api.model.authz.PermissionType.READ_DECISION_DEFINITION;
 import static io.camunda.security.api.model.authz.PermissionType.READ_DECISION_INSTANCE;
 import static io.camunda.security.api.model.authz.PermissionType.READ_JOB_METRIC;
@@ -295,6 +296,10 @@ public record RequiredAuthorization<T>(
 
     public Builder<T> readUserTask() {
       return permissionType(READ_USER_TASK);
+    }
+
+    public Builder<T> readCase() {
+      return permissionType(READ_CASE);
     }
 
     public Builder<T> updateUserTask() {

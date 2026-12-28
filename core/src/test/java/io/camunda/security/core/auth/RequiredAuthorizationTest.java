@@ -11,6 +11,7 @@ import static io.camunda.security.api.model.authz.AuthorizationResourceType.AUTH
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.PROCESS_DEFINITION;
 import static io.camunda.security.api.model.authz.AuthorizationResourceType.USER_TASK;
 import static io.camunda.security.api.model.authz.PermissionType.READ;
+import static io.camunda.security.api.model.authz.PermissionType.READ_CASE;
 import static io.camunda.security.api.model.authz.PermissionType.READ_PROCESS_DEFINITION;
 import static io.camunda.security.api.model.authz.PermissionType.UPDATE_USER_TASK;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -304,6 +305,14 @@ class RequiredAuthorizationTest {
         RequiredAuthorization.of(b -> b.userTask().updateUserTask());
     assertThat(ra.resourceType()).isEqualTo(USER_TASK);
     assertThat(ra.permissionType()).isEqualTo(UPDATE_USER_TASK);
+  }
+
+  @Test
+  void builderReadCaseSetsReadCaseOnProcessDefinition() {
+    final RequiredAuthorization<Object> ra =
+        RequiredAuthorization.of(b -> b.processDefinition().readCase());
+    assertThat(ra.resourceType()).isEqualTo(PROCESS_DEFINITION);
+    assertThat(ra.permissionType()).isEqualTo(READ_CASE);
   }
 
   @Test

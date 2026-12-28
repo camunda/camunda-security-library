@@ -40,6 +40,11 @@ class PermissionTypeTest {
   }
 
   @Test
+  void readCaseIsFlaggedAsReadPermission() {
+    assertThat(PermissionType.READ_CASE.isReadPermission()).isTrue();
+  }
+
+  @Test
   void revealIsNotFlaggedAsReadPermission() {
     // REVEAL exposes secret values, so it must not be treated as a read permission.
     assertThat(PermissionType.REVEAL.isReadPermission()).isFalse();

@@ -48,6 +48,12 @@ class ResourceTypeTest {
   }
 
   @Test
+  void processDefinitionSupportsReadCase() {
+    assertThat(ResourceType.PROCESS_DEFINITION.getSupportedPermissionTypes())
+        .contains(PermissionType.READ_CASE);
+  }
+
+  @Test
   void batchSupportsCreateBatchOperationSuspendProcessInstance() {
     assertThat(ResourceType.BATCH.getSupportedPermissionTypes())
         .contains(PermissionType.CREATE_BATCH_OPERATION_SUSPEND_PROCESS_INSTANCE);
