@@ -49,7 +49,8 @@ public enum AuthorizationResourceType {
       PermissionType.READ_USAGE_METRIC,
       PermissionType.CREATE,
       PermissionType.UPDATE,
-      PermissionType.DELETE),
+      PermissionType.DELETE,
+      PermissionType.PUBLISH),
   CATALOG_ASSET(PermissionType.READ, PermissionType.UPDATE),
   CLUSTER(
       PermissionType.READ,

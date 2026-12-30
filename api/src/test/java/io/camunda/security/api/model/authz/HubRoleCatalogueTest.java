@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -40,15 +41,13 @@ import org.junit.jupiter.params.provider.MethodSource;
  * supports. This guards the enums against a role becoming unexpressible — it does not reproduce
  * Hub's authorization logic, and CSL does not store these roles (Hub seeds them).
  *
- * <p>Pairs that reference a <em>deferred</em> resource type or permission are intentionally
- * excluded, because those values are gated by open questions on #813 and are not added in this
- * change. The deferred grants, for the record:
+ * <p>The roles do not include {@code IDP_APPLICATION}, because #963 (question 8) must first decide
+ * if the catalogue needs this type. It applies to the workspace roles and to the document uploads
+ * of the API create role. {@code FILE} and {@code PROJECT} can possibly replace it.
  *
- * <ul>
- *   <li>{@code IDP_APPLICATION} — workspace roles and the API create role's document uploads (Q8;
- *       may fold into {@code FILE}/{@code PROJECT}).
- *   <li>{@code CATALOG PUBLISH} — Q7 (Shared-resources / Catalog integration).
- * </ul>
+ * <p>{@code CATALOG PUBLISH} controls the publishing of an element template to the organization,
+ * and the delete of a published template (#963, question 7). {@code CATALOG DELETE} does not give
+ * this delete, because the API delete role has it.
  *
  * <p>{@code WORKSPACE_MEMBERSHIP} is a dedicated Hub resource, distinct from the
  * orchestration-cluster {@code ROLE}/{@code USER}/{@code AUTHORIZATION} types (Q4). {@code READ}
@@ -98,7 +97,8 @@ class HubRoleCatalogueTest {
                       PermissionType.READ_USAGE_METRIC,
                       PermissionType.CREATE,
                       PermissionType.UPDATE,
-                      PermissionType.DELETE)),
+                      PermissionType.DELETE,
+                      PermissionType.PUBLISH)),
               entry(CATALOG_ASSET, Set.of(PermissionType.READ, PermissionType.UPDATE)),
               entry(BUSINESS_VALUE, Set.of(PermissionType.READ)),
               entry(COMPONENT, Set.of(PermissionType.ACCESS)),
@@ -449,6 +449,15 @@ class HubRoleCatalogueTest {
                 assertThat(resourceType.getSupportedPermissionTypes())
                     .as("%s grants %s on %s", role.name(), permissions, resourceType)
                     .containsAll(permissions));
+  }
+
+  @Test
+  void onlyOrganizationOwnerAndAdminPublishToTheCatalog() {
+    assertThat(roles())
+        .extracting(Named::getPayload)
+        .filteredOn(
+            role -> role.grants().getOrDefault(CATALOG, Set.of()).contains(PermissionType.PUBLISH))
+        .containsExactlyInAnyOrder(ORGANIZATION_OWNER, ORGANIZATION_ADMIN);
   }
 
   private record Role(String name, Map<AuthorizationResourceType, Set<PermissionType>> grants) {}

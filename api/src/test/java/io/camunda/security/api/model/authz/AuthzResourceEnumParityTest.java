@@ -36,7 +36,8 @@ class AuthzResourceEnumParityTest {
                   PermissionType.READ_USAGE_METRIC,
                   PermissionType.CREATE,
                   PermissionType.UPDATE,
-                  PermissionType.DELETE)),
+                  PermissionType.DELETE,
+                  PermissionType.PUBLISH)),
           entry("CATALOG_ASSET", Set.of(PermissionType.READ, PermissionType.UPDATE)),
           entry(
               "CLUSTER",
