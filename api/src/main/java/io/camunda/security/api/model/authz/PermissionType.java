@@ -29,6 +29,7 @@ public enum PermissionType {
   /** Hub usage permissions. */
   DEPLOY,
   EXECUTE,
+  PUBLISH,
   PURGE,
   READ_INVITATION(true),
   REQUEST_REVIEW,

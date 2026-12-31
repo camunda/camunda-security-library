@@ -174,14 +174,15 @@ class ResourceTypeTest {
   }
 
   @Test
-  void catalogSupportsReadUsageAndCrud() {
+  void catalogSupportsReadUsageCrudAndPublish() {
     assertThat(ResourceType.CATALOG.getSupportedPermissionTypes())
         .containsExactlyInAnyOrder(
             PermissionType.READ,
             PermissionType.READ_USAGE_METRIC,
             PermissionType.CREATE,
             PermissionType.UPDATE,
-            PermissionType.DELETE);
+            PermissionType.DELETE,
+            PermissionType.PUBLISH);
   }
 
   @Test
