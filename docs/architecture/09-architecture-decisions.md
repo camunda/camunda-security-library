@@ -72,6 +72,7 @@ This section contains detailed Architectural Decision Records (ADRs) for the Cam
 - [ADR-0058: One shared access-management UI package, in its own repo, for Hub, the Orchestration Cluster and Optimize](../adr/0058-shared-access-management-ui-package.md)
 - [ADR-0059: Hosts read the principal claims from the authentication configuration](../adr/0059-hosts-read-principal-claims-from-the-authentication-configuration.md)
 - [ADR-0060: The TypeScript security client has a key-based, plain-data interface](../adr/0060-typescript-security-client-interface.md)
+- [ADR-0061: Hosts add sources to the Content-Security-Policy](../adr/0061-hosts-add-sources-to-the-content-security-policy.md)
 
 ### 9.2 Vision documents (proposed, not yet decided)
 

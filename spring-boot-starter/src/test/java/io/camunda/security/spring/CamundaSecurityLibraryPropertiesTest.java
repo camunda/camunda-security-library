@@ -16,14 +16,24 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.camunda.security.api.model.config.AuthenticationConfiguration;
+import io.camunda.security.api.model.config.headers.CspDirective;
 import io.camunda.security.api.model.config.oidc.OidcProvidersConfiguration;
 import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 class CamundaSecurityLibraryPropertiesTest {
+
+  private static final String CSP_PROPERTY =
+      "camunda.security.http-headers.content-security-policy.";
+  private static final String CSP_PREFIX = CSP_PROPERTY + "additional-sources.";
 
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
@@ -639,5 +649,239 @@ class CamundaSecurityLibraryPropertiesTest {
     assertThat(properties.getClient()).isEmpty();
     properties.setClient(null);
     assertThat(properties.getClient()).isNotNull().isEmpty();
+  }
+
+  @Test
+  void shouldBindAdditionalCspSourcesByKebabCaseDirective() {
+    runner
+        .withPropertyValues(CSP_PREFIX + "connect-src[0]=https://a.example")
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed();
+              assertThat(
+                      cspAdditionalSources(context.getBean(CamundaSecurityLibraryProperties.class)))
+                  .containsOnlyKeys(CspDirective.CONNECT_SRC)
+                  .containsEntry(CspDirective.CONNECT_SRC, java.util.List.of("https://a.example"));
+            });
+  }
+
+  @Test
+  void shouldBindAdditionalCspSourcesFromTheEnvironmentVariableForm() {
+    runner
+        .withInitializer(
+            context ->
+                context
+                    .getEnvironment()
+                    .getPropertySources()
+                    .addFirst(
+                        new SystemEnvironmentPropertySource(
+                            StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                            Map.of(
+                                "CAMUNDA_SECURITY_HTTPHEADERS_CONTENTSECURITYPOLICY_ADDITIONALSOURCES_CONNECTSRC_0",
+                                "https://a.example"))))
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed();
+              assertThat(
+                      cspAdditionalSources(context.getBean(CamundaSecurityLibraryProperties.class)))
+                  .containsEntry(CspDirective.CONNECT_SRC, java.util.List.of("https://a.example"));
+            });
+  }
+
+  @Test
+  void shouldFailStartupForAnUnknownCspDirective() {
+    runner
+        .withPropertyValues(CSP_PREFIX + "conect-src[0]=https://a.example")
+        .run(context -> assertThat(context).hasFailed());
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          connect-src[0]=a,b      | a,b
+          connect-src[0]=a;b      | a;b
+          connect-src[0]=a b      | a b
+          connect-src[0]=a.example; script-src * | a.example; script-src *
+          """)
+  void shouldFailStartupForAnInvalidCspSource(final String property, final String value) {
+    runner
+        .withPropertyValues(CSP_PREFIX + property)
+        .run(
+            context -> {
+              assertThat(context).hasFailed();
+              assertThat(context.getStartupFailure())
+                  .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                  .rootCause()
+                  .hasMessageContaining("additional-sources.connect-src")
+                  .hasMessageContaining("'" + value + "'");
+              assertThat(context.getStartupFailure().getCause())
+                  .hasMessageContaining(CSP_PROPERTY + "additional-sources.connect-src");
+            });
+  }
+
+  @Test
+  void shouldFailStartupForABlankCspSource() {
+    runner
+        .withPropertyValues(CSP_PREFIX + "connect-src[0]=")
+        .run(
+            context -> {
+              assertThat(context).hasFailed();
+              assertThat(context.getStartupFailure())
+                  .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                  .rootCause()
+                  .hasMessageContaining("additional-sources.connect-src");
+            });
+  }
+
+  @Test
+  void shouldFailStartupForAnInvalidCspSourceWhenTheCspIsDisabled() {
+    runner
+        .withPropertyValues(
+            CSP_PROPERTY + "enabled=false", CSP_PREFIX + "connect-src[0]=a.example; script-src *")
+        .run(context -> assertThat(context).hasFailed());
+  }
+
+  @Test
+  void shouldWarnForAPermissiveAdditionalCspSource() {
+    final var appender = attachAppender();
+    try {
+      runner
+          .withPropertyValues(CSP_PREFIX + "connect-src[0]=https:")
+          .run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .anySatisfy(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .contains("connect-src https:")
+                  .contains(CSP_PROPERTY + "additional-sources");
+            });
+  }
+
+  @Test
+  void shouldWarnForAPermissiveSourceInThePolicyDirectives() {
+    final var appender = attachAppender();
+    try {
+      runner
+          .withPropertyValues(
+              CSP_PROPERTY + "mode=CUSTOM",
+              CSP_PROPERTY + "policy-directives=script-src 'unsafe-inline'")
+          .run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .anySatisfy(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .contains("script-src 'unsafe-inline'")
+                  .contains(CSP_PROPERTY + "policy-directives");
+            });
+  }
+
+  @Test
+  void shouldNotWarnForAPermissiveCspSourceWhenTheCspIsDisabled() {
+    final var appender = attachAppender();
+    try {
+      runner
+          .withPropertyValues(CSP_PROPERTY + "enabled=false", CSP_PREFIX + "connect-src[0]=https:")
+          .run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .noneSatisfy(
+            event -> assertThat(event.getFormattedMessage()).contains("Content-Security-Policy"));
+  }
+
+  @Test
+  void shouldWarnWhenACustomModeWithoutDirectivesIgnoresTheAdditionalSources() {
+    final var appender = attachAppender();
+    try {
+      runner
+          .withPropertyValues(
+              CSP_PROPERTY + "mode=CUSTOM", CSP_PREFIX + "connect-src[0]=https://a.example")
+          .run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .anySatisfy(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .contains("ignores")
+                  .contains(CSP_PROPERTY + "additional-sources")
+                  .contains(CSP_PROPERTY + "policy-directives");
+            });
+  }
+
+  @Test
+  void shouldWarnWhenACustomPolicyWithOnlyCommasIgnoresTheAdditionalSources() {
+    final var appender = attachAppender();
+    try {
+      runner
+          .withPropertyValues(
+              CSP_PROPERTY + "mode=CUSTOM",
+              CSP_PROPERTY + "policy-directives=, ,",
+              CSP_PREFIX + "connect-src[0]=https://a.example")
+          .run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .anySatisfy(
+            event -> {
+              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+              assertThat(event.getFormattedMessage())
+                  .contains("ignores")
+                  .contains(CSP_PROPERTY + "additional-sources");
+            });
+  }
+
+  @Test
+  void shouldNotWarnAboutIgnoredSourcesWhenTheCustomModeHasNoAdditions() {
+    final var appender = attachAppender();
+    try {
+      runner
+          .withPropertyValues(CSP_PROPERTY + "mode=CUSTOM")
+          .run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .noneSatisfy(
+            event -> assertThat(event.getFormattedMessage()).contains("Content-Security-Policy"));
+  }
+
+  @Test
+  void shouldNotWarnForTheBuiltInCspDefaults() {
+    final var appender = attachAppender();
+    try {
+      runner.run(context -> assertThat(context).hasNotFailed());
+    } finally {
+      detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .noneSatisfy(
+            event -> assertThat(event.getFormattedMessage()).contains("Content-Security-Policy"));
+  }
+
+  private static Map<CspDirective, java.util.List<String>> cspAdditionalSources(
+      final CamundaSecurityLibraryProperties properties) {
+    return properties.getHttpHeaders().getContentSecurityPolicy().getAdditionalSources();
   }
 }
